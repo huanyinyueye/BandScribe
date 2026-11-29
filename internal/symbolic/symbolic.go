@@ -1,0 +1,325 @@
+package symbolic
+
+import (
+	"fmt"
+	"slices"
+
+	"bandscribe/internal/analysis"
+	"bandscribe/internal/notation"
+	"bandscribe/internal/pyfmt"
+	"bandscribe/internal/score"
+	"bandscribe/internal/tab"
+	"bandscribe/internal/transcription"
+)
+
+type Config struct {
+	Title              string             `json:"title"`
+	Instruments        []string           `json:"instruments"`
+	PitchedBackends    []string           `json:"pitched_transcribers"`
+	DrumBackends       []string           `json:"drum_transcribers"`
+	OnsetTolerance     float64            `json:"onset_tolerance"`
+	DrumOnsetTolerance float64            `json:"drum_onset_tolerance"`
+	Strict             bool               `json:"strict"`
+	LowConfidence      float64            `json:"low_confidence"`
+	GuitarTuning       string             `json:"guitar_tuning"`
+	BassTuning         string             `json:"bass_tuning"`
+	MaxSpan            int                `json:"max_span"`
+	GuitarDP           map[string]float64 `json:"guitar_dp"`
+}
+
+type Input struct {
+	Config        Config                                     `json:"config"`
+	Raw           map[string]map[string][]transcription.Note `json:"raw"`
+	Pitched       []string                                   `json:"pitched"`
+	Drums         bool                                       `json:"drums"`
+	MixNotes      []transcription.Note                       `json:"mix_notes"`
+	Activity      map[string]transcription.Activity          `json:"activity"`
+	Confidence    map[string]transcription.Confidence        `json:"confidence"`
+	LocalPower    func(string, float64) float64              `json:"-"`
+	SourceAudio   string                                     `json:"source_audio"`
+	AudioTitle    string                                     `json:"audio_title"`
+	Beats         []float64                                  `json:"beats"`
+	Downbeats     []float64                                  `json:"downbeats"`
+	BarFeatures   func([]analysis.MeterBar) ([][]float64, error) `json:"-"`
+}
+
+type Result struct {
+	Score       *score.Score                    `json:"score"`
+	Analysis    map[string]any                  `json:"analysis"`
+	Consensus   map[string][]transcription.Note `json:"consensus"`
+	Notes       map[string][]transcription.Note `json:"notes"`
+	Stats       map[string]any                  `json:"stats"`
+	Attribution transcription.Attribution      `json:"attribution"`
+	Warnings    []string                        `json:"warnings"`
+}
+
+func Build(input Input) (*Result, error) {
+	result := &Result{
+		Consensus: map[string][]transcription.Note{},
+		Notes: map[string][]transcription.Note{},
+		Stats: map[string]any{},
+		Attribution: transcription.NewAttribution(),
+		Warnings: []string{},
+	}
+	if err := result.vote(input); err != nil {
+		return nil, err
+	}
+	tabInfo, err := result.assignTab(input.Config)
+	if err != nil {
+		return nil, err
+	}
+	if err := result.buildScore(input, tabInfo); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (result *Result) vote(input Input) error {
+	cfg, log := input.Config, &result.Attribution
+	var available []string
+	for _, backend := range cfg.PitchedBackends {
+		if _, exists := input.Raw[backend]; exists {
+			available = append(available, backend)
+		}
+	}
+	if len(input.Pitched) > 0 {
+		switch len(available) {
+		case 0:
+			return fmt.Errorf("no pitched transcriber is available; see manifest.json 'unavailable'")
+		case 1:
+			result.Warnings = append(result.Warnings,
+				fmt.Sprintf("only %s is available: pitched notes have no second opinion", available[0]))
+		}
+	}
+	for _, family := range input.Pitched {
+		primary := input.Raw[available[0]][family]
+		var secondary []transcription.Note
+		if len(available) > 1 {
+			secondary = append([]transcription.Note{}, input.Raw[available[1]][family]...)
+		}
+		notes, stats := transcription.Consensus(primary, secondary, cfg.OnsetTolerance, false)
+		counts := map[string]any{"matched": stats.Matched, "primary_only": stats.PrimaryOnly,
+			"secondary_only": stats.SecondaryOnly, "agreement": pyfmt.Round(stats.Agreement(), 3)}
+		result.Consensus[family] = append([]transcription.Note{}, notes...)
+		if family == "guitar" && len(primary) > 0 && len(available) > 1 &&
+			available[0] == "muscriptor_medium" && available[1] == "basic_pitch" {
+			notes = slices.DeleteFunc(notes, func(note transcription.Note) bool {
+				if slices.Contains(note.Sources, "muscriptor_medium") {
+					return false
+				}
+				log.Remove(note, "Basic Pitch-only guitar note without MuScriptor agreement")
+				return true
+			})
+			counts["secondary_only_removed"] = len(result.Consensus[family]) - len(notes)
+		}
+		result.Stats[family] = counts
+		notes = transcription.FilterStem(notes, family, input.Activity[family], input.Confidence[family], true, log)
+		transcription.VoteWithMix(notes, family, input.MixNotes, cfg.OnsetTolerance)
+		result.Notes[family] = notes
+	}
+	if input.LocalPower != nil {
+		transcription.ResolveLeakage(result.Notes, input.Pitched, input.LocalPower, cfg.OnsetTolerance, log)
+	}
+	added, err := transcription.PromoteFromOther(result.Notes, input.MixNotes, input.Activity["other"],
+		cfg.Instruments, cfg.OnsetTolerance, log)
+	if err != nil {
+		return err
+	}
+	order := append(slices.Clone(input.Pitched), added...)
+	if input.Drums {
+		result.voteDrums(input)
+		order = append(order, "drums")
+	}
+	if cfg.Strict {
+		for _, family := range order {
+			result.Notes[family] = slices.DeleteFunc(result.Notes[family], func(note transcription.Note) bool {
+				if note.Confidence >= cfg.LowConfidence {
+					return false
+				}
+				log.Remove(note, "strict mode: below the confidence threshold")
+				return true
+			})
+		}
+	}
+	return nil
+}
+
+func (result *Result) voteDrums(input Input) {
+	var detailed []transcription.Note
+	for _, backend := range input.Config.DrumBackends {
+		if notes, exists := input.Raw[backend]; exists && backend != "adtof" {
+			detailed = notes["drums"]
+			break
+		}
+	}
+	coarse := input.Raw["adtof"]["drums"]
+	if detailed == nil || coarse == nil {
+		result.Warnings = append(result.Warnings, "drums: only one drum transcriber is available (no second opinion)")
+	}
+	notes, stats, discarded := transcription.VoteDrums(detailed, coarse, input.Config.DrumOnsetTolerance, false)
+	result.Stats["drums"] = map[string]any{"matched": stats.Matched, "primary_only": stats.PrimaryOnly,
+		"secondary_only": stats.SecondaryOnly, "non_kit_discarded": discarded}
+	result.Consensus["drums"] = append([]transcription.Note{}, notes...)
+	notes = transcription.FilterStem(notes, "drums", input.Activity["drums"], input.Confidence["drums"],
+		false, &result.Attribution)
+	result.Notes["drums"] = transcription.FlagLimbOverload(notes, 0.02)
+}
+
+type tabDetails struct {
+	Tuning        string   `json:"tuning"`
+	Name          string   `json:"name"`
+	Auto          bool     `json:"auto"`
+	Reason        *string  `json:"reason,omitempty"`
+	AmbiguousWith *[]string `json:"ambiguous_with,omitempty"`
+	Weights       any      `json:"dp_weights"`
+	Unplaced      int      `json:"unplaced"`
+	Strings       []int    `json:"strings"`
+}
+
+func (result *Result) assignTab(cfg Config) (map[string]tabDetails, error) {
+	info := map[string]tabDetails{}
+	for _, setting := range []struct{ family, key string }{{"guitar", cfg.GuitarTuning}, {"bass", cfg.BassTuning}} {
+		notes, exists := result.Notes[setting.family]
+		if !exists {
+			continue
+		}
+		details := tabDetails{Auto: setting.key == "auto", Weights: "code defaults"}
+		var tuning tab.Tuning
+		if details.Auto {
+			suggestion, err := tab.Suggest(notes, setting.family)
+			if err != nil {
+				return nil, err
+			}
+			tuning = suggestion.Tuning
+			details.Reason = &suggestion.Reason
+			details.AmbiguousWith = &suggestion.AmbiguousWith
+		} else {
+			var err error
+			tuning, err = tab.Lookup(setting.key, setting.family)
+			if err != nil {
+				return nil, err
+			}
+		}
+		options := tab.DefaultOptions()
+		options.MaxSpan = cfg.MaxSpan
+		if setting.family == "guitar" && len(cfg.GuitarDP) > 0 {
+			details.Weights = cfg.GuitarDP
+			weights := map[string]*float64{
+				"open_bonus": &options.OpenBonus, "high_fret_weight": &options.HighFretWeight,
+				"span_weight": &options.SpanWeight, "move_weight": &options.MoveWeight,
+				"string_jump_weight": &options.StringJumpWeight, "pause_reset": &options.PauseReset,
+			}
+			for key, value := range cfg.GuitarDP {
+				weight, exists := weights[key]
+				if !exists {
+					return nil, fmt.Errorf("unknown guitar_dp weight %q", key)
+				}
+				*weight = value
+			}
+		}
+		assigned := tab.Assign(notes, tuning, options)
+		for _, note := range assigned.Unplaced {
+			result.Attribution.Remove(note, fmt.Sprintf("unplayable in %s (no string/fret position)", tuning.Name))
+		}
+		result.Notes[setting.family] = append([]transcription.Note{}, assigned.Notes...)
+		details.Tuning, details.Name, details.Strings = tuning.Key, tuning.Name, tuning.Strings
+		details.Unplaced = len(assigned.Unplaced)
+		info[setting.family] = details
+	}
+	return info, nil
+}
+
+var tracks = []struct {
+	family, name, kind string
+	program            int
+}{
+	{"vocals", "Vocals", "staff", 52},
+	{"guitar", "Guitar (combined)", "tab", 30},
+	{"piano", "Piano", "staff", 0},
+	{"other", "Other (unidentified)", "staff", 80},
+	{"bass", "Bass", "tab", 33},
+	{"drums", "Drums", "drums", 0},
+}
+
+func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) error {
+	tempo, err := analysis.BuildTempoMap(input.Beats)
+	if err != nil {
+		return err
+	}
+	meter := analysis.AnalyzeMeter(input.Beats, input.Downbeats, 0.08)
+	first, last := 0.0, 0.0
+	if len(tempo.Beats) > 0 {
+		last = tempo.Beats[len(tempo.Beats)-1]
+	}
+	var pitched []transcription.Note
+	hasNotes := false
+	for _, definition := range tracks {
+		for _, note := range result.Notes[definition.family] {
+			if !hasNotes {
+				first, hasNotes = note.Onset, true
+			}
+			first, last = min(first, note.Onset), max(last, note.Offset)
+			if definition.family != "drums" {
+				pitched = append(pitched, note)
+			}
+		}
+	}
+	sections := []analysis.Section{}
+	if input.BarFeatures != nil {
+		features, err := input.BarFeatures(meter.Bars)
+		if err != nil {
+			result.Warnings = append(result.Warnings, "section detection failed: "+err.Error())
+		} else {
+			sections = append(sections, analysis.FindSections(features, meter.Bars)...)
+		}
+	}
+	bars := notation.BuildBars(tempo, meter, first, last, sections)
+	title := input.Config.Title
+	if title == "" {
+		title = input.AudioTitle
+	}
+	key := analysis.EstimateKey(pitched)
+	built := &score.Score{Title: title, Bars: bars, Key: key}
+	quantization := map[string]notation.QuantizeStats{}
+	for _, definition := range tracks {
+		notes := result.Notes[definition.family]
+		if len(notes) == 0 {
+			continue
+		}
+		quantized, grid, stats := notation.Quantize(notes, bars, tempo, definition.kind == "drums", input.Config.LowConfidence)
+		track := score.Track{ID: definition.family, Family: definition.family, Name: definition.name,
+			Kind: definition.kind, MidiProgram: definition.program, Notes: quantized, Grid: grid, Info: map[string]any{}}
+		if info, exists := tabInfo[definition.family]; exists {
+			track.TuningKey, track.Tuning = &info.Tuning, info.Strings
+			track.Info["tuning_name"] = info.Name
+		}
+		built.Tracks = append(built.Tracks, track)
+		quantization[definition.family] = stats
+	}
+	built.Meta = map[string]any{"source_audio": input.SourceAudio, "low_confidence_threshold": input.Config.LowConfidence,
+		"quantize": quantization, "tab": tabInfo}
+	result.Score = built
+	dominantNumerator, dominantDenominator := meter.Dominant()
+	reportBars := make([]map[string]any, 0, len(bars))
+	for _, bar := range bars {
+		reportBars = append(reportBars, map[string]any{"index": bar.Index, "numerator": bar.Numerator,
+			"denominator": bar.Denominator, "start_time": pyfmt.Round(bar.StartTime, 4),
+			"bpm": bar.BPM, "section": bar.Section, "confident": bar.Confident})
+	}
+	result.Analysis = map[string]any{
+		"beats": roundedTimes(input.Beats), "downbeats": roundedTimes(input.Downbeats),
+		"global_bpm": tempo.GlobalBPM, "tempo_segments": tempo.Segments,
+		"meter": map[string]any{"dominant": [2]int{dominantNumerator, dominantDenominator},
+			"pickup_beats": meter.PickupBeats, "changes": append([]analysis.MeterChange{}, meter.Changes...)},
+		"bars": reportBars, "key": key, "sections": sections,
+	}
+	return nil
+}
+
+func roundedTimes(times []float64) []float64 {
+	result := make([]float64, len(times))
+	for index, value := range times {
+		result[index] = pyfmt.Round(value, 4)
+	}
+	return result
+}

@@ -28,4 +28,6 @@ BS-RoFormer SW 和 MuScriptor 使用 audio.cpp，Beat This!、Basic Pitch、ADTO
 
 本階段循計畫，先透過暫時的 Python 子程序保留另外四個分軌模型。預設 `quality` 仍會用 SubRoformer。拆除子程序、預設設定和乾淨安裝的驗收留待 Phase 6。Ringing Bloom 重新分軌的首輪 Go 結果使用 float32 轉譜，F1 為 0.808375244，低於 Python 的 0.813655761。PCM-24 路徑的整曲重測另行記錄。
 
+Ringing Bloom 使用同一份 torch 分軌快取時，Go 和 Python 的全曲 F1 皆為 0.813655761，30–90 秒 F1 皆為 0.809734513，拍點、強拍、拍號及小節位置均一致。這組對照固定了分軌輸入，用來驗證 Go 轉譜流程。
+
 `go build ./...`、`go test ./...`、`npm run build`、pytest（220 通過、1 跳過）與 Ruff 均通過。原始記錄在 `.cache/runtime-e2e/` 的 `neo-fresh.stdout.log`、`neo-fresh-accuracy.log`、`stem-parity.log` 及 `.cache/bsdsp-probe/` 的 ONNX 對照日誌。

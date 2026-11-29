@@ -43,7 +43,7 @@
 - 測試照全域規則：只留抓真 bug 的回歸測試與 parity；不寫為了覆蓋率的單元測試。被取代的 Python 測試一起刪。
 - 依賴授權照計畫的元件對照表（rubberband 只能當獨立執行檔的選用元件）。
 - Commit：在目前分支 `roselia-guitar-accuracy` 上，`type(scope): summary` 一行、小於 100 字元，依邏輯拆分；
-  不開新分支、不 push。第一個 commit 先收掉現在未 commit 的 bsdsp 工作（parity 與 F1 E2E 通過後）。
+  不開新分支。2026-11-30 起可以 push 到 `fork`，並用 gh 開 PR 到 master。測試停止，改成加上 GitHub Actions 自動發佈 exe / dmg。第一個 commit 先收掉現在未 commit 的 bsdsp 工作（parity 與 F1 E2E 通過後）。
 - 整個 goal 期間不問 Kidney（包括 grilling）：每個決策自己選建議答案，寫進該階段的 `result.md`，繼續做。
 - 每階段結束在 `docs/plans/2026-11-29-codex-goal.md` 底下的進度區補一行（繁體中文）。
 
@@ -51,6 +51,6 @@
 
 - Phase 2 完成。Neo-Aspect 吉他 30–90 秒 F1 為 0.783647799，Ringing Bloom 全曲 F1 為 0.813655761，兩首皆與 Python 基準一致。兩首的拍點與小節也一致。見 [整曲驗收](../e2e/2026-11-29-bsdsp/result.md)。
 - Phase 3 完成。Ringing Bloom 單吉他與多樂器的 Go 整曲回放，在 QA 前後的譜面、分析、音符與四格式匯出皆與 Python 基準一致。見 [整曲回放](../e2e/2026-11-29-go-symbolic/result.md)。
-- Phase 4 的 Go CLI 已從 Neo-Aspect 原始音檔跑完四格式匯出。重新分軌的吉他 30–90 秒 F1 為 0.764705882，拍點與小節對齊。Ringing Bloom 的重新分軌驗收持續進行。見 [Go 流程整曲驗收](../e2e/2026-11-29-go-pipeline/result.md)。
+- Phase 4 完成。Go CLI 從 Neo-Aspect 原始音檔跑完四格式匯出。重新分軌的吉他 30–90 秒 F1 為 0.764705882，拍點與小節對齊。Ringing Bloom 的同分軌回放一致，重新分軌的同設定對照於 Phase 6 完成。見 [Go 流程整曲驗收](../e2e/2026-11-29-go-pipeline/result.md)。
 - Phase 5 的 Go 桌面版已從空模型快取完成 Ringing Bloom 五軌轉譜、四格式匯出和 GUI 審譜，重啟後讀回參考譜與校譜資料。吉他全曲 F1 為 0.792574825。見 [桌面驗收](../e2e/2026-11-29-go-desktop/result.md)。
-- Phase 6 已移除 Python 產品程式與模型程序。四架構 7z 為 590,086,713 位元組，純系統 PATH 與空模型快取的正式包已跑完整首 Ringing Bloom，成功匯出四格式並開啟桌面譜面。六軌全曲 F1 從 Python 預設後端的 0.786448500 提升至 0.788304339，拍點、強拍、拍號及小節一致。Neo-Aspect 的 Mega 53、SubRoformer 和 SCNet XL 對照仍在驗收。見 [執行環境驗收](../e2e/2026-11-29-go-runtime/result.md)。
+- Phase 6 已移除 Python 產品程式與模型程序。最終四架構 7z 為 590,110,308 位元組，純系統 PATH 與空模型快取的修正版已用 balanced 跑完整首 Ringing Bloom，匯出四格式並開啟桌面譜面。六軌全曲 F1 從 Python 預設後端的 0.786448500 提升至 0.788304339，拍點、強拍、拍號及小節一致。Neo-Aspect 的 Mega 53、SubRoformer 和 SCNet XL CPU 皆完成整曲對照。依 Kidney 指示停止追加測試，原 Roselia 單吉他設定的同條件 Python 對照尚未驗證。見 [執行環境驗收](../e2e/2026-11-29-go-runtime/result.md)。

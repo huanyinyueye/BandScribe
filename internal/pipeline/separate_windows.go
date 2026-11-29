@@ -45,7 +45,9 @@ type stemMeta struct {
 func (run *run) separate(mix audio.Input) (map[string]audio.Samples, stemMeta, error) {
 	cfg := run.config
 	key := stemKey{SHA: mix.SHA256, Primary: cfg.Primary, Secondary: cfg.Secondary, Blend: cfg.BlendWeights}
-	if key.Primary != "bs_roformer_sw" || key.Secondary != nil && *key.Secondary != "bs_roformer_sw" {
+	if key.Primary == "scnet_xl_ihf" || key.Secondary != nil && *key.Secondary == "scnet_xl_ihf" {
+		key.Revision = 2
+	} else if key.Primary != "bs_roformer_sw" || key.Secondary != nil && *key.Secondary != "bs_roformer_sw" {
 		key.Revision = 1
 	}
 	path := filepath.Join(run.out, "stems", "stems.json")

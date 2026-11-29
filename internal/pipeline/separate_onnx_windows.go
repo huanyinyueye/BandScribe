@@ -14,6 +14,7 @@ type onnxSeparator struct {
 	id, input, output string
 	shape             []int64
 	chunk             int
+	directML          bool
 	names             []string
 	features          func([]float32) ([]float32, error)
 	synthesize        func([]float32, []float32, []float32) error
@@ -32,7 +33,7 @@ func (run *run) separateSubRoformer(mix audio.Samples, modelIndex, modelCount in
 	separator := onnxSeparator{
 		id: "subroformer", input: "features", output: "masks",
 		shape: []int64{1, dsp.SubRoformerDims, dsp.SubRoformerTimes, dsp.SubRoformerBands},
-		chunk: dsp.SubRoformerChunk, names: []string{"vocals", "bass", "drums", "other"},
+		chunk: dsp.SubRoformerChunk, directML: true, names: []string{"vocals", "bass", "drums", "other"},
 		features: transform.Features, synthesize: transform.Synthesize,
 	}
 	stems, info, err := run.separateONNX(mix, path, separator, modelIndex, modelCount)
@@ -60,17 +61,16 @@ func (run *run) separateONNX(mix audio.Samples, path string, separator onnxSepar
 	}
 	started := time.Now()
 	chunk := separator.chunk
-	providers := []string{"DirectML", "CPU"}
-	provider := 0
+	directML := separator.directML
 	notes := []string{}
-	session, err := run.onnx.Session(path, true)
-	if err != nil {
+	session, err := run.onnx.Session(path, directML)
+	if err != nil && directML {
 		notes = append(notes, "DirectML initialization: "+err.Error())
-		provider = 1
+		directML = false
 		session, err = run.onnx.Session(path, false)
-		if err != nil {
-			return nil, nil, err
-		}
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	defer func() { session.Close() }()
 	names := separator.names
@@ -117,7 +117,7 @@ func (run *run) separateONNX(mix audio.Samples, path string, separator onnxSepar
 			return nil, nil, err
 		}
 		values, err := session.Run(run.ctx, separator.input, features, separator.shape, separator.output)
-		if err != nil && provider == 0 && run.ctx.Err() == nil {
+		if err != nil && directML && run.ctx.Err() == nil {
 			cpu, openErr := run.onnx.Session(path, false)
 			if openErr != nil {
 				return nil, nil, errors.Join(err, openErr)
@@ -125,7 +125,7 @@ func (run *run) separateONNX(mix audio.Samples, path string, separator onnxSepar
 			notes = append(notes, "DirectML inference: "+err.Error())
 			session.Close()
 			session = cpu
-			provider = 1
+			directML = false
 			values, err = session.Run(run.ctx, separator.input, features, separator.shape, separator.output)
 		}
 		if err != nil {
@@ -174,7 +174,11 @@ func (run *run) separateONNX(mix audio.Samples, path string, separator onnxSepar
 			stem.Data[frame*2+1] /= denominator
 		}
 	}
-	return stems, map[string]any{"device": providers[provider] + " (ONNX Runtime)", "batch_size": 1,
+	device := "CPU (ONNX Runtime)"
+	if directML {
+		device = "DirectML (ONNX Runtime)"
+	}
+	return stems, map[string]any{"device": device, "batch_size": 1,
 		"chunk_size": chunk, "peak_vram_gb": 0, "seconds": time.Since(started).Seconds(),
 		"oom_retries": len(notes), "notes": notes}, nil
 }

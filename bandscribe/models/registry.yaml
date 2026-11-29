@@ -124,10 +124,11 @@ models:
     name: "Basic Pitch (Spotify)"
     milestone: M4
     status: default
-    version: "basic-pitch 0.4.0, bundled ICASSP 2022 ONNX model (nmp.onnx inside the wheel)"
+    version: "Basic Pitch 0.4.0, ICASSP 2022 ONNX model"
     source_urls:
       - "https://github.com/spotify/basic-pitch"
-    files: []
+    files:
+      - {name: "nmp.onnx", url: "https://raw.githubusercontent.com/spotify/basic-pitch/v0.4.0/basic_pitch/saved_models/icassp_2022/nmp.onnx", sha256: "2c3c1d144bfa61ad236e92e169c13535c880469a12a047d4e73451f2c059a0ec", size_bytes: 230444}
     license: {code: "Apache-2.0", weights: "Apache-2.0", note: "UNVERIFIED in spec; confirm"}
     vram_gb: {measured: null, note: "lightweight; MUST-BENCH"}
     verification: [UNVERIFIED, MUST-BENCH]

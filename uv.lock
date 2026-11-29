@@ -74,23 +74,18 @@ name = "bandscribe"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "basic-pitch" },
     { name = "fastapi" },
     { name = "huggingface-hub" },
     { name = "imageio-ffmpeg" },
-    { name = "librosa" },
-    { name = "mido" },
     { name = "mir-eval" },
     { name = "numpy" },
     { name = "onnxruntime-directml" },
-    { name = "pyguitarpro" },
     { name = "python-multipart" },
     { name = "pywebview" },
     { name = "pyyaml" },
     { name = "safetensors" },
     { name = "scipy" },
     { name = "soundfile" },
-    { name = "soxr" },
     { name = "typer" },
     { name = "uvicorn" },
     { name = "websockets" },
@@ -111,6 +106,8 @@ torch = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "mido" },
+    { name = "pyguitarpro" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -118,10 +115,15 @@ onnx-export = [
     { name = "onnx" },
     { name = "onnxscript" },
 ]
+parity = [
+    { name = "basic-pitch" },
+    { name = "librosa" },
+    { name = "setuptools" },
+    { name = "soxr" },
+]
 
 [package.metadata]
 requires-dist = [
-    { name = "basic-pitch", specifier = ">=0.4.0" },
     { name = "beartype", marker = "extra == 'torch'", specifier = ">=0.23.1" },
     { name = "beat-this", marker = "extra == 'torch'", specifier = ">=1.1.0" },
     { name = "bs-roformer-infer", marker = "extra == 'torch'", specifier = ">=0.1.5" },
@@ -130,8 +132,6 @@ requires-dist = [
     { name = "huggingface-hub", specifier = ">=1.0" },
     { name = "hyper-connections", marker = "extra == 'torch'", specifier = ">=0.4.11" },
     { name = "imageio-ffmpeg", specifier = ">=0.5" },
-    { name = "librosa", specifier = ">=0.11.0" },
-    { name = "mido", specifier = ">=1.3.3" },
     { name = "mir-eval", specifier = ">=0.8.2" },
     { name = "ml-collections", marker = "extra == 'torch'", specifier = ">=1.1.0" },
     { name = "muscriptor", marker = "extra == 'torch'", specifier = ">=0.4.0" },
@@ -139,14 +139,12 @@ requires-dist = [
     { name = "omegaconf", marker = "extra == 'torch'", specifier = ">=2.4.0" },
     { name = "onnxruntime", marker = "sys_platform != 'win32'", specifier = ">=1.24" },
     { name = "onnxruntime-directml", marker = "sys_platform == 'win32'", specifier = ">=1.24" },
-    { name = "pyguitarpro", specifier = ">=0.11" },
     { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "pywebview", specifier = ">=6.2.1" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "safetensors", specifier = ">=0.8" },
     { name = "scipy", specifier = ">=1.17.1" },
     { name = "soundfile", specifier = ">=0.14.0" },
-    { name = "soxr", specifier = ">=1.0" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.5", index = "https://download.pytorch.org/whl/cu128" },
     { name = "typer", specifier = ">=0.12" },
     { name = "uvicorn", specifier = ">=0.30" },
@@ -156,12 +154,20 @@ provides-extras = ["torch"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "mido", specifier = ">=1.3.3" },
+    { name = "pyguitarpro", specifier = ">=0.11" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.6" },
 ]
 onnx-export = [
     { name = "onnx", specifier = ">=1.17" },
     { name = "onnxscript", specifier = ">=0.3" },
+]
+parity = [
+    { name = "basic-pitch", specifier = "==0.4.0" },
+    { name = "librosa", specifier = "==0.11.0" },
+    { name = "setuptools", specifier = "<81" },
+    { name = "soxr", specifier = "==1.1.0" },
 ]
 
 [[package]]
@@ -1228,11 +1234,11 @@ wheels = [
 
 [[package]]
 name = "setuptools"
-version = "81.0.0"
+version = "80.10.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/0d/1c/73e719955c59b8e424d015ab450f51c0af856ae46ea2da83eba51cc88de1/setuptools-81.0.0.tar.gz", hash = "sha256:487b53915f52501f0a79ccfd0c02c165ffe06631443a886740b91af4b7a5845a", size = 1198299, upload-time = "2026-02-06T21:10:39.601Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/76/95/faf61eb8363f26aa7e1d762267a8d602a1b26d4f3a1e758e92cb3cb8b054/setuptools-80.10.2.tar.gz", hash = "sha256:8b0e9d10c784bf7d262c4e5ec5d4ec94127ce206e8738f29a437945fbc219b70", size = 1200343, upload-time = "2026-01-25T22:38:17.252Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e1/e3/c164c88b2e5ce7b24d667b9bd83589cf4f3520d97cad01534cd3c4f55fdb/setuptools-81.0.0-py3-none-any.whl", hash = "sha256:fdd925d5c5d9f62e4b74b30d6dd7828ce236fd6ed998a08d81de62ce5a6310d6", size = 1062021, upload-time = "2026-02-06T21:10:37.175Z" },
+    { url = "https://files.pythonhosted.org/packages/94/b8/f1f62a5e3c0ad2ff1d189590bfa4c46b4f3b6e49cef6f26c6ee4e575394d/setuptools-80.10.2-py3-none-any.whl", hash = "sha256:95b30ddfb717250edb492926c92b5221f7ef3fbcc2b07579bcd4a27da21d0173", size = 1064234, upload-time = "2026-01-25T22:38:15.216Z" },
 ]
 
 [[package]]

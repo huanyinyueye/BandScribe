@@ -24,11 +24,11 @@ class Section:
 
 def bar_features(mono: np.ndarray, sr: int, bars: tuple[Bar, ...] | list[Bar]) -> np.ndarray:
     """One feature vector per bar: mean chroma (12) + normalised log band energies (8)."""
-    import librosa
+    from bandscribe.runtime import bsdsp
 
     hop = 2048
-    chroma = librosa.feature.chroma_stft(y=mono, sr=sr, n_fft=4096, hop_length=hop)
-    mel = librosa.feature.melspectrogram(y=mono, sr=sr, n_fft=4096, hop_length=hop, n_mels=8)
+    chroma = bsdsp.chroma_stft(mono, sr, n_fft=4096, hop_length=hop)
+    mel = bsdsp.melspectrogram(mono, sr, n_fft=4096, hop_length=hop, n_mels=8)
     logmel = np.log1p(mel * 100)
     feats = []
     for b in bars:

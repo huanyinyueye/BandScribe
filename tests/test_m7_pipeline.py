@@ -218,7 +218,10 @@ def test_pipeline_end_to_end_output_structure(tmp_path):
     assert [s for s in STAGES if s in manifest["stages"]] == list(STAGES)
     assert {s for s, _ in seen} == set(STAGES) and all(0 <= f <= 1 for _, f in seen)
     sep = manifest["separation"]["bs_roformer_sw"]
-    assert sep["device"] == "cuda" and 0 < sep["peak_vram_gb"] < 10 and sep["seconds"] > 0
+    assert sep["device"] in {"cuda", "cuda (audio.cpp)"}
+    assert sep["seconds"] > 0
+    if sep["device"] == "cuda":
+        assert 0 < sep["peak_vram_gb"] < 10
     assert len(manifest["models"]["bs_roformer_sw"]["files_sha256"]["BS-Rofo-SW-Fixed.ckpt"]) == 64
     assert manifest["models"]["beat_this"]["sha256"] and manifest["models"]["basic_pitch"]["sha256"]
     assert all(r["leaked_bytes"] == 0 for r in manifest["vram"])
@@ -286,7 +289,8 @@ def test_pipeline_on_real_band_audio(tmp_path):
     assert manifest["status"] == "done"
     assert set(manifest["separation"]) == {"bs_roformer_sw", "scnet_xl_ihf"}
     for sep in manifest["separation"].values():
-        assert sep["device"] == "cuda" and sep["peak_vram_gb"] < 10 and sep["oom_retries"] == 0
+        assert sep["device"] in {"cuda", "cuda (audio.cpp)"}
+        assert sep["peak_vram_gb"] < 10 and sep["oom_retries"] == 0
     tracks = manifest["summary"]["tracks"]
     assert tracks["guitar"] > 100 and tracks["bass"] > 50 and tracks["drums"] > 100
     stems = json.loads((out / "stems" / "stems.json").read_text(encoding="utf-8"))["stems"]

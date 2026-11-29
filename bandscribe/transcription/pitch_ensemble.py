@@ -21,11 +21,9 @@ from bandscribe.transcription.base import Note, sort_notes
 
 
 def shifted_audio(audio: np.ndarray, sr: int, semitones: int) -> np.ndarray:
-    import librosa
+    from bandscribe.runtime import bsdsp
 
-    return np.ascontiguousarray(
-        librosa.effects.pitch_shift(np.asarray(audio, dtype=np.float32), sr=sr,
-                                    n_steps=semitones), dtype=np.float32)
+    return bsdsp.pitch_shift(audio, sr, semitones)
 
 
 def vote(runs: dict[int, list[Note]], min_votes: int, tolerance: float = 0.04) -> list[Note]:

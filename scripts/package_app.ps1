@@ -6,7 +6,7 @@
 #   BandScribe.exe            MyGo desktop host
 #   python/                   CPython 3.11 embeddable + site-packages from .venv-notorch
 #   python/audiocpp/          audiocpp_cli.exe, cuBLAS DLLs, model_specs/
-#   app/bandscribe, app/gui/dist, app/bin/bandscribe-export.exe
+#   app/bandscribe, app/gui/dist, app/bin/bandscribe-export.exe, app/bin/bsdsp.dll
 # Model weights are not included: they download on first use (AGENTS.md).
 param(
     [string]$Out = "$PSScriptRoot\..\.cache\pkg",
@@ -21,8 +21,20 @@ $Runtime = Join-Path $Root ".cache\audiocpp-runtime"
 foreach ($p in @("$Venv\Lib\site-packages", "$Runtime\audiocpp_cli.exe", "$Root\gui\dist\index.html")) {
     if (-not (Test-Path $p)) { throw "missing $p (see AGENTS.md: .venv-notorch, native/audiocpp/build.ps1, npm run build)" }
 }
+$DspFiles = @(
+    "$Root\bin\bsdsp.dll", "$Root\bin\soxr.dll", "$Root\bin\soxr-LICENCE.txt",
+    "$Root\native\bsdsp\third_party\pocketfft_LICENSE.md",
+    "$Root\native\bsdsp\third_party\librosa_LICENSE.md",
+    "$Root\native\bsdsp\README.md"
+)
+foreach ($p in $DspFiles) {
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "missing $p (run native/bsdsp/build.ps1)" }
+}
 if (Test-Path $Stage) {
-    if (-not $Stage.StartsWith($Out)) { throw "refusing to clear $Stage" }
+    $resolvedStage = (Resolve-Path -LiteralPath $Stage).ProviderPath
+    if ($resolvedStage -ne $Stage -or (Get-Item -LiteralPath $Stage).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+        throw "refusing to clear $resolvedStage"
+    }
     Remove-Item -LiteralPath $Stage -Recurse -Force
 }
 New-Item -ItemType Directory -Force "$Stage\python", "$Stage\app\bin", "$Stage\python\audiocpp" | Out-Null
@@ -49,6 +61,7 @@ foreach ($dll in "msvcp140.dll", "vcomp140.dll", "vcruntime140.dll", "vcruntime1
 }
 
 # app code, GUI, Go exporter, desktop host
+Copy-Item -LiteralPath $DspFiles -Destination "$Stage\app\bin"
 robocopy "$Root\bandscribe" "$Stage\app\bandscribe" /E /NFL /NDL /NJH /NJS /NP /XD __pycache__ /XF *.pyc | Out-Null
 robocopy "$Root\gui\dist" "$Stage\app\gui\dist" /E /NFL /NDL /NJH /NJS /NP | Out-Null
 Push-Location $Root
@@ -58,7 +71,7 @@ Push-Location "$Root\desktop"
 go build -trimpath -ldflags "-s -w -H=windowsgui" -o "$Stage\BandScribe.exe" .
 Pop-Location
 
-# Precompile bytecode: a cold start otherwise compiles numpy/scipy/librosa on first launch.
+# Precompile bytecode for a cold start.
 & "$Stage\python\python.exe" -m compileall -q -j 0 "$Stage\python\Lib\site-packages" "$Stage\app" | Out-Null
 
 # sizes

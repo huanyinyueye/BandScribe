@@ -14,6 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
+from bandscribe.runtime import bsdsp
+
 SR = 22050
 N_FFT = 1024
 HOP = 441
@@ -187,7 +189,5 @@ class OnnxBeatThis:
         if signal.ndim == 2:
             signal = signal.mean(1)
         if sr != SR:
-            import soxr
-
-            signal = soxr.resample(signal, in_rate=sr, out_rate=SR)
+            signal = bsdsp.resample(signal, in_rate=sr, out_rate=SR)
         return frames_to_beats(*self.logits(log_mel(signal)))

@@ -247,7 +247,6 @@ def _waveform(path: Path, points: int = 1600) -> dict[str, Any]:
 
 def _quick_analysis(path: Path) -> dict[str, Any]:
     """Tempo, meter and a chroma-based key guess shown on the import page before a full run."""
-    import librosa
     import numpy as np
 
     from bandscribe.analysis.beats import track_beats
@@ -255,12 +254,13 @@ def _quick_analysis(path: Path) -> dict[str, Any]:
     from bandscribe.analysis.meter import analyze_meter
     from bandscribe.analysis.tempo import build_tempo_map
     from bandscribe.io.audio_load import load_audio
+    from bandscribe.runtime import bsdsp
 
     audio = load_audio(path)
     beats = track_beats(audio)
     tempo = build_tempo_map(beats.beats)
     meter = analyze_meter(beats.beats, beats.downbeats)
-    chroma = librosa.feature.chroma_cqt(y=audio.mono(), sr=audio.sr).mean(axis=1)
+    chroma = bsdsp.chroma_cqt(audio.mono(), audio.sr).mean(axis=1)
     best = max(((float(np.corrcoef(chroma, np.roll(p, t))[0, 1]), t, m)
                 for t in range(12) for m, p in (("major", MAJOR), ("minor", MINOR))))
     return {"bpm": tempo.global_bpm, "tempo_changes": len(tempo.segments) - 1 if tempo.segments else 0,

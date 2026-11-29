@@ -104,9 +104,9 @@ def load_audio(path: str | Path, *, normalize_peak: bool = True) -> Audio:
         raise AudioLoadError(f"{path.name}: decoded to zero samples")
     data = data[: data.size // 2 * 2].reshape(-1, 2)
     if orig_sr != TARGET_SR:
-        import soxr
+        from bandscribe.runtime import bsdsp
 
-        data = soxr.resample(data, orig_sr, TARGET_SR, quality="VHQ")
+        data = bsdsp.resample(data, orig_sr, TARGET_SR, quality="VHQ")
     samples = np.ascontiguousarray(data.T, dtype=np.float32)
     audio = Audio(samples, TARGET_SR, path, orig_sr, orig_ch, _file_sha256(path))
     return normalize(audio) if normalize_peak else audio

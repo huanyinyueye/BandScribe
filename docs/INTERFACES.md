@@ -208,3 +208,28 @@ are kept separately and are not editable through those correction endpoints.
 - MusicXML has one staff per part with string / fret as technical marks, no separate TAB staff.
 - `.gp5`: tracks with more than 7 strings are skipped; staff tracks use a synthetic tuning.
 - Key and sections are unbenchmarked heuristics; section names are "Section N".
+
+## 6. Go desktop server
+
+`BandScribe.exe` runs the HTTP server and MyGo/WebView2 window in one process.
+The window serves `gui/dist` and the existing API from an ephemeral `127.0.0.1`
+port. Closing the window stops the server and cancels queued and running jobs.
+`POST /api/shutdown` remains registered and returns HTTP 403.
+
+The project, analysis, reference, alignment, correction, stem override and file
+endpoints use the existing request and response shapes. The default projects
+directory is `~/.cache/bandscribe/projects`. `BANDSCRIBE_PROJECTS` overrides it.
+Alignment and guitar corrections retain their score-hash and revision checks.
+
+`POST /api/projects/{project}/run` queues a job on a single worker.
+The worker saves the resolved project settings when the job starts. As in the
+Python API, a `null` setting keeps its profile default.
+`GET /api/jobs/{job}?version=<version>&wait=<seconds>` waits up to 25 seconds
+for a version change. `GET /api/ws/jobs/{job}` sends the same job object on
+connect and on updates, and closes normally after sending a terminal status.
+`POST /api/jobs/{job}/cancel` cancels the queued or running job. A running
+native subprocess can be stopped immediately. Job IDs and queue state live
+in memory. Projects, exports and review edits persist on disk.
+`vram_gb` remains zero when no per-job VRAM measurement is available.
+`GET /api/doctor` reports the Go runtime, available audio.cpp devices and
+the free space on the projects volume.

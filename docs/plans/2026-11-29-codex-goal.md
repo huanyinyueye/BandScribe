@@ -52,3 +52,4 @@
 - Phase 2 完成。Neo-Aspect 吉他 30–90 秒 F1 為 0.783647799，Ringing Bloom 全曲 F1 為 0.813655761，兩首皆與 Python 基準一致。兩首的拍點與小節也一致。見 [整曲驗收](../e2e/2026-11-29-bsdsp/result.md)。
 - Phase 3 完成。Ringing Bloom 單吉他與多樂器的 Go 整曲回放，在 QA 前後的譜面、分析、音符與四格式匯出皆與 Python 基準一致。見 [整曲回放](../e2e/2026-11-29-go-symbolic/result.md)。
 - Phase 4 的 Go CLI 已從 Neo-Aspect 原始音檔跑完四格式匯出。重新分軌的吉他 30–90 秒 F1 為 0.764705882，拍點與小節對齊。Ringing Bloom 的重新分軌驗收持續進行。見 [Go 流程整曲驗收](../e2e/2026-11-29-go-pipeline/result.md)。
+- Phase 5 的 Go 桌面版已從空模型快取完成 Ringing Bloom 多樂器轉譜、四格式匯出和 GUI 審譜，重啟後讀回參考譜與校譜資料。吉他全曲 F1 為 0.792574825，Python 多樂器基準為 0.792401910。見 [桌面驗收](../e2e/2026-11-29-go-desktop/result.md)。

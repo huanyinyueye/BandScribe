@@ -14,6 +14,72 @@ namespace bsdsp {
 using RPlanD = pocketfft::detail::pocketfft_r<double>;
 using RPlanF = pocketfft::detail::pocketfft_r<float>;
 
+namespace {
+
+constexpr int scnet_chunk = 485100;
+constexpr int scnet_fft = 4096;
+constexpr int scnet_hop = 1024;
+constexpr int scnet_frames = 476;
+constexpr int scnet_length = (scnet_frames - 1) * scnet_hop;
+constexpr int scnet_bins = scnet_fft / 2 + 1;
+constexpr int scnet_plane = scnet_bins * scnet_frames;
+constexpr float scnet_scale = 1.0f / 64;
+
+}  // namespace
+
+void scnet_features(const float *stereo, float *features) {
+    std::vector<float> signal(scnet_length);
+    std::vector<cf> column(scnet_bins);
+    for (int channel = 0; channel < 2; ++channel) {
+        for (int frame = 0; frame < scnet_chunk; ++frame) {
+            signal[frame] = stereo[2 * frame + channel];
+        }
+        Stft stft(signal.data(), scnet_length, scnet_fft, scnet_hop, true, true);
+        auto *real = features + 2 * channel * scnet_plane;
+        auto *imag = real + scnet_plane;
+        for (int time = 0; time < scnet_frames; ++time) {
+            stft.column(time, column.data());
+            for (int bin = 0; bin < scnet_bins; ++bin) {
+                const int index = bin * scnet_frames + time;
+                real[index] = column[bin].real() * scnet_scale;
+                imag[index] = column[bin].imag() * scnet_scale;
+            }
+        }
+    }
+}
+
+void scnet_synthesize(const float *spectrum, float *stereo) {
+    RPlanF plan(scnet_fft);
+    std::vector<float> column(scnet_fft);
+    std::vector<float> signal(scnet_chunk);
+    std::vector<int> counts(scnet_chunk);
+    for (int channel = 0; channel < 2; ++channel) {
+        const auto *real = spectrum + 2 * channel * scnet_plane;
+        const auto *imag = real + scnet_plane;
+        std::fill(signal.begin(), signal.end(), 0.0f);
+        for (int time = 0; time < scnet_frames; ++time) {
+            column[0] = real[time];
+            column.back() = real[(scnet_bins - 1) * scnet_frames + time];
+            for (int bin = 1; bin < scnet_bins - 1; ++bin) {
+                const int index = bin * scnet_frames + time;
+                column[2 * bin - 1] = real[index];
+                column[2 * bin] = imag[index];
+            }
+            plan.exec(column.data(), scnet_scale, false);
+            const int start = time * scnet_hop - scnet_fft / 2;
+            const int first = std::max(0, -start);
+            const int last = std::min(scnet_fft, scnet_chunk - start);
+            for (int index = first; index < last; ++index) {
+                signal[start + index] += column[index];
+                if (channel == 0) ++counts[start + index];
+            }
+        }
+        for (int frame = 0; frame < scnet_chunk; ++frame) {
+            stereo[2 * frame + channel] = signal[frame] / counts[frame];
+        }
+    }
+}
+
 std::vector<double> hann(int n) {
     // scipy general_cosine(n + 1, [0.5, 0.5]) truncated to n; fac = np.linspace(-pi, pi, n + 1).
     std::vector<double> w(n);

@@ -16,7 +16,7 @@ set(WITH_LSR_BINDINGS OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
 add_subdirectory("${SOXR_SOURCE_DIR}" soxr)
 
-add_library(bsdsp SHARED src/api.cpp src/spectral.cpp src/features.cpp src/constantq.cpp)
+add_library(bsdsp SHARED src/api.cpp src/spectral.cpp src/features.cpp src/constantq.cpp src/subroformer.cpp)
 target_include_directories(bsdsp PRIVATE include third_party "${SOXR_SOURCE_DIR}/src")
 target_compile_definitions(bsdsp PRIVATE BSDSP_BUILD _USE_MATH_DEFINES POCKETFFT_NO_MULTITHREADING)
 target_link_libraries(bsdsp PRIVATE soxr)

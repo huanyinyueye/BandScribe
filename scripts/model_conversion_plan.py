@@ -1,4 +1,4 @@
-"""Generate copy plans for the pinned BS-RoFormer and Beat This! checkpoints."""
+"""Generate copy plans for pinned separator and Beat This! checkpoints."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from bandscribe.models.ckpt_reader import _StorageType, _Unpickler
+from scripts.ckpt_reader import _StorageType, _Unpickler
 
 DTYPES = {"FloatStorage": ("F32", 4), "HalfStorage": ("F16", 2),
           "DoubleStorage": ("F64", 8), "LongStorage": ("I64", 8),
@@ -67,7 +67,7 @@ def describe(path):
         if byteorder in archive.namelist() and archive.read(byteorder) != b"little":
             raise ValueError("expected little-endian checkpoint")
         tensors = DescribeCheckpoint(io.BytesIO(archive.read(entry)), archive, prefix).load()
-    for key in ("state_dict", "model", "model_state_dict"):
+    for key in ("state_dict", "model", "model_state_dict", "state"):
         if isinstance(tensors.get(key), dict) and tensors[key]:
             tensors = tensors[key]
             break
@@ -125,22 +125,22 @@ def write_plan(checkpoint, path, plan):
     path.write_text(json.dumps({
         "source_sha256": digest, "target": name, "target_sha256": target.hexdigest(),
         "prefix": base64.b64encode(prefix).decode(), "ranges": ranges,
-    }, separators=(",", ":")) + "\n", encoding="ascii")
+    }, separators=(",", ":")) + "\n", encoding="ascii", newline="\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", choices=["bs_roformer_sw", "beat_this"])
+    parser.add_argument("model", choices=["bs_roformer_sw", "htdemucs_6s", "mvsep_mega53", "beat_this"])
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--beat-manifest", type=Path, default=Path(
         "bandscribe/models/onnx/beat_this_final0.manifest.json"))
     args = parser.parse_args()
     tensors = describe(args.checkpoint)
-    if args.model == "bs_roformer_sw":
-        plan = separator_plan(tensors)
-    else:
+    if args.model == "beat_this":
         plan = beat_plan(tensors, json.loads(args.beat_manifest.read_text(encoding="utf-8")))
+    else:
+        plan = separator_plan(tensors)
     write_plan(args.checkpoint, args.output, plan)
 
 

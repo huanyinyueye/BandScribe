@@ -60,4 +60,13 @@ double estimate_tuning(const std::vector<float> &S, int bins, int64_t frames, do
 
 void chroma_cqt(const float *y, int64_t n, double sr, int hop, float *out);
 
+class SubRoformer;
+SubRoformer *open_subroformer(const uint16_t *filters, int64_t length);
+void close_subroformer(SubRoformer *model);
+void subroformer_features(const SubRoformer &model, const float *stereo, float *features);
+void subroformer_synthesize(const SubRoformer &model, const float *features, const float *mask,
+                           float *stereo);
+void scnet_features(const float *stereo, float *features);
+void scnet_synthesize(const float *spectrum, float *stereo);
+
 }  // namespace bsdsp

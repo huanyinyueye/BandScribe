@@ -1,74 +1,36 @@
 [project]
-name = "bandscribe"
+name = "bandscribe-dev-tools"
 version = "0.1.0"
-description = "Local, quality-first band music transcription: audio -> full score + per-instrument parts (GP8 .gp, GP5, MIDI, MusicXML, PDF)"
-readme = "README.md"
 requires-python = ">=3.11,<3.12"
-# Default engine: audio.cpp (separation, MuScriptor) + ONNX Runtime (beats, Basic Pitch, ADTOF).
-# No torch here; weights download on first use (AGENTS.md).
-dependencies = [
-    "typer>=0.12",
-    "pyyaml>=6.0",
-    "imageio-ffmpeg>=0.5",
-    "numpy>=1.26",
-    "mir-eval>=0.8.2",
-    "soundfile>=0.14.0",
-    "scipy>=1.17.1",
-    "onnxruntime-directml>=1.24 ; sys_platform == 'win32'",
-    "onnxruntime>=1.24 ; sys_platform != 'win32'",
-    "safetensors>=0.8",
-    "huggingface-hub>=1.0",
-    "pywebview>=6.2.1",
-    "fastapi>=0.115",
-    "uvicorn>=0.30",
-    "websockets>=13",
-    "python-multipart>=0.0.20",
-]
-
-[project.optional-dependencies]
-# Advanced engine (BANDSCRIBE_ENGINE=torch) and the separators audio.cpp does not run yet.
-torch = [
-    "torch>=2.5",
-    "beat-this>=1.1.0",
-    "bs-roformer-infer>=0.1.5",
-    "ml-collections>=1.1.0",
-    "omegaconf>=2.4.0",
-    "beartype>=0.23.1",
-    "demucs>=4.0.1",
-    "hyper-connections>=0.4.11",
-    "muscriptor>=0.4.0",
-]
-
-[project.scripts]
-bandscribe = "bandscribe.cli:app"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "mido>=1.3.3", "pyguitarpro>=0.11"]
-parity = ["basic-pitch==0.4.0", "librosa==0.11.0", "setuptools<81", "soxr==1.1.0"]
-# Only for scripts/export_beat_this_onnx.py (needs the torch extra too).
-onnx-export = ["onnx>=1.17", "onnxscript>=0.3"]
+dev = ["mir-eval>=0.8.2", "numpy>=1.26", "ruff>=0.6"]
+onnx-export = [
+    "beat-this>=1.1.0",
+    "beartype>=0.23.1",
+    "einops>=0.8",
+    "hyper-connections>=0.4.11",
+    "ml-collections>=1.1.0",
+    "omegaconf>=2.4.0",
+    "onnx>=1.17",
+    "onnxscript>=0.3",
+    "pyyaml>=6.0",
+    "rotary-embedding-torch>=0.8",
+    "torch>=2.5",
+]
 
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["bandscribe"]
+[tool.uv]
+package = false
+environments = ["sys_platform == 'win32'"]
 
 [tool.uv.sources]
 torch = { index = "pytorch-cuda" }
+torchaudio = { index = "pytorch-cuda" }
 
 [[tool.uv.index]]
 name = "pytorch-cuda"
 url = "https://download.pytorch.org/whl/cu128"
 explicit = true
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-markers = [
-    "gpu: needs a real CUDA device (skipped when unavailable)",
-    "slow: long-running benchmark-style test",
-]
 
 [tool.ruff]
 line-length = 100
@@ -77,9 +39,3 @@ target-version = "py311"
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
 ignore = ["E501", "SIM117", "B008"]
-
-[tool.uv]
-# basic-pitch hard-requires TensorFlow < 2.15 on Windows, which needs numpy < 2 and conflicts
-# with muscriptor. The parity group runs Basic Pitch through ONNX instead.
-override-dependencies = ["tensorflow ; sys_platform == 'never'"]
-environments = ["sys_platform == 'win32'"]

@@ -18,18 +18,43 @@ type copyPlan struct {
 	Ranges       [][2]int64 `json:"ranges"`
 }
 
-func (registry *Registry) PrepareRoformer(ctx context.Context, assets string) (string, map[string]Weight, error) {
-	weights, err := registry.Ensure(ctx, "bs_roformer_sw")
+func (registry *Registry) PrepareRoformer(ctx context.Context, assets, id string) (string, map[string]Weight, error) {
+	checkpoint := "BS-Rofo-SW-Fixed.ckpt"
+	if id == "mvsep_mega53" {
+		checkpoint = "mvsep_mega_model_bs_roformer_53_stems_v1.ckpt"
+	}
+	weights, err := registry.Ensure(ctx, id)
 	if err != nil {
 		return "", nil, err
 	}
-	source := weights["BS-Rofo-SW-Fixed.ckpt"]
+	source := weights[checkpoint]
 	dir := filepath.Join(filepath.Dir(source.Path), "go-audiocpp")
 	spec := filepath.Join(assets, "audiocpp")
-	if err := materialize(ctx, source, filepath.Join(spec, "bs_roformer_sw.copy.json"), dir); err != nil {
-		return "", nil, fmt.Errorf("prepare BS-RoFormer tensors: %w", err)
+	if err := materialize(ctx, source, filepath.Join(spec, id+".copy.json"), dir); err != nil {
+		return "", nil, fmt.Errorf("prepare %s tensors: %w", id, err)
 	}
-	if err := installAsset(ctx, filepath.Join(spec, "bs_roformer_sw.json"), filepath.Join(dir, "config.json")); err != nil {
+	if err := installAsset(ctx, filepath.Join(spec, id+".json"), filepath.Join(dir, "config.json")); err != nil {
+		return "", nil, err
+	}
+	return dir, weights, nil
+}
+
+func (registry *Registry) PrepareHTDemucs(ctx context.Context, assets string) (string, map[string]Weight, error) {
+	weights, err := registry.Ensure(ctx, "htdemucs_6s")
+	if err != nil {
+		return "", nil, err
+	}
+	source := weights["5c90dfd2-34c22ccb.th"]
+	dir := filepath.Join(filepath.Dir(source.Path), "go-audiocpp")
+	spec := filepath.Join(assets, "audiocpp")
+	submodel := filepath.Join(dir, "5c90dfd2")
+	if err := materialize(ctx, source, filepath.Join(spec, "htdemucs_6s.copy.json"), submodel); err != nil {
+		return "", nil, fmt.Errorf("prepare HTDemucs tensors: %w", err)
+	}
+	if err := installAsset(ctx, filepath.Join(spec, "htdemucs_6s.json"), filepath.Join(submodel, "config.json")); err != nil {
+		return "", nil, err
+	}
+	if err := installAsset(ctx, filepath.Join(spec, "htdemucs_6s.manifest.json"), filepath.Join(dir, "manifest.json")); err != nil {
 		return "", nil, err
 	}
 	return dir, weights, nil
@@ -52,6 +77,44 @@ func (registry *Registry) PrepareBeatThis(ctx context.Context, assets string) (s
 		return "", Weight{}, err
 	}
 	return path, source, nil
+}
+
+func (registry *Registry) PrepareSubRoformer(ctx context.Context, assets string) (string, string, map[string]Weight, error) {
+	weights, err := registry.Ensure(ctx, "subroformer")
+	if err != nil {
+		return "", "", nil, err
+	}
+	source := weights["sub_roformer_base_4stem.ckpt"]
+	dir := filepath.Join(filepath.Dir(source.Path), "go-onnx")
+	spec := filepath.Join(assets, "onnx")
+	if err := materialize(ctx, source, filepath.Join(spec, "subroformer_filters.copy.json"), dir); err != nil {
+		return "", "", nil, fmt.Errorf("prepare SubRoformer filters: %w", err)
+	}
+	path, err := installONNX(ctx, source, spec, dir, "subroformer_masks")
+	if err != nil {
+		return "", "", nil, err
+	}
+	return path, filepath.Join(dir, "subroformer_filters.f16"), weights, nil
+}
+
+func (registry *Registry) PrepareSCNet(ctx context.Context, assets string) (string, map[string]Weight, error) {
+	weights, err := registry.Ensure(ctx, "scnet_xl_ihf")
+	if err != nil {
+		return "", nil, err
+	}
+	source := weights["model_scnet_ep_36_sdr_10.0891.ckpt"]
+	dir := filepath.Join(filepath.Dir(source.Path), "go-onnx")
+	path, err := installONNX(ctx, source, filepath.Join(assets, "onnx"), dir, "scnet_xl")
+	return path, weights, err
+}
+
+func installONNX(ctx context.Context, source Weight, spec, dir, name string) (string, error) {
+	if err := materialize(ctx, source, filepath.Join(spec, name+".copy.json"), dir); err != nil {
+		return "", fmt.Errorf("prepare %s tensors: %w", name, err)
+	}
+	graph := name + ".onnx"
+	path := filepath.Join(dir, graph)
+	return path, installAsset(ctx, filepath.Join(spec, graph), path)
 }
 
 func materialize(ctx context.Context, source Weight, planPath, dir string) error {

@@ -40,6 +40,51 @@ void check_stft(int32_t n_fft, int32_t hop) {
 
 extern "C" {
 
+int32_t bsdsp_subroformer_open(const uint16_t *filters, int64_t length, void **handle) {
+    return guarded([&]() -> int32_t {
+        if (!handle) throw std::invalid_argument("missing SubRoformer handle");
+        *handle = bsdsp::open_subroformer(filters, length);
+        return 0;
+    });
+}
+
+void bsdsp_subroformer_close(void *handle) {
+    bsdsp::close_subroformer(static_cast<bsdsp::SubRoformer *>(handle));
+}
+
+int32_t bsdsp_subroformer_features(const void *handle, const float *stereo, float *features) {
+    return guarded([&]() -> int32_t {
+        if (!handle || !stereo || !features) throw std::invalid_argument("missing SubRoformer input");
+        bsdsp::subroformer_features(*static_cast<const bsdsp::SubRoformer *>(handle), stereo, features);
+        return 0;
+    });
+}
+
+int32_t bsdsp_subroformer_synthesize(const void *handle, const float *features, const float *mask,
+                                   float *stereo) {
+    return guarded([&]() -> int32_t {
+        if (!handle || !features || !mask || !stereo) throw std::invalid_argument("missing SubRoformer input");
+        bsdsp::subroformer_synthesize(*static_cast<const bsdsp::SubRoformer *>(handle), features, mask, stereo);
+        return 0;
+    });
+}
+
+int32_t bsdsp_scnet_features(const float *stereo, float *features) {
+    return guarded([&]() -> int32_t {
+        if (!stereo || !features) throw std::invalid_argument("missing SCNet input");
+        bsdsp::scnet_features(stereo, features);
+        return 0;
+    });
+}
+
+int32_t bsdsp_scnet_synthesize(const float *spectrum, float *stereo) {
+    return guarded([&]() -> int32_t {
+        if (!spectrum || !stereo) throw std::invalid_argument("missing SCNet input");
+        bsdsp::scnet_synthesize(spectrum, stereo);
+        return 0;
+    });
+}
+
 const char *bsdsp_error(void) { return g_error.c_str(); }
 
 int32_t bsdsp_error_copy(char *out, int32_t capacity) {

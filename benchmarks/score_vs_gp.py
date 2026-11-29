@@ -24,7 +24,17 @@ from pathlib import Path
 import mir_eval
 import numpy as np
 
-from bandscribe.transcription.drums import coarse_class
+DRUM_CLASSES = {
+    **dict.fromkeys((35, 36), "kick"),
+    **dict.fromkeys((37, 38, 40), "snare"),
+    **dict.fromkeys((42, 44, 46), "hihat"),
+    **dict.fromkeys((41, 43, 45, 47, 48, 50), "tom"),
+    **dict.fromkeys((49, 51, 52, 53, 55, 57, 59), "cymbal"),
+}
+
+
+def coarse_class(pitch: int) -> str | None:
+    return DRUM_CLASSES.get(pitch)
 
 TOL = 0.05
 DEFAULT_MAP = {"guitar": ["GT1", "GT2", "GT3", "GT4"], "bass": ["Ba"], "piano": ["KB.2"],

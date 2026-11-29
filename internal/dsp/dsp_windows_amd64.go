@@ -15,14 +15,17 @@ const (
 )
 
 type Runtime struct {
-	handle   *syscall.DLL
-	resample *syscall.Proc
-	pitch    *syscall.Proc
-	mel      *syscall.Proc
-	beatMel  *syscall.Proc
-	chroma   *syscall.Proc
-	cqt      *syscall.Proc
-	lastErr  *syscall.Proc
+	handle          *syscall.DLL
+	resample        *syscall.Proc
+	pitch           *syscall.Proc
+	mel             *syscall.Proc
+	beatMel         *syscall.Proc
+	chroma          *syscall.Proc
+	cqt             *syscall.Proc
+	lastErr         *syscall.Proc
+	subRoformer     subRoformerProcs
+	scnetFeatures   *syscall.Proc
+	scnetSynthesize *syscall.Proc
 }
 
 func Open(path string) (*Runtime, error) {
@@ -54,6 +57,12 @@ func Open(path string) (*Runtime, error) {
 		{"bsdsp_chroma_stft", &dsp.chroma},
 		{"bsdsp_chroma_cqt", &dsp.cqt},
 		{"bsdsp_error_copy", &dsp.lastErr},
+		{"bsdsp_subroformer_open", &dsp.subRoformer.open},
+		{"bsdsp_subroformer_close", &dsp.subRoformer.close},
+		{"bsdsp_subroformer_features", &dsp.subRoformer.features},
+		{"bsdsp_subroformer_synthesize", &dsp.subRoformer.synthesize},
+		{"bsdsp_scnet_features", &dsp.scnetFeatures},
+		{"bsdsp_scnet_synthesize", &dsp.scnetSynthesize},
 	} {
 		*entry.proc, err = dll.FindProc(entry.name)
 		if err != nil {

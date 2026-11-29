@@ -54,6 +54,14 @@ BSDSP_API int32_t bsdsp_chroma_stft(const float *y, int64_t n, double sr, int32_
 /* librosa.feature.chroma_cqt defaults, with configurable hop. Output is [12][1+n/hop]. */
 BSDSP_API int32_t bsdsp_chroma_cqt(const float *y, int64_t n, double sr, int32_t hop, float *out);
 
+BSDSP_API int32_t bsdsp_subroformer_open(const uint16_t *filters, int64_t length, void **handle);
+BSDSP_API void bsdsp_subroformer_close(void *handle);
+BSDSP_API int32_t bsdsp_subroformer_features(const void *handle, const float *stereo, float *features);
+BSDSP_API int32_t bsdsp_subroformer_synthesize(const void *handle, const float *features,
+                                             const float *mask, float *stereo);
+BSDSP_API int32_t bsdsp_scnet_features(const float *stereo, float *features);
+BSDSP_API int32_t bsdsp_scnet_synthesize(const float *spectrum, float *stereo);
+
 #ifdef __cplusplus
 }
 #endif

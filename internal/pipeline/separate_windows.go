@@ -10,6 +10,8 @@ import (
 	"strconv"
 
 	"bandscribe/internal/audio"
+	"bandscribe/internal/audiocpp"
+	"bandscribe/internal/models"
 	"bandscribe/internal/pyfmt"
 	"bandscribe/internal/transcription"
 )
@@ -19,6 +21,7 @@ type stemKey struct {
 	Primary   string             `json:"primary"`
 	Secondary *string            `json:"secondary"`
 	Blend     map[string]float64 `json:"blend_weights"`
+	Revision  int                `json:"revision,omitempty"`
 }
 
 type stemInfo struct {
@@ -42,6 +45,9 @@ type stemMeta struct {
 func (run *run) separate(mix audio.Input) (map[string]audio.Samples, stemMeta, error) {
 	cfg := run.config
 	key := stemKey{SHA: mix.SHA256, Primary: cfg.Primary, Secondary: cfg.Secondary, Blend: cfg.BlendWeights}
+	if key.Primary != "bs_roformer_sw" || key.Secondary != nil && *key.Secondary != "bs_roformer_sw" {
+		key.Revision = 1
+	}
 	path := filepath.Join(run.out, "stems", "stems.json")
 	if cfg.ReuseCache {
 		if stems, meta := run.loadStems(path, key, mix.Samples); stems != nil {
@@ -64,32 +70,17 @@ func (run *run) separate(mix audio.Input) (map[string]audio.Samples, stemMeta, e
 		var files map[string]string
 		var err error
 		switch id {
-		case "bs_roformer_sw":
-			dir, weights, prepareErr := run.registry.PrepareRoformer(run.ctx, run.assets)
-			if prepareErr != nil {
-				return nil, meta, prepareErr
-			}
-			result, separateErr := run.audioCPP.SeparateRoformer(run.ctx, mix.Samples, dir,
-				filepath.Join(run.out, "logs", id+".log"))
-			if separateErr != nil {
-				return nil, meta, separateErr
-			}
-			outputs[index], files = result.Stems, hashes(weights)
-			notes := []string{}
-			if fallback := result.Metrics["fallback"]; fallback != "" {
-				notes = append(notes, fallback)
-			}
-			seconds, _ := strconv.ParseFloat(result.Metrics["wall_seconds"], 64)
-			info = map[string]any{"device": result.Metrics["backend"] + " (audio.cpp)", "batch_size": 1,
-				"chunk_size": result.ChunkSize, "peak_vram_gb": 0, "seconds": seconds,
-				"oom_retries": len(notes), "notes": notes}
-		case "subroformer", "scnet_xl_ihf", "htdemucs_6s", "mvsep_mega53":
-			outputs[index], files, info, err = run.separateWorker(id, mix.Samples)
-			if err != nil {
-				return nil, meta, err
-			}
+		case "bs_roformer_sw", "htdemucs_6s", "mvsep_mega53":
+			outputs[index], files, info, err = run.separateNative(id, mix.Samples)
+		case "subroformer":
+			outputs[index], files, info, err = run.separateSubRoformer(mix.Samples, index, len(ids))
+		case "scnet_xl_ihf":
+			outputs[index], files, info, err = run.separateSCNet(mix.Samples, index, len(ids))
 		default:
 			return nil, meta, fmt.Errorf("unsupported separator %q", id)
+		}
+		if err != nil {
+			return nil, meta, err
 		}
 		meta.Models[id] = stemModel{Files: files}
 		run.model(id, "", files)
@@ -134,11 +125,46 @@ func (run *run) separate(mix audio.Input) (map[string]audio.Samples, stemMeta, e
 	return stems, meta, nil
 }
 
+func (run *run) separateNative(id string, mix audio.Samples) (map[string]audio.Samples, map[string]string, map[string]any, error) {
+	var dir string
+	var weights map[string]models.Weight
+	var result audiocpp.Separation
+	var err error
+	log := filepath.Join(run.out, "logs", id+".log")
+	if id == "htdemucs_6s" {
+		dir, weights, err = run.registry.PrepareHTDemucs(run.ctx, run.assets)
+		if err == nil {
+			result, err = run.audioCPP.SeparateHTDemucs(run.ctx, mix, dir, log)
+		}
+	} else {
+		dir, weights, err = run.registry.PrepareRoformer(run.ctx, run.assets, id)
+		if err == nil {
+			result, err = run.audioCPP.SeparateRoformer(run.ctx, mix, dir, log, families)
+		}
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	notes := []string{}
+	if fallback := result.Metrics["fallback"]; fallback != "" {
+		notes = append(notes, fallback)
+	}
+	seconds, _ := strconv.ParseFloat(result.Metrics["wall_seconds"], 64)
+	info := map[string]any{"device": result.Metrics["backend"] + " (audio.cpp)", "batch_size": 1,
+		"chunk_size": result.ChunkSize, "peak_vram_gb": 0, "seconds": seconds,
+		"oom_retries": len(notes), "notes": notes}
+	if id == "htdemucs_6s" {
+		info["shift_padding_frames"] = result.ShiftPadding
+	}
+	return result.Stems, hashes(weights), info, nil
+}
+
 func (run *run) loadStems(path string, key stemKey, mix audio.Samples) (map[string]audio.Samples, stemMeta) {
 	var meta stemMeta
 	data, err := os.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &meta) != nil || len(meta.Stems) == 0 ||
 		meta.Key.SHA != key.SHA || meta.Key.Primary != key.Primary ||
+		meta.Key.Revision != key.Revision ||
 		!equalModel(meta.Key.Secondary, key.Secondary) || !maps.Equal(meta.Key.Blend, key.Blend) {
 		return nil, meta
 	}

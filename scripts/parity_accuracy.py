@@ -26,7 +26,7 @@ def score(reference: np.ndarray, estimated: np.ndarray) -> float:
 
 
 def excerpt(notes: np.ndarray) -> np.ndarray:
-    return notes[(30 <= notes[:, 0]) & (notes[:, 0] < 90)]
+    return notes[(notes[:, 0] >= 30) & (notes[:, 0] < 90)]
 
 
 def main() -> int:

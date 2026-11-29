@@ -1,93 +1,122 @@
-# Stage the torch-free BandScribe app and measure its size (phase 5 of the audio.cpp plan).
-#
-#   pwsh scripts/package_app.ps1            # -> .cache/pkg/BandScribe + BandScribe.7z
-#
-# Layout (desktop/main.go and bandscribe/runtime/audiocpp.py look for exactly this):
-#   BandScribe.exe            MyGo desktop host
-#   python/                   CPython 3.11 embeddable + site-packages from .venv-notorch
-#   python/audiocpp/          audiocpp_cli.exe, cuBLAS DLLs, model_specs/
-#   app/bandscribe, app/gui/dist, app/bin/bandscribe-export.exe, app/bin/bsdsp.dll
-# Model weights are not included: they download on first use (AGENTS.md).
 param(
     [string]$Out = "$PSScriptRoot\..\.cache\pkg",
-    [string]$PythonVersion = "3.11.9"
+    [string]$Cuda = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1",
+    [string]$SevenZip = "C:\Program Files\7-Zip\7z.exe",
+    [string]$Runtime = "$PSScriptRoot\..\.cache\audiocpp-runtime"
 )
 $ErrorActionPreference = "Stop"
-$Root = (Resolve-Path "$PSScriptRoot\..").Path
+$Root = (Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
 $Out = [IO.Path]::GetFullPath($Out)
 $Stage = Join-Path $Out "BandScribe"
-$Venv = Join-Path $Root ".venv-notorch"
-$Runtime = Join-Path $Root ".cache\audiocpp-runtime"
-foreach ($p in @("$Venv\Lib\site-packages", "$Runtime\audiocpp_cli.exe", "$Root\gui\dist\index.html")) {
-    if (-not (Test-Path $p)) { throw "missing $p (see AGENTS.md: .venv-notorch, native/audiocpp/build.ps1, npm run build)" }
+$Runtime = [IO.Path]::GetFullPath($Runtime)
+$Models = Join-Path $Root "bandscribe\models"
+$FFmpegBuild = "ffmpeg-n8.1.3-1004-g8524289d26-win64-lgpl-shared-8.1"
+$FFmpegURL = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-28-13-45/$FFmpegBuild.zip"
+$FFmpegHash = "2e38ba854a985c50a7aa75ddff5a7390fb5eadb541854a5e70636eccfdbfdcd3"
+$AudioCPPCommit = "04a37f2e80ff2dbcdd84cc67848a970bd02a73e0"
+
+foreach ($path in @($SevenZip, "$Runtime\audiocpp_cli.exe", "$Root\gui\dist\index.html", "$Cuda\LICENSE")) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path" }
 }
-$DspFiles = @(
-    "$Root\bin\bsdsp.dll", "$Root\bin\soxr.dll", "$Root\bin\soxr-LICENCE.txt",
-    "$Root\native\bsdsp\third_party\pocketfft_LICENSE.md",
-    "$Root\native\bsdsp\third_party\librosa_LICENSE.md",
-    "$Root\native\bsdsp\README.md"
-)
-foreach ($p in $DspFiles) {
-    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "missing $p (run native/bsdsp/build.ps1)" }
+
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$FFmpegZip = Join-Path $Out "$FFmpegBuild.zip"
+if (-not (Test-Path -LiteralPath $FFmpegZip)) {
+    curl.exe --fail --silent --show-error --location --output "$FFmpegZip.part" $FFmpegURL
+    if ($LASTEXITCODE -ne 0) { throw "FFmpeg download failed ($LASTEXITCODE)" }
+    Move-Item -LiteralPath "$FFmpegZip.part" -Destination $FFmpegZip
 }
-if (Test-Path $Stage) {
+if ((Get-FileHash -LiteralPath $FFmpegZip -Algorithm SHA256).Hash -ne $FFmpegHash) {
+    throw "FFmpeg archive SHA-256 mismatch at $FFmpegZip"
+}
+if (Test-Path -LiteralPath $Stage) {
     $resolvedStage = (Resolve-Path -LiteralPath $Stage).ProviderPath
     if ($resolvedStage -ne $Stage -or (Get-Item -LiteralPath $Stage).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
-        throw "refusing to clear $resolvedStage"
+        throw "Refusing to clear $resolvedStage"
     }
     Remove-Item -LiteralPath $Stage -Recurse -Force
 }
-New-Item -ItemType Directory -Force "$Stage\python", "$Stage\app\bin", "$Stage\python\audiocpp" | Out-Null
 
-# Python embeddable distribution
-$zip = Join-Path $Out "python-$PythonVersion-embed-amd64.zip"
-if (-not (Test-Path $zip)) {
-    Invoke-WebRequest "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip" -OutFile $zip
+New-Item -ItemType Directory -Force -Path @(
+    "$Stage\audiocpp\model_specs", "$Stage\ffmpeg", "$Stage\gui", "$Stage\licenses",
+    "$Stage\models\audiocpp", "$Stage\models\onnx"
+) | Out-Null
+Copy-Item -Recurse -LiteralPath "$Root\gui\dist" -Destination "$Stage\gui"
+Copy-Item -LiteralPath @("$Models\defaults.yaml", "$Models\registry.yaml") -Destination "$Stage\models"
+foreach ($name in "bs_roformer_sw", "htdemucs_6s", "mvsep_mega53") {
+    Copy-Item -LiteralPath @("$Models\audiocpp\$name.json", "$Models\audiocpp\$name.copy.json") -Destination "$Stage\models\audiocpp"
 }
-Expand-Archive -LiteralPath $zip -DestinationPath "$Stage\python"
-Set-Content -Encoding ascii "$Stage\python\python311._pth" "python311.zip`n.`nLib\site-packages`n..\app`nimport site"
-
-# site-packages without caches, the editable project link and venv helpers
-robocopy "$Venv\Lib\site-packages" "$Stage\python\Lib\site-packages" /E /NFL /NDL /NJH /NJS /NP `
-    /XD __pycache__ bandscribe-0.1.0.dist-info /XF *.pyc _editable_impl_bandscribe.pth _virtualenv.pth _virtualenv.py | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "robocopy site-packages failed ($LASTEXITCODE)" }
-
-# audio.cpp runtime + MSVC runtime DLLs it needs (the embeddable Python ships only vcruntime)
-Copy-Item "$Runtime\audiocpp_cli.exe", "$Runtime\cublas64_13.dll", "$Runtime\cublasLt64_13.dll" "$Stage\python\audiocpp"
-Copy-Item -Recurse "$Runtime\model_specs" "$Stage\python\audiocpp\model_specs"
-foreach ($dll in "msvcp140.dll", "vcomp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
-    Copy-Item "$env:SystemRoot\System32\$dll" "$Stage\python\audiocpp"
-    if (-not (Test-Path "$Stage\python\$dll")) { Copy-Item "$env:SystemRoot\System32\$dll" "$Stage\python" }
+Copy-Item -LiteralPath "$Models\audiocpp\htdemucs_6s.manifest.json" -Destination "$Stage\models\audiocpp"
+foreach ($name in "beat_this_final0", "subroformer_masks", "scnet_xl") {
+    Copy-Item -LiteralPath @("$Models\onnx\$name.onnx", "$Models\onnx\$name.copy.json") -Destination "$Stage\models\onnx"
 }
+Copy-Item -LiteralPath "$Models\onnx\subroformer_filters.copy.json" -Destination "$Stage\models\onnx"
+foreach ($name in "bsdsp.dll", "soxr.dll", "bsinfer.dll", "onnxruntime.dll", "onnxruntime_providers_shared.dll", "DirectML.dll") {
+    Copy-Item -LiteralPath "$Root\bin\$name" -Destination $Stage
+}
+foreach ($name in "audiocpp_cli.exe", "cublas64_13.dll", "cublasLt64_13.dll", "cudart64_13.dll") {
+    Copy-Item -LiteralPath "$Runtime\$name" -Destination "$Stage\audiocpp"
+}
+foreach ($name in "bs_roformer.json", "muscriptor.json", "htdemucs_6stems.json") {
+    Copy-Item -LiteralPath "$Runtime\model_specs\$name" -Destination "$Stage\audiocpp\model_specs"
+}
+foreach ($name in "msvcp140.dll", "vcomp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+    Copy-Item -LiteralPath "$env:SystemRoot\System32\$name" -Destination $Stage
+    Copy-Item -LiteralPath "$env:SystemRoot\System32\$name" -Destination "$Stage\audiocpp"
+}
+Copy-Item -LiteralPath "$Root\LICENSE" -Destination "$Stage\LICENSE"
+foreach ($name in "soxr-LICENCE.txt", "onnxruntime-LICENSE.txt", "onnxruntime-ThirdPartyNotices.txt", "DirectML-LICENSE.txt", "DirectML-ThirdPartyNotices.txt") {
+    Copy-Item -LiteralPath "$Root\bin\$name" -Destination "$Stage\licenses"
+}
+foreach ($name in "pocketfft_LICENSE.md", "librosa_LICENSE.md") {
+    Copy-Item -LiteralPath "$Root\native\bsdsp\third_party\$name" -Destination "$Stage\licenses"
+}
+Copy-Item -LiteralPath "$Cuda\LICENSE" -Destination "$Stage\licenses\NVIDIA-CUDA-LICENSE.txt"
+curl.exe --fail --silent --show-error --location --output "$Stage\licenses\audio.cpp-LICENSE.txt" `
+    "https://raw.githubusercontent.com/0xShug0/audio.cpp/$AudioCPPCommit/LICENSE"
+if ($LASTEXITCODE -ne 0) { throw "audio.cpp license download failed ($LASTEXITCODE)" }
 
-# app code, GUI, Go exporter, desktop host
-Copy-Item -LiteralPath $DspFiles -Destination "$Stage\app\bin"
-robocopy "$Root\bandscribe" "$Stage\app\bandscribe" /E /NFL /NDL /NJH /NJS /NP /XD __pycache__ /XF *.pyc | Out-Null
-robocopy "$Root\gui\dist" "$Stage\app\gui\dist" /E /NFL /NDL /NJH /NJS /NP | Out-Null
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($FFmpegZip)
+try {
+    foreach ($entry in $zip.Entries) {
+        if ($entry.FullName -eq "$FFmpegBuild/LICENSE.txt") {
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, "$Stage\licenses\FFmpeg-LICENSE.txt")
+        } elseif ($entry.FullName -match '^.+/bin/(ffmpeg\.exe|[a-z]+-\d+\.dll)$') {
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path "$Stage\ffmpeg" $entry.Name))
+        }
+    }
+} finally {
+    $zip.Dispose()
+}
+& "$Stage\ffmpeg\ffmpeg.exe" -version | Set-Content -Encoding ascii "$Stage\licenses\FFmpeg-build.txt"
+if ($LASTEXITCODE -ne 0) { throw "Staged FFmpeg could not run ($LASTEXITCODE)" }
+Add-Content -Encoding ascii "$Stage\licenses\FFmpeg-build.txt" @(
+    "", "Build archive: $FFmpegURL",
+    "FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/8524289d26",
+    "Build scripts: https://github.com/FFmpeg-Builds/FFmpeg-Builds"
+)
+
 Push-Location $Root
-go build -trimpath -ldflags "-s -w" -o "$Stage\app\bin\bandscribe-export.exe" ./cmd/bandscribe-export
-Pop-Location
-Push-Location "$Root\desktop"
-go build -trimpath -ldflags "-s -w -H=windowsgui" -o "$Stage\BandScribe.exe" .
-Pop-Location
-
-# Precompile bytecode for a cold start.
-& "$Stage\python\python.exe" -m compileall -q -j 0 "$Stage\python\Lib\site-packages" "$Stage\app" | Out-Null
-
-# sizes
-function SizeMB($path) { [math]::Round(((Get-ChildItem $path -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB, 1) }
-$report = [ordered]@{
-    total_mb = SizeMB $Stage
-    python_mb = (SizeMB "$Stage\python") - (SizeMB "$Stage\python\audiocpp")
-    audiocpp_mb = SizeMB "$Stage\python\audiocpp"
-    app_mb = SizeMB "$Stage\app"
-    host_mb = [math]::Round((Get-Item "$Stage\BandScribe.exe").Length / 1MB, 1)
+try {
+    go build -trimpath -ldflags "-s -w -H=windowsgui" -o "$Stage\BandScribe.exe" ./desktop
+    if ($LASTEXITCODE -ne 0) { throw "Desktop build failed ($LASTEXITCODE)" }
+    go build -trimpath -ldflags "-s -w" -o "$Stage\bandscribe-cli.exe" ./cmd/bandscribe
+    if ($LASTEXITCODE -ne 0) { throw "CLI build failed ($LASTEXITCODE)" }
+} finally {
+    Pop-Location
 }
-$seven = "C:\Program Files\7-Zip\7z.exe"
-if (Test-Path $seven) {
-    $archive = Join-Path $Out "BandScribe.7z"
-    if (Test-Path $archive) { Remove-Item -LiteralPath $archive }
-    & $seven a -t7z -mx=9 -m0=lzma2 -mmt=on $archive "$Stage\*" | Out-Null
-    $report.archive_7z_mb = [math]::Round((Get-Item $archive).Length / 1MB, 1)
-}
-$report | ConvertTo-Json | Tee-Object (Join-Path $Out "size.json")
+
+$archive = Join-Path $Out "BandScribe.7z"
+$partial = Join-Path $Out "BandScribe.partial.7z"
+if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial }
+& $SevenZip a -t7z -mx=5 -mmt=on $partial "$Stage\*" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "7-Zip failed ($LASTEXITCODE)" }
+$archiveBytes = (Get-Item -LiteralPath $partial).Length
+if ($archiveBytes -ge 1000000000) { throw "Archive is $archiveBytes bytes (limit: 1 GB)" }
+Move-Item -LiteralPath $partial -Destination $archive -Force
+[ordered]@{
+    staged_bytes = (Get-ChildItem -LiteralPath $Stage -Recurse -File | Measure-Object Length -Sum).Sum
+    archive_7z_bytes = $archiveBytes
+    archive_7z_mb = [math]::Round($archiveBytes / 1000000, 1)
+} | ConvertTo-Json | Tee-Object (Join-Path $Out "size.json")

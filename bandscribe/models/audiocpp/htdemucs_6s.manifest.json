@@ -1,0 +1,10 @@
+{
+  "model_type": "demucs_single",
+  "name": "5c90dfd2",
+  "model": {
+    "signature": "5c90dfd2",
+    "checkpoint_file": "5c90dfd2-34c22ccb.th",
+    "output_dir": "5c90dfd2",
+    "tensor_count": 525
+  }
+}

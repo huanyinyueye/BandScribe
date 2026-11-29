@@ -17,7 +17,7 @@
 
 ## 準確度
 
-以相同 balanced、Drop D、多樂器設定的 Python 執行 `.cache/e2e-bsdsp/ringing-band` 為基準，兩邊都重新分軌。
+兩邊都使用 balanced 和 Drop D。Go 桌面重新分軌，選五個樂器。Python 基準 `.cache/e2e-bsdsp/ringing-band` 另選殘差軌 `other`，從先前的 Torch 分軌快取轉譜。Phase 6 補做五軌回放與正式包六軌對照。見 [執行環境驗收](../2026-11-29-go-runtime/result.md)。
 
 | Ringing Bloom 吉他 note F1 | Python | Go 桌面 |
 |---|---:|---:|

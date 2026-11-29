@@ -1,0 +1,43 @@
+diff --git a/include/engine/models/roformer/assets.h b/include/engine/models/roformer/assets.h
+--- a/include/engine/models/roformer/assets.h
++++ b/include/engine/models/roformer/assets.h
+@@ -42,6 +42,7 @@
+     bool stft_normalized = false;
+     int mask_estimator_depth = 0;
+     int mask_estimator_linear_layers = 0;
+     int mlp_expansion_factor = 4;
++    int ff_expansion_factor = 4;
+     bool skip_connection = false;
+     bool has_final_norm = false;
+diff --git a/src/models/roformer/assets.cpp b/src/models/roformer/assets.cpp
+--- a/src/models/roformer/assets.cpp
++++ b/src/models/roformer/assets.cpp
+@@ -193,6 +193,8 @@
+     config.mask_estimator_linear_layers =
+         config.mask_estimator_depth + impl.mask_output_projection_layers;
+     config.mlp_expansion_factor = json::optional_i32(parsed, "mlp_expansion_factor", 4);
++    config.ff_expansion_factor = json::optional_i32(
++        parsed, "ff_expansion_factor", config.mlp_expansion_factor);
+     config.skip_connection = json::optional_bool(parsed, "skip_connection", false);
+     if (config.skip_connection) {
+         throw std::runtime_error(
+diff --git a/src/models/roformer/runtime.cpp b/src/models/roformer/runtime.cpp
+--- a/src/models/roformer/runtime.cpp
++++ b/src/models/roformer/runtime.cpp
+@@ -150,7 +150,7 @@
+         for (int branch = 0; branch < 2; ++branch) {
+             auto & branch_weights = branch == 0 ? axial.time_branch : axial.freq_branch;
+             const int depth = branch == 0 ? config.time_transformer_depth : config.freq_transformer_depth;
+-            const int64_t branch_hidden_dim = config.dim * config.mlp_expansion_factor;
++            const int64_t branch_hidden_dim = config.dim * config.ff_expansion_factor;
+             branch_weights.layers.reserve(static_cast<size_t>(depth));
+             for (int inner = 0; inner < depth; ++inner) {
+                 const std::string attn_prefix =
+@@ -546,6 +546,6 @@
+     const core::TensorValue & input,
+     const FeedForwardWeights & weights,
+     const RoformerArchitectureConfig & config) {
+-    const int64_t hidden_dim = config.dim * config.mlp_expansion_factor;
++    const int64_t hidden_dim = config.dim * config.ff_expansion_factor;
+     const modules::LinearModule fc1(binding::linear_config(config.dim, hidden_dim, true));
+     const modules::LinearModule fc2(binding::linear_config(hidden_dim, config.dim, true));

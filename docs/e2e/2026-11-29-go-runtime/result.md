@@ -43,11 +43,14 @@ Ringing Bloom 的 Phase 5 Go 桌面是五軌，Python 基準另選了殘差軌 `
 |---|---:|---:|
 | Python，六軌，Torch 分軌快取 | 0.792401910 | 0.797601199 |
 | Python，五軌，回放同一組原始推論 | 0.796858855 | 0.797601199 |
+| Python，六軌，預設 audio.cpp 重新分軌 | 0.786448500 | 0.781966001 |
 | Phase 5 Go，五軌，重新分軌 | 0.792574825 | 0.812220566 |
 | 正式包 Go CLI，五軌，重新分軌 | 0.792574825 | 0.812220566 |
 | 正式包 Go 桌面，六軌，重新分軌 | 0.788304339 | 0.812220566 |
 
-兩組 Torch 基準的回放沿用舊版實際漏音與指法程式。六軌回放得到相同的 4,470 個吉他音符與 F1。正式包五軌 CLI 和 Phase 5 桌面的 F1、拍點、強拍、拍號及小節逐一相同。在相同軌數下，Go 的 30–90 秒 F1 較高，全曲 F1 在五軌和六軌各低約 0.004。六軌 Go 在歌曲末尾保留一個 330.95 到 331.20 秒的貝斯音，因而多出一小節。後續對照採用 Python 預設 audio.cpp 後端，使用相同版本的原生工具與原始 MP3 重新分軌。
+以舊 Python 版的預設 audio.cpp 後端為驗收基準，雙方使用正式包的原生工具、同一份原始 MP3、balanced、Drop D 與六軌，從頭重新分軌。Go 的全曲及 30–90 秒 F1 皆高於基準，拍點、強拍、拍號與小節逐一相同。六軌 SI-SDR 依 bass、drums、guitar、other、piano、vocals 順序為 147.725、150.647、147.868、144.318、150.326、150.196 dB。數字存於 `phase6-vs-python-default-parity.log` 與 `phase6-python-default-stems-parity.log`。
+
+同軌數的舊 Torch 分軌快取對照中，Go 全曲 F1 各低約 0.004，30–90 秒 F1 較高。六軌 Go 在 330.95 到 331.20 秒的貝斯音也多出一小節。以六軌 Go 的 PCM-24 分軌與原始推論回放舊 Python 漏音及指法程式，吉他和貝斯的音高、起音及結束時間逐一相同，回放 F1 仍為 0.788304339。這組差異已在原始推論出現，維持既有共識、移調投票及 PCM-24 快取行為。正式包五軌 CLI 和 Phase 5 桌面的 F1、拍點、強拍、拍號及小節逐一相同。
 
 另以 balanced、Drop D、單吉他設定在 Go 重新分軌並以 PCM-24 轉譜。Ringing Bloom 全曲 F1 為 0.810544671，Phase 2 Python 固定分軌的重跑為 0.811326500。30–90 秒分別為 0.824046921、0.809734513，拍點、強拍與拍號一致，小節位置有差異。
 
@@ -72,4 +75,4 @@ SCNet XL 的 Ringing Bloom 整曲實測在 DirectML 推論錯誤後自動改用 
 
 首次在多個模型同時執行時，audio.cpp 裝置探測回傳錯誤。同一份套件在純系統 PATH 下重新探測成功，改用依序執行的方式完成正式包桌面驗收。單架構 `quality` 候選包完成空快取下載 Beat This! 並進入 BS-RoFormer 分軌。另一次 `quality` CLI 執行完成混合分軌並進入轉譜後取消。
 
-`go build ./...`、`go test ./...`、`npm run build`、`ruff check scripts benchmarks`、`uv lock --check`、`git diff --cached --check` 通過。桌面原始紀錄、匯出檔和 `review.png` 在 `.cache/runtime-e2e/phase6-clean-final-retry/`。Neo-Aspect 的 Mega 53、SubRoformer、SCNet XL，及 Ringing Bloom 的 Python 預設後端對照仍在驗收。
+`go build ./...`、`go test ./...`、`npm run build`、`ruff check scripts benchmarks`、`uv lock --check`、`git diff --cached --check` 通過。桌面原始紀錄、匯出檔和 `review.png` 在 `.cache/runtime-e2e/phase6-clean-final-retry/`。Neo-Aspect 的 Mega 53、SubRoformer 和 SCNet XL 對照仍在驗收。

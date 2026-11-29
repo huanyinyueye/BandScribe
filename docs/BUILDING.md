@@ -44,6 +44,32 @@ libraries, model structures and conversion plans under `.cache/pkg/BandScribe/`.
 It creates `BandScribe.7z` and reports byte counts in `size.json`.
 Pass `-Runtime` when packaging a runtime built into a custom directory.
 
+## GitHub Releases
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`. The Windows x64 job
+installs CUDA 13.1.1, builds the GUI, bsdsp, bsinfer and audio.cpp, and runs
+`scripts/package_app.ps1` to build the Go binaries and stage the native runtime.
+The publish job attaches `BandScribe-windows-x64.7z` to the release for that
+tag. The archive includes model configurations and conversion descriptions.
+The application downloads the weights on first use.
+
+The macOS arm64 job publishes `BandScribe-macos-arm64.dmg` when its package
+step runs successfully. The current job reports the port as pending. Windows
+can publish its archive independently. The macOS package needs:
+
+- A Darwin desktop entry point and a WKWebView host in place of the Windows
+  WebView2 entry point, along with Darwin GUI server and CLI pipeline files.
+- Darwin builds of bsdsp and libsoxr and Go bindings for their `.dylib` files.
+  The bsinfer bridge needs a macOS ONNX Runtime provider and bindings in
+  place of DirectML and Windows DLL loading.
+- A pinned Darwin audio.cpp build for BS-RoFormer, HTDemucs and MuScriptor,
+  platform-specific executable discovery, and a redistributable FFmpeg build.
+- `scripts/package_app_macos.sh`, which accepts the output DMG path as its
+  first argument. It must stage the desktop, CLI, compiled GUI, native
+  libraries, model specifications and licenses in a relocatable `.app`
+  bundle, then create the DMG with `hdiutil`. Model weights download on first
+  use. Signed and notarized distribution needs Apple signing credentials.
+
 ## Verify
 
 ```powershell

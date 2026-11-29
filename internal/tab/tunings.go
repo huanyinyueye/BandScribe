@@ -10,10 +10,10 @@ import (
 const MaxFret = 24
 
 type Tuning struct {
-	Key        string
-	Name       string
-	Instrument string
-	Strings    []int
+	Key        string `json:"key"`
+	Name       string `json:"name"`
+	Instrument string `json:"instrument"`
+	Strings    []int  `json:"strings"`
 }
 
 func (tuning Tuning) Lowest() int {

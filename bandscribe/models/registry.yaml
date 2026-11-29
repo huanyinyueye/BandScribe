@@ -112,7 +112,8 @@ models:
       - "https://pypi.org/project/muscriptor/"
       - "https://huggingface.co/MuScriptor/muscriptor-medium"
     files:
-      - {name: "model.safetensors", url: "https://huggingface.co/MuScriptor/muscriptor-medium/resolve/main/model.safetensors", sha256: "ac80adbdf85d87231735fd948af7013441c0afced316c4e9067fd5d8a7fb97ec", size_bytes: null}
+      - {name: "model.safetensors", url: "https://huggingface.co/MuScriptor/muscriptor-medium/resolve/f32236969308476e01fd3aae67357de5feb05a2d/model.safetensors", sha256: "ac80adbdf85d87231735fd948af7013441c0afced316c4e9067fd5d8a7fb97ec", size_bytes: 1228144472}
+      - {name: "config.json", url: "https://huggingface.co/MuScriptor/muscriptor-medium/resolve/f32236969308476e01fd3aae67357de5feb05a2d/config.json", sha256: "43e13a70fc9ae0af36b7447c06f3eac2282daeb69d79c1ff840ede7fdaa26a3b", size_bytes: 126}
     license: {code: MIT, weights: "CC BY-NC 4.0", note: "non-commercial; HF license acceptance required (per repo)"}
     vram_gb: {measured: null, note: "MUST-BENCH"}
     verification: [V-SRC, MUST-BENCH]

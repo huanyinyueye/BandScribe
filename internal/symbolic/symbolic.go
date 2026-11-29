@@ -28,19 +28,20 @@ type Config struct {
 }
 
 type Input struct {
-	Config        Config                                     `json:"config"`
-	Raw           map[string]map[string][]transcription.Note `json:"raw"`
-	Pitched       []string                                   `json:"pitched"`
-	Drums         bool                                       `json:"drums"`
-	MixNotes      []transcription.Note                       `json:"mix_notes"`
-	Activity      map[string]transcription.Activity          `json:"activity"`
-	Confidence    map[string]transcription.Confidence        `json:"confidence"`
-	LocalPower    func(string, float64) float64              `json:"-"`
-	SourceAudio   string                                     `json:"source_audio"`
-	AudioTitle    string                                     `json:"audio_title"`
-	Beats         []float64                                  `json:"beats"`
-	Downbeats     []float64                                  `json:"downbeats"`
-	BarFeatures   func([]analysis.MeterBar) ([][]float64, error) `json:"-"`
+	Config      Config                                         `json:"config"`
+	Raw         map[string]map[string][]transcription.Note     `json:"raw"`
+	Pitched     []string                                       `json:"pitched"`
+	Drums       bool                                           `json:"drums"`
+	MixNotes    []transcription.Note                           `json:"mix_notes"`
+	Activity    map[string]transcription.Activity              `json:"activity"`
+	Confidence  map[string]transcription.Confidence            `json:"confidence"`
+	LocalPower  func(string, float64) float64                  `json:"-"`
+	SourceAudio string                                         `json:"source_audio"`
+	AudioTitle  string                                         `json:"audio_title"`
+	Beats       []float64                                      `json:"beats"`
+	Downbeats   []float64                                      `json:"downbeats"`
+	BarFeatures func([]analysis.MeterBar) ([][]float64, error) `json:"-"`
+	Stage       func(string, string) error                     `json:"-"`
 }
 
 type Result struct {
@@ -49,24 +50,34 @@ type Result struct {
 	Consensus   map[string][]transcription.Note `json:"consensus"`
 	Notes       map[string][]transcription.Note `json:"notes"`
 	Stats       map[string]any                  `json:"stats"`
-	Attribution transcription.Attribution      `json:"attribution"`
+	Attribution transcription.Attribution       `json:"attribution"`
 	Warnings    []string                        `json:"warnings"`
 }
 
 func Build(input Input) (*Result, error) {
 	result := &Result{
-		Consensus: map[string][]transcription.Note{},
-		Notes: map[string][]transcription.Note{},
-		Stats: map[string]any{},
+		Consensus:   map[string][]transcription.Note{},
+		Notes:       map[string][]transcription.Note{},
+		Stats:       map[string]any{},
 		Attribution: transcription.NewAttribution(),
-		Warnings: []string{},
+		Warnings:    []string{},
 	}
 	if err := result.vote(input); err != nil {
 		return nil, err
 	}
+	if input.Stage != nil {
+		if err := input.Stage("tab", "assigning strings and frets"); err != nil {
+			return nil, err
+		}
+	}
 	tabInfo, err := result.assignTab(input.Config)
 	if err != nil {
 		return nil, err
+	}
+	if input.Stage != nil {
+		if err := input.Stage("notation", "quantising and building the score"); err != nil {
+			return nil, err
+		}
 	}
 	if err := result.buildScore(input, tabInfo); err != nil {
 		return nil, err
@@ -166,14 +177,14 @@ func (result *Result) voteDrums(input Input) {
 }
 
 type tabDetails struct {
-	Tuning        string   `json:"tuning"`
-	Name          string   `json:"name"`
-	Auto          bool     `json:"auto"`
-	Reason        *string  `json:"reason,omitempty"`
+	Tuning        string    `json:"tuning"`
+	Name          string    `json:"name"`
+	Auto          bool      `json:"auto"`
+	Reason        *string   `json:"reason,omitempty"`
 	AmbiguousWith *[]string `json:"ambiguous_with,omitempty"`
-	Weights       any      `json:"dp_weights"`
-	Unplaced      int      `json:"unplaced"`
-	Strings       []int    `json:"strings"`
+	Weights       any       `json:"dp_weights"`
+	Unplaced      int       `json:"unplaced"`
+	Strings       []int     `json:"strings"`
 }
 
 func (result *Result) assignTab(cfg Config) (map[string]tabDetails, error) {

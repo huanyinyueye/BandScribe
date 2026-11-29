@@ -16,7 +16,7 @@ std::vector<double> hann(int n);
 // Columns of librosa.stft(y, n_fft, hop, center=True, pad_mode="constant"), computed on demand.
 class Stft {
 public:
-    Stft(const float *y, int64_t n, int n_fft, int hop, bool rectangular = false);
+    Stft(const float *y, int64_t n, int n_fft, int hop, bool rectangular = false, bool reflect = false);
     ~Stft();
     Stft(const Stft &) = delete;
     Stft &operator=(const Stft &) = delete;
@@ -29,6 +29,7 @@ private:
     const float *y_;
     int64_t n_, frames_;
     int n_fft_, hop_;
+    bool reflect_;
     std::vector<double> window_, buf_;
     void *plan_;
 };
@@ -47,7 +48,8 @@ std::vector<float> pitch_shift(const float *y, int64_t n, double sr, double n_st
 std::vector<float> power_spectrogram(const float *y, int64_t n, int n_fft, int hop, int64_t *frames);
 
 // librosa.filters.mel(sr, n_fft, n_mels) (Slaney scale and norm), float32 [mel][bin].
-std::vector<float> mel_filter(double sr, int n_fft, int n_mels);
+std::vector<float> mel_filter(double sr, int n_fft, int n_mels, double low = 0,
+                              double high = 0, bool slaney_norm = true);
 
 // librosa.filters.chroma(sr, n_fft, tuning, n_chroma), float32 [chroma][bin].
 std::vector<float> chroma_filter(double sr, int n_fft, double tuning, int n_chroma);

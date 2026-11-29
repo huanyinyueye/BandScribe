@@ -44,6 +44,8 @@ BSDSP_API int64_t bsdsp_stft_frames(int64_t n, int32_t hop);
 BSDSP_API int32_t bsdsp_melspectrogram(const float *y, int64_t n, double sr, int32_t n_fft, int32_t hop,
                                        int32_t n_mels, float *out);
 
+BSDSP_API int32_t bsdsp_beat_log_mel(const float *y, int64_t n, float *out);
+
 /* librosa.feature.chroma_stft(y=y, sr=sr, n_fft=n_fft, hop_length=hop), tuning estimated.
  * out is [12][bsdsp_stft_frames(n, hop)]. */
 BSDSP_API int32_t bsdsp_chroma_stft(const float *y, int64_t n, double sr, int32_t n_fft, int32_t hop,

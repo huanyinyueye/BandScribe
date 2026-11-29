@@ -48,16 +48,17 @@ double py_mod(double a, double b) {
 
 }  // namespace
 
-std::vector<float> mel_filter(double sr, int n_fft, int n_mels) {
+std::vector<float> mel_filter(double sr, int n_fft, int n_mels, double low, double high,
+                              bool slaney_norm) {
     const int bins = n_fft / 2 + 1;
     const std::vector<double> fft_f = fft_frequencies(sr, n_fft);
-    std::vector<double> mel_f = linspace(hz_to_mel(0.0), hz_to_mel(sr / 2), n_mels + 2);
+    std::vector<double> mel_f = linspace(hz_to_mel(low), hz_to_mel(high > 0 ? high : sr / 2), n_mels + 2);
     for (double &m : mel_f) m = mel_to_hz(m);
 
     std::vector<float> w(static_cast<size_t>(n_mels) * bins);
     for (int i = 0; i < n_mels; ++i) {
         const double fd0 = mel_f[i + 1] - mel_f[i], fd1 = mel_f[i + 2] - mel_f[i + 1];
-        const double enorm = 2.0 / (mel_f[i + 2] - mel_f[i]);
+        const double enorm = slaney_norm ? 2.0 / (mel_f[i + 2] - mel_f[i]) : 1.0;
         for (int k = 0; k < bins; ++k) {
             const double lower = -(mel_f[i] - fft_f[k]) / fd0;
             const double upper = (mel_f[i + 2] - fft_f[k]) / fd1;

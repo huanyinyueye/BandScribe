@@ -22,8 +22,9 @@ std::vector<double> hann(int n) {
     return w;
 }
 
-Stft::Stft(const float *y, int64_t n, int n_fft, int hop, bool rectangular)
+Stft::Stft(const float *y, int64_t n, int n_fft, int hop, bool rectangular, bool reflect)
     : y_(y), n_(n), frames_(1 + n / hop), n_fft_(n_fft), hop_(hop),
+      reflect_(reflect),
       window_(rectangular ? std::vector<double>(n_fft, 1.0) : hann(n_fft)), buf_(n_fft),
       plan_(new RPlanD(n_fft)) {}
 
@@ -37,9 +38,20 @@ void Stft::column(int64_t k, cf *out) {
     }
     const int64_t first = k * hop_ - n_fft_ / 2;
     for (int i = 0; i < n_fft_; ++i) {
-        const int64_t p = first + i;
-        const double v = (p >= 0 && p < n_) ? static_cast<double>(y_[p]) : 0.0;
-        buf_[i] = window_[i] * v;
+        int64_t p = first + i;
+        if (reflect_) {
+            if (n_ == 1) {
+                p = 0;
+            } else if (p < 0 || p >= n_) {
+                const int64_t period = 2 * (n_ - 1);
+                p = (p % period + period) % period;
+                p = std::min(p, period - p);
+            }
+            buf_[i] = static_cast<float>(window_[i]) * y_[p];
+        } else {
+            const double v = (p >= 0 && p < n_) ? static_cast<double>(y_[p]) : 0.0;
+            buf_[i] = window_[i] * v;
+        }
     }
     static_cast<RPlanD *>(plan_)->exec(buf_.data(), 1.0, true);
     // FFTPACK order R0, R1, I1, ..., R(n/2) -> complex64, as numpy.fft.rfft unpacks it.

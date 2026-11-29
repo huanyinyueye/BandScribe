@@ -1,3 +1,19 @@
 module bandscribe
 
-go 1.27
+go 1.27.3
+
+require (
+	github.com/coder/websocket v1.8.14
+	github.com/egoist/mygo v0.10.0
+	github.com/mewkiz/flac v1.0.14
+	gopkg.in/yaml.v3 v3.0.1
+)
+
+require (
+	github.com/ebitengine/purego v0.11.1 // indirect
+	github.com/icza/bitio v1.1.0 // indirect
+	github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d // indirect
+	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
+	golang.org/x/net v0.59.0 // indirect
+	golang.org/x/text v0.43.0 // indirect
+)

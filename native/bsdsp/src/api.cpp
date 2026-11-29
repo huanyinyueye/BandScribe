@@ -1,5 +1,6 @@
 // C ABI over the DSP routines.
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -97,6 +98,38 @@ int32_t bsdsp_melspectrogram(const float *y, int64_t n, double sr, int32_t n_fft
                 for (int64_t t = 0; t < frames; ++t) row[t] += w * s[t];
             }
             for (int64_t t = 0; t < frames; ++t) out[m * frames + t] = static_cast<float>(row[t]);
+        }
+        return 0;
+    });
+}
+
+int32_t bsdsp_beat_log_mel(const float *y, int64_t n, float *out) {
+    return guarded([&]() -> int32_t {
+        check_signal(y, n);
+        constexpr int fft = 1024, hop = 441, mels = 128, bins = fft / 2 + 1;
+        bsdsp::Stft stft(y, n, fft, hop, false, true);
+        const auto filter = bsdsp::mel_filter(22050, fft, mels, 30, 11000, false);
+        std::vector<int> starts(mels, bins), ends(mels);
+        for (int mel = 0; mel < mels; ++mel) {
+            for (int bin = 0; bin < bins; ++bin) {
+                if (filter[mel * bins + bin] > 0) {
+                    starts[mel] = std::min(starts[mel], bin);
+                    ends[mel] = bin + 1;
+                }
+            }
+        }
+        std::vector<bsdsp::cf> spectrum(bins);
+        std::vector<float> magnitudes(bins);
+        for (int64_t frame = 0; frame < stft.frames(); ++frame) {
+            stft.column(frame, spectrum.data());
+            for (int bin = 0; bin < bins; ++bin)
+                magnitudes[bin] = std::abs(spectrum[bin]) / 32.0f;
+            for (int mel = 0; mel < mels; ++mel) {
+                float sum = 0;
+                for (int bin = starts[mel]; bin < ends[mel]; ++bin)
+                    sum += magnitudes[bin] * filter[mel * bins + bin];
+                out[frame * mels + mel] = std::log1p(1000.0f * sum);
+            }
         }
         return 0;
     });

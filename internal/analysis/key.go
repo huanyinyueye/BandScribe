@@ -42,6 +42,10 @@ func EstimateKey(notes []transcription.Note) map[string]any {
 			histogram[(note.Pitch%12+12)%12] += max(note.Duration(), 0.05) * note.Confidence
 		}
 	}
+	return EstimateChromaKey(histogram)
+}
+
+func EstimateChromaKey(histogram [12]float64) map[string]any {
 	var sum float64
 	for _, value := range histogram {
 		sum += value

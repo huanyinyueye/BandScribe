@@ -1,6 +1,6 @@
 # Phase 5 Go 桌面驗收
 
-用解包的 `BandScribe.exe` 啟動實際 MyGo／WebView2 視窗。工作目錄是 Windows 系統目錄，PATH 只有 Windows 系統路徑，安裝目錄沒有 Python 或 `.venv`。模型快取從空目錄開始。在 GUI 匯入 `Ringing Bloom.mp3`，執行快速分析，以 balanced、Drop D 跑完整首多樂器轉譜。BS-RoFormer SW 與 MuScriptor 走 CUDA，Beat This!、Basic Pitch 和 ADTOF 走 ONNX Runtime。九個畫面階段均到 100%。
+用解包的 `BandScribe.exe` 啟動實際 MyGo／WebView2 視窗。工作目錄是 Windows 系統目錄，PATH 只有 Windows 系統路徑，安裝目錄沒有 Python 或 `.venv`。模型快取從空目錄開始。在 GUI 匯入音檔 B 的 MP3，執行快速分析，以 balanced、Drop D 跑完整首多樂器轉譜。BS-RoFormer SW 與 MuScriptor 走 CUDA，Beat This!、Basic Pitch 和 ADTOF 走 ONNX Runtime。九個畫面階段均到 100%。
 
 在 GUI 點「開始審譜」，WebView2 顯示 `input.gp`、五軌和 237 個小節。四種匯出皆存在，`.gp` 另通過 7-Zip 完整性檢查。
 
@@ -11,15 +11,15 @@
 | `input.mid` | 126,662 |
 | `input.musicxml` | 8,560,244 |
 
-透過實際桌面伺服器附加 `ringing-final.gp`、寫入 0.125 秒對齊偏移、改寫吉他的第 10 小節並匯出 `corrected.gp`。關窗退出再重啟後，API 讀回參考譜、對齊版本 2 與改音版本 1。過期對齊寫入回傳 409。另一個專案的隊列驗收中，WebSocket 和 REST 長輪詢都收到 `queued` 到 `cancelled` 的更新，`POST /api/shutdown` 回傳 403。
+透過實際桌面伺服器附加參考 `.gp`、寫入 0.125 秒對齊偏移、改寫吉他的第 10 小節並匯出 `corrected.gp`。關窗退出再重啟後，API 讀回參考譜、對齊版本 2 與改音版本 1。過期對齊寫入回傳 409。另一個專案的隊列驗收中，WebSocket 和 REST 長輪詢都收到 `queued` 到 `cancelled` 的更新，`POST /api/shutdown` 回傳 403。
 
 程式碼審查後，用純系統 PATH 再啟動桌面版。缺少音符索引的校譜回傳 400，同一專案用大寫 ID 重複排隊回傳 409，取消未開始的工作後既有 `config.json` 的 SHA-256 完全一致。`/api/doctor` 回傳版本、整體狀態、CPU／CUDA 裝置及可用磁碟空間。
 
 ## 準確度
 
-兩邊都使用 balanced 和 Drop D。Go 桌面重新分軌，選五個樂器。Python 基準 `.cache/e2e-bsdsp/ringing-band` 另選殘差軌 `other`，從先前的 Torch 分軌快取轉譜。Phase 6 補做五軌回放與正式包六軌對照。見 [執行環境驗收](../2026-11-29-go-runtime/result.md)。
+兩邊都使用 balanced 和 Drop D。Go 桌面重新分軌，選五個樂器。Python 基準另選殘差軌 `other`，從先前的 Torch 分軌快取轉譜。Phase 6 補做五軌回放與正式包六軌對照。見 [執行環境驗收](../2026-11-29-go-runtime/result.md)。
 
-| Ringing Bloom 吉他 note F1 | Python | Go 桌面 |
+| 音檔 B 吉他 note F1 | Python | Go 桌面 |
 |---|---:|---:|
 | 全曲 | 0.792401910 | 0.792574825 |
 | 30–90 秒 | 0.797601199 | 0.812220566 |

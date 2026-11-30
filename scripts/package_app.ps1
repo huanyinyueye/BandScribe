@@ -10,6 +10,10 @@ $Root = (Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
 $Out = [IO.Path]::GetFullPath($Out)
 $Stage = Join-Path $Out "BandScribe"
 $Runtime = [IO.Path]::GetFullPath($Runtime)
+$CudaLicense = Join-Path $Runtime "NVIDIA-CUDA-LICENSE.txt"
+if (-not (Test-Path -LiteralPath $CudaLicense -PathType Leaf)) {
+    $CudaLicense = Join-Path $Cuda "LICENSE"
+}
 $Models = Join-Path $Root "bandscribe\models"
 $AlphaTab = Join-Path $Root "gui\node_modules\@coderline\alphatab"
 $FFmpegBuild = "ffmpeg-n8.1.3-1004-g8524289d26-win64-lgpl-shared-8.1"
@@ -17,7 +21,7 @@ $FFmpegURL = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/a
 $FFmpegHash = "2e38ba854a985c50a7aa75ddff5a7390fb5eadb541854a5e70636eccfdbfdcd3"
 $AudioCPPCommit = "04a37f2e80ff2dbcdd84cc67848a970bd02a73e0"
 
-foreach ($path in @($SevenZip, "$Runtime\audiocpp_cli.exe", "$Root\gui\dist\index.html", "$Cuda\LICENSE")) {
+foreach ($path in @($SevenZip, "$Runtime\audiocpp_cli.exe", "$Root\gui\dist\index.html", $CudaLicense)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path" }
 }
 
@@ -83,7 +87,7 @@ foreach ($name in "soxr-LICENCE.txt", "onnxruntime-LICENSE.txt", "onnxruntime-Th
 foreach ($name in "pocketfft_LICENSE.md", "librosa_LICENSE.md") {
     Copy-Item -LiteralPath "$Root\native\bsdsp\third_party\$name" -Destination "$Stage\licenses"
 }
-Copy-Item -LiteralPath "$Cuda\LICENSE" -Destination "$Stage\licenses\NVIDIA-CUDA-LICENSE.txt"
+Copy-Item -LiteralPath $CudaLicense -Destination "$Stage\licenses\NVIDIA-CUDA-LICENSE.txt"
 curl.exe --fail --silent --show-error --location --output "$Stage\licenses\audio.cpp-LICENSE.txt" `
     "https://raw.githubusercontent.com/0xShug0/audio.cpp/$AudioCPPCommit/LICENSE"
 if ($LASTEXITCODE -ne 0) { throw "audio.cpp license download failed ($LASTEXITCODE)" }

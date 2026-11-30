@@ -35,8 +35,8 @@ The audio.cpp build applies the patches in `native/audiocpp/` to the pinned
 source revision and stages the CLI runtime in `.cache/audiocpp-runtime/`.
 `-CudaArch native` builds for the installed GPU, using its own CMake build
 directory. The next build reuses the patched sources and CMake output. Pass
-`-Cuda` for a different toolkit path. Use the script defaults to build for
-all release architectures.
+`-Cuda` for a different toolkit path. The defaults build for all release GPU
+architectures with an AVX2 CPU baseline.
 
 `BANDSCRIBE_FFMPEG` can point to a local `ffmpeg.exe` for decoding MP3 during
 development. The packaged runtime finds FFmpeg beside the app under `ffmpeg/`.
@@ -97,9 +97,11 @@ $tag = 'v0.1.0'
 gh release create $tag $asset --repo OWNER/BandScribe --target (git rev-parse HEAD) --generate-notes
 ```
 
-The **Build Windows CUDA** workflow provides a manual clean build once it is on
-the repository's default branch. It installs CUDA and uploads the 7z as a
-workflow artifact. Model weights download on first use.
+Run **Build Windows CUDA** manually from the repository's default branch to
+build and upload the 7z as a workflow artifact. When the pinned CUDA toolkit,
+audio.cpp build script and patches are unchanged, Actions reuses the staged
+audio.cpp runtime. A cache miss downloads the pinned CUDA archives and
+rebuilds audio.cpp from source. Model weights download on first use.
 
 ## macOS port
 

@@ -1,12 +1,13 @@
 param(
     [string]$Cuda = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1",
     [string]$Out = "$PSScriptRoot\..\.cache\pkg",
-    [switch]$InstallGui
+    [switch]$InstallGui,
+    [string]$PrebuiltRuntime
 )
 $ErrorActionPreference = "Stop"
 $buildTimer = [Diagnostics.Stopwatch]::StartNew()
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
-$runtime = Join-Path $root ".cache\audiocpp-release-runtime"
+$runtime = $PrebuiltRuntime
 
 $jobs = @(
     Start-ThreadJob -Name "WebView" -ArgumentList "$root\gui", ([bool]$InstallGui) -ScriptBlock {
@@ -30,12 +31,16 @@ $jobs = @(
         $ErrorActionPreference = "Stop"
         & "$root\native\bsinfer\build.ps1"
     }
-    Start-ThreadJob -Name "audio.cpp" -ArgumentList $root, $Cuda, $runtime -ScriptBlock {
+)
+if (!$runtime) {
+    $runtime = Join-Path $root ".cache\audiocpp-release-runtime"
+    $jobs += Start-ThreadJob -Name "audio.cpp" -ArgumentList $root, $Cuda, $runtime -ScriptBlock {
         param($root, $cuda, $runtime)
         $ErrorActionPreference = "Stop"
         & "$root\native\audiocpp\build.ps1" -Cuda $cuda -Out $runtime
+        Copy-Item -LiteralPath "$cuda\LICENSE" -Destination "$runtime\NVIDIA-CUDA-LICENSE.txt"
     }
-)
+}
 
 try {
     Receive-Job -Job $jobs -Wait -ErrorAction Continue

@@ -58,6 +58,9 @@ $settings = @(
     "AUDIOCPP_MODEL_SET=custom", "AUDIOCPP_MODELS=muscriptor;roformer;demucs",
     "ENGINE_ENABLE_CUDA=ON", "CMAKE_CUDA_ARCHITECTURES=$CudaArch"
 )
+if ($CudaArch -ceq $releaseArch) {
+    $settings += "ENGINE_ENABLE_NATIVE_CPU=OFF", "GGML_AVX2=ON", "GGML_AVX512=OFF"
+}
 $Cuda = (Resolve-Path -LiteralPath $Cuda).ProviderPath
 $toolset = @()
 if ($Cuda -ne "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1") {

@@ -29,13 +29,32 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: gui/package-lock.json
+      - uses: actions/cache@v6.1.0
+        id: audiocpp-runtime
+        with:
+          path: .cache/audiocpp-release-runtime
+          key: >-
+            ${{ format('windows-2022-cuda-v1-{0}-{1}', runner.arch, hashFiles('.github/scripts/setup_cuda.ps1',
+            'native/audiocpp/build.ps1', 'native/audiocpp/*.patch', 'scripts/build_windows.ps1')) }}
       - name: Prepare CUDA Toolkit 13.1.1
+        if: steps.audiocpp-runtime.outputs.cache-hit != 'true'
         timeout-minutes: 30
         shell: pwsh
         run: .\.github\scripts\setup_cuda.ps1 -Out "$env:RUNNER_TEMP\cuda-13.1.1"
       - name: Build and package Windows app
         shell: pwsh
-        run: .\scripts\build_windows.ps1 -Cuda "$env:RUNNER_TEMP\cuda-13.1.1" -InstallGui -Out "$env:GITHUB_WORKSPACE\release"
+        env:
+          AUDIOCPP_CACHE_HIT: ${{ steps.audiocpp-runtime.outputs.cache-hit }}
+        run: |
+          $options = @{
+            Cuda = "$env:RUNNER_TEMP\cuda-13.1.1"
+            InstallGui = $true
+            Out = "$env:GITHUB_WORKSPACE\release"
+          }
+          if ($env:AUDIOCPP_CACHE_HIT -eq 'true') {
+            $options.PrebuiltRuntime = "$env:GITHUB_WORKSPACE\.cache\audiocpp-release-runtime"
+          }
+          .\scripts\build_windows.ps1 @options
       - uses: actions/upload-artifact@v7.0.2
         with:
           path: release/BandScribe.7z

@@ -53,12 +53,25 @@ if ($headCommit -ne $commit -or -not (Test-Path -LiteralPath $stamp -PathType Le
 
 $buildName = "bandscribe-cuda"
 if ($CudaArch -cne $releaseArch) { $buildName += "-$($CudaArch -replace '[^a-zA-Z0-9-]', '_')" }
-$build = Join-Path $Src "build\$buildName"
 $generator = "Visual Studio 17 2022"
 $settings = @(
     "AUDIOCPP_MODEL_SET=custom", "AUDIOCPP_MODELS=muscriptor;roformer;demucs",
     "ENGINE_ENABLE_CUDA=ON", "CMAKE_CUDA_ARCHITECTURES=$CudaArch"
 )
+$Cuda = (Resolve-Path -LiteralPath $Cuda).ProviderPath
+$toolset = @()
+if ($Cuda -ne "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1") {
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try {
+        $pathHash = $sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes($Cuda.ToUpperInvariant()))
+    } finally {
+        $sha256.Dispose()
+    }
+    $buildName += "-$([BitConverter]::ToString($pathHash, 0, 6).Replace('-', ''))"
+    $settings += "CUDAToolkit_ROOT=$($Cuda.Replace('\', '/'))"
+    $toolset = @("-T", "cuda=$Cuda")
+}
+$build = Join-Path $Src "build\$buildName"
 $cache = Join-Path $build "CMakeCache.txt"
 $configured = if ((Test-Path -LiteralPath $cache -PathType Leaf) -and
     (Test-Path -LiteralPath (Join-Path $build "audiocpp_cli.vcxproj") -PathType Leaf)) {
@@ -67,7 +80,7 @@ $configured = if ((Test-Path -LiteralPath $cache -PathType Leaf) -and
 if ((@($settings) + @("CMAKE_GENERATOR=$generator", "CMAKE_GENERATOR_PLATFORM=x64")) |
     Where-Object { $_ -cnotin $configured }) {
     $options = $settings | ForEach-Object { "-D$_" }
-    cmake -S $Src -B $build -G $generator -A x64 @options
+    cmake -S $Src -B $build -G $generator -A x64 @toolset @options
     if ($LASTEXITCODE -ne 0) { throw "audio.cpp configure failed ($LASTEXITCODE)" }
 }
 cmake --build $build --config Release --target audiocpp_cli --parallel

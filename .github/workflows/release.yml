@@ -8,7 +8,7 @@ permissions:
 
 concurrency:
   group: windows-cuda-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   windows:
@@ -29,7 +29,7 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: gui/package-lock.json
-      - uses: actions/cache@v6.1.0
+      - uses: actions/cache/restore@v6.1.0
         id: audiocpp-runtime
         with:
           path: .cache/audiocpp-release-runtime
@@ -61,3 +61,10 @@ jobs:
           if-no-files-found: error
           archive: false
           overwrite: true
+      - uses: actions/cache/save@v6.1.0
+        if: >-
+          ${{ !cancelled() && steps.audiocpp-runtime.outputs.cache-hit != 'true' &&
+          hashFiles('.cache/audiocpp-release-runtime/NVIDIA-CUDA-LICENSE.txt') != '' }}
+        with:
+          path: .cache/audiocpp-release-runtime
+          key: ${{ steps.audiocpp-runtime.outputs.cache-primary-key }}

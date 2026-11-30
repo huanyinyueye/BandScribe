@@ -100,8 +100,11 @@ gh release create $tag $asset --repo OWNER/BandScribe --target (git rev-parse HE
 Run **Build Windows CUDA** manually from the repository's default branch to
 build and upload the 7z as a workflow artifact. When the pinned CUDA toolkit,
 audio.cpp build script and patches are unchanged, Actions reuses the staged
-audio.cpp runtime. A cache miss downloads the pinned CUDA archives and
-rebuilds audio.cpp from source. Model weights download on first use.
+audio.cpp runtime. On a cache miss with inputs matching the v0.2.0 runtime,
+Actions verifies the published archive's SHA-256 and extracts the runtime.
+Other cache misses download the pinned CUDA archives and rebuild audio.cpp.
+Select `rebuild_cuda` to compile audio.cpp from source for any inputs. Model
+weights download on first use.
 
 ## macOS port
 

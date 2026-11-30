@@ -2,12 +2,17 @@ name: Build Windows CUDA
 
 on:
   workflow_dispatch:
+    inputs:
+      rebuild_cuda:
+        description: Recompile audio.cpp from source for the CUDA release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-cuda-${{ github.ref }}
+  group: windows-cuda-${{ github.ref }}-${{ inputs.rebuild_cuda && 'source' || 'package' }}
   cancel-in-progress: false
 
 jobs:
@@ -33,25 +38,42 @@ jobs:
         id: audiocpp-runtime
         with:
           path: .cache/audiocpp-release-runtime
+          lookup-only: ${{ inputs.rebuild_cuda }}
           key: >-
             ${{ format('windows-2022-cuda-v1-{0}-{1}', runner.arch, hashFiles('.github/scripts/setup_cuda.ps1',
             'native/audiocpp/build.ps1', 'native/audiocpp/*.patch', 'scripts/build_windows.ps1')) }}
+      - name: Restore the matching CUDA runtime from v0.2.0
+        id: release-runtime
+        if: >-
+          ${{ !inputs.rebuild_cuda && steps.audiocpp-runtime.outputs.cache-hit != 'true' &&
+          steps.audiocpp-runtime.outputs.cache-primary-key ==
+          'windows-2022-cuda-v1-X64-e07544d91f22a0c7045e0f3e07fee8e956ad97732f1c7851a504b44619b38a77' }}
+        continue-on-error: true
+        shell: pwsh
+        run: >-
+          .\.github\scripts\restore_cuda_runtime.ps1
+          -Out "$env:GITHUB_WORKSPACE\.cache\audiocpp-release-runtime"
+          -Temp "$env:RUNNER_TEMP\published-runtime"
       - name: Prepare CUDA Toolkit 13.1.1
-        if: steps.audiocpp-runtime.outputs.cache-hit != 'true'
+        if: >-
+          ${{ inputs.rebuild_cuda || (steps.audiocpp-runtime.outputs.cache-hit != 'true' &&
+          steps.release-runtime.outcome != 'success') }}
         timeout-minutes: 30
         shell: pwsh
         run: .\.github\scripts\setup_cuda.ps1 -Out "$env:RUNNER_TEMP\cuda-13.1.1"
       - name: Build and package Windows app
         shell: pwsh
         env:
-          AUDIOCPP_CACHE_HIT: ${{ steps.audiocpp-runtime.outputs.cache-hit }}
+          AUDIOCPP_RUNTIME_READY: >-
+            ${{ !inputs.rebuild_cuda && (steps.audiocpp-runtime.outputs.cache-hit == 'true' ||
+            steps.release-runtime.outcome == 'success') }}
         run: |
           $options = @{
             Cuda = "$env:RUNNER_TEMP\cuda-13.1.1"
             InstallGui = $true
             Out = "$env:GITHUB_WORKSPACE\release"
           }
-          if ($env:AUDIOCPP_CACHE_HIT -eq 'true') {
+          if ($env:AUDIOCPP_RUNTIME_READY -eq 'true') {
             $options.PrebuiltRuntime = "$env:GITHUB_WORKSPACE\.cache\audiocpp-release-runtime"
           }
           .\scripts\build_windows.ps1 @options

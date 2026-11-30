@@ -1,0 +1,74 @@
+diff --git a/model_specs/htdemucs_6stems.json b/model_specs/htdemucs_6stems.json
+--- a/model_specs/htdemucs_6stems.json
++++ b/model_specs/htdemucs_6stems.json
+@@ -21,4 +21,7 @@
+   },
+   "options": {
+-    "request": [],
++    "request": [
++      {"name": "shift_padding_frames", "type": "int", "required": false,
++       "description": "Normalized silence to prepend before separation and trim from the stems, up to half a second."}
++    ],
+     "session": [
+diff --git a/src/models/demucs/session.cpp b/src/models/demucs/session.cpp
+--- a/src/models/demucs/session.cpp
++++ b/src/models/demucs/session.cpp
+@@ -192,6 +192,17 @@
+     const auto normalize_start = std::chrono::steady_clock::now();
+     const auto [global_mean, global_std] = normalize_separator_audio(audio);
+     const auto normalize_end = std::chrono::steady_clock::now();
++    int64_t shift_padding = 0;
++    if (const auto it = request.options.find("shift_padding_frames"); it != request.options.end()) {
++        size_t parsed = 0;
++        shift_padding = std::stoll(it->second, &parsed);
++        if (parsed != it->second.size() || shift_padding < 0 || shift_padding > audio.sample_rate / 2) {
++            throw std::runtime_error("HTDemucs shift_padding_frames must be between zero and half a second");
++        }
++        if (shift_padding != 0) {
++            audio.samples.insert(audio.samples.begin(), static_cast<size_t>(shift_padding * audio.channels), 0.0f);
++        }
++    }
+     const int64_t total_frames = static_cast<int64_t>(audio.samples.size() / static_cast<size_t>(audio.channels));
+     const int num_sources = static_cast<int>(config.sources.size());
+     result_work_.resize(static_cast<size_t>(num_sources * audio.channels * total_frames));
+@@ -251,27 +262,30 @@
+     runtime::TaskResult result;
++    const int64_t output_frames = total_frames - shift_padding;
+     for (int source = 0; source < num_sources; ++source) {
+         runtime::NamedAudioBuffer named;
+         named.id = config.sources[static_cast<size_t>(source)];
+         named.audio.sample_rate = audio.sample_rate;
+         named.audio.channels = original_mono ? 1 : audio.channels;
+         if (original_mono) {
+-            named.audio.samples.resize(static_cast<size_t>(total_frames));
+-            for (int64_t i = 0; i < total_frames; ++i) {
+-                const float denom = counter_work_[static_cast<size_t>(i)] > 1.0e-8f
+-                    ? counter_work_[static_cast<size_t>(i)]
++            named.audio.samples.resize(static_cast<size_t>(output_frames));
++            for (int64_t i = 0; i < output_frames; ++i) {
++                const auto frame = i + shift_padding;
++                const float denom = counter_work_[static_cast<size_t>(frame)] > 1.0e-8f
++                    ? counter_work_[static_cast<size_t>(frame)]
+                     : 1.0f;
+                 const float * src = result_work_.data() + static_cast<size_t>((source * audio.channels) * total_frames);
+-                named.audio.samples[static_cast<size_t>(i)] = src[i] / denom * global_std + global_mean;
++                named.audio.samples[static_cast<size_t>(i)] = src[frame] / denom * global_std + global_mean;
+             }
+         } else {
+-            named.audio.samples.resize(static_cast<size_t>(audio.channels * total_frames));
+-            for (int64_t i = 0; i < total_frames; ++i) {
+-                const float denom = counter_work_[static_cast<size_t>(i)] > 1.0e-8f
+-                    ? counter_work_[static_cast<size_t>(i)]
++            named.audio.samples.resize(static_cast<size_t>(audio.channels * output_frames));
++            for (int64_t i = 0; i < output_frames; ++i) {
++                const auto frame = i + shift_padding;
++                const float denom = counter_work_[static_cast<size_t>(frame)] > 1.0e-8f
++                    ? counter_work_[static_cast<size_t>(frame)]
+                     : 1.0f;
+                 for (int ch = 0; ch < audio.channels; ++ch) {
+                     const float * src = result_work_.data() + static_cast<size_t>((source * audio.channels + ch) * total_frames);
+-                    named.audio.samples[static_cast<size_t>(i * audio.channels + ch)] = src[i] / denom * global_std + global_mean;
++                    named.audio.samples[static_cast<size_t>(i * audio.channels + ch)] = src[frame] / denom * global_std + global_mean;
+                 }
+             }
+         }

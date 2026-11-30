@@ -1,0 +1,368 @@
+package gui
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"bandscribe/internal/pipeline"
+	"bandscribe/internal/pyfmt"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+)
+
+var stageWeights = map[string]float64{
+	"load": 0.01, "beats": 0.03, "separate": 0.30, "attribute": 0.03,
+	"transcribe": 0.55, "tab": 0.01, "notation": 0.03, "qa": 0.01, "export": 0.03,
+}
+
+type jobView struct {
+	ID            string   `json:"id"`
+	Project       string   `json:"project"`
+	Status        string   `json:"status"`
+	Stage         string   `json:"stage"`
+	StageFraction float64  `json:"stage_fraction"`
+	Overall       float64  `json:"overall"`
+	Message       string   `json:"message"`
+	Error         *string  `json:"error"`
+	Elapsed       float64  `json:"elapsed"`
+	ETA           *float64 `json:"eta"`
+	VRAM          float64  `json:"vram_gb"`
+	Stages        []string `json:"stages"`
+	Version       int      `json:"version"`
+}
+
+type job struct {
+	view    jobView
+	ctx     context.Context
+	cancel  context.CancelFunc
+	config  pipeline.Config
+	dir     string
+	source  string
+	out     string
+	started time.Time
+	ended   time.Time
+	change  chan struct{}
+}
+
+func (item *job) update() {
+	item.view.Version++
+	close(item.change)
+	item.change = make(chan struct{})
+}
+
+func (item *job) snapshot() *jobView {
+	viewport := item.view
+	if !item.started.IsZero() {
+		ended := item.ended
+		if ended.IsZero() {
+			ended = time.Now()
+		}
+		elapsed := ended.Sub(item.started).Seconds()
+		viewport.Elapsed = pyfmt.Round(elapsed, 1)
+		if viewport.Status == "running" && viewport.Overall > 0.03 {
+			viewport.ETA = new(pyfmt.Round(max(0, elapsed/viewport.Overall-elapsed), 0))
+		}
+	}
+	viewport.StageFraction = pyfmt.Round(viewport.StageFraction, 4)
+	viewport.Overall = pyfmt.Round(viewport.Overall, 4)
+	return &viewport
+}
+
+func terminal(status string) bool {
+	return status == "done" || status == "failed" || status == "cancelled"
+}
+
+type jobQueue struct {
+	mutex    sync.Mutex
+	ready    *sync.Cond
+	items    map[string]*job
+	projects map[string]*job
+	pending  []*job
+	stopping bool
+	finished chan struct{}
+}
+
+func (queue *jobQueue) start(rt *pipeline.Runtime) {
+	queue.ready = sync.NewCond(&queue.mutex)
+	queue.items = map[string]*job{}
+	queue.projects = map[string]*job{}
+	queue.finished = make(chan struct{})
+	go func() {
+		defer close(queue.finished)
+		for {
+			queue.mutex.Lock()
+			for len(queue.pending) == 0 && !queue.stopping {
+				queue.ready.Wait()
+			}
+			if queue.stopping {
+				queue.mutex.Unlock()
+				return
+			}
+			item := queue.pending[0]
+			queue.pending[0] = nil
+			queue.pending = queue.pending[1:]
+			if terminal(item.view.Status) {
+				queue.mutex.Unlock()
+				continue
+			}
+			item.view.Status, item.started = "running", time.Now()
+			item.update()
+			queue.mutex.Unlock()
+			queue.run(rt, item)
+		}
+	}()
+}
+
+func (queue *jobQueue) run(rt *pipeline.Runtime, item *job) {
+	err := item.ctx.Err()
+	if err == nil {
+		err = saveJSON(filepath.Join(item.dir, "config.json"), item.config)
+	}
+	if err == nil {
+		_, err = rt.Run(item.ctx, item.source, item.out, item.config, func(stage string, fraction float64, message string) {
+			queue.mutex.Lock()
+			defer queue.mutex.Unlock()
+			if item.ctx.Err() != nil {
+				return
+			}
+			item.view.Stage, item.view.StageFraction = stage, fraction
+			if message != "" {
+				item.view.Message = message
+			}
+			var weight float64
+			for _, name := range pipeline.Stages {
+				if name == stage {
+					item.view.Overall = weight + fraction*stageWeights[name]
+					break
+				}
+				weight += stageWeights[name]
+			}
+			item.update()
+		})
+	}
+	queue.mutex.Lock()
+	defer queue.mutex.Unlock()
+	switch {
+	case err == nil:
+		item.view.Status, item.view.Overall, item.view.StageFraction = "done", 1, 1
+	case errors.Is(err, context.Canceled):
+		item.view.Status = "cancelled"
+		item.view.Message = "cancelled"
+	default:
+		item.view.Status, item.view.Error = "failed", new(err.Error())
+	}
+	item.ended = time.Now()
+	delete(queue.projects, strings.ToLower(item.view.Project))
+	item.cancel()
+	item.update()
+}
+
+func (queue *jobQueue) enqueue(id, dir, source string, config pipeline.Config) (*jobView, error) {
+	queue.mutex.Lock()
+	defer queue.mutex.Unlock()
+	if queue.stopping {
+		return nil, apiError(http.StatusConflict, "application is shutting down")
+	}
+	key := strings.ToLower(id)
+	if queue.projects[key] != nil {
+		return nil, apiError(http.StatusConflict, "this project already has a job in progress")
+	}
+	var random [6]byte
+	rand.Read(random[:])
+	jobID := hex.EncodeToString(random[:])
+	ctx, cancel := context.WithCancel(context.Background())
+	item := &job{view: jobView{ID: jobID, Project: id, Status: "queued", Stages: pipeline.Stages[:]},
+		ctx: ctx, cancel: cancel, config: config, dir: dir, source: source, out: filepath.Join(dir, "run"),
+		change: make(chan struct{})}
+	queue.items[jobID], queue.projects[key] = item, item
+	queue.pending = append(queue.pending, item)
+	queue.ready.Signal()
+	return item.snapshot(), nil
+}
+
+func (queue *jobQueue) active(project string) *jobView {
+	queue.mutex.Lock()
+	defer queue.mutex.Unlock()
+	if item := queue.projects[strings.ToLower(project)]; item != nil {
+		return item.snapshot()
+	}
+	return nil
+}
+
+func (queue *jobQueue) get(id string) (*jobView, <-chan struct{}) {
+	queue.mutex.Lock()
+	defer queue.mutex.Unlock()
+	if item := queue.items[id]; item != nil {
+		return item.snapshot(), item.change
+	}
+	return nil, nil
+}
+
+func (queue *jobQueue) cancel(id string) *jobView {
+	queue.mutex.Lock()
+	defer queue.mutex.Unlock()
+	item := queue.items[id]
+	if item == nil {
+		return nil
+	}
+	queue.cancelJob(item)
+	return item.snapshot()
+}
+
+func (queue *jobQueue) cancelJob(item *job) {
+	if terminal(item.view.Status) {
+		return
+	}
+	item.cancel()
+	item.view.Message = "cancellation requested"
+	if item.view.Status == "queued" {
+		item.view.Status = "cancelled"
+		item.view.Message = "cancelled"
+		delete(queue.projects, strings.ToLower(item.view.Project))
+	}
+	item.update()
+}
+
+func (queue *jobQueue) close() {
+	queue.mutex.Lock()
+	queue.stopping = true
+	for _, item := range queue.projects {
+		queue.cancelJob(item)
+	}
+	queue.ready.Signal()
+	queue.mutex.Unlock()
+	<-queue.finished
+}
+
+var editableConfig = map[string]bool{
+	"profile": true, "separator_primary": true, "separator_secondary": true, "pitched_transcribers": true,
+	"drum_transcribers": true, "mix_vote": true, "low_confidence": true, "strict": true, "guitar_tuning": true,
+	"bass_tuning": true, "instruments": true, "exports": true, "title": true, "max_span": true,
+	"guitar_dp": true, "stem_overrides": true,
+}
+
+func (server *Server) submit(r *http.Request) (any, error) {
+	id := r.PathValue("project")
+	dir, err := server.projectDir(id)
+	if err != nil {
+		return nil, err
+	}
+	source, err := inputFile(dir)
+	if err != nil {
+		return nil, err
+	}
+	var request struct {
+		Config map[string]json.RawMessage `json:"config"`
+	}
+	if err := decode(r, &request); err != nil {
+		return nil, err
+	}
+	for key, value := range request.Config {
+		if !editableConfig[key] {
+			return nil, apiError(http.StatusBadRequest, "unknown config field: "+key)
+		}
+		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			delete(request.Config, key)
+		}
+	}
+	profile := "quality"
+	if value, ok := request.Config["profile"]; ok {
+		if err := json.Unmarshal(value, &profile); err != nil {
+			return nil, apiError(http.StatusBadRequest, "invalid profile")
+		}
+	}
+	config, err := server.runtime.Config(profile)
+	if err != nil {
+		return nil, apiError(http.StatusBadRequest, err.Error())
+	}
+	if _, ok := request.Config["guitar_dp"]; ok {
+		config.GuitarDP = nil
+	}
+	overrides, err := json.Marshal(request.Config)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(overrides, &config); err != nil {
+		return nil, apiError(http.StatusBadRequest, err.Error())
+	}
+	if err := config.Validate(); err != nil {
+		return nil, apiError(http.StatusBadRequest, err.Error())
+	}
+	server.edits.Lock()
+	defer server.edits.Unlock()
+	return server.jobs.enqueue(id, dir, source, config)
+}
+
+func (server *Server) job(r *http.Request) (any, error) {
+	id := r.PathValue("job")
+	view, change := server.jobs.get(id)
+	if view == nil {
+		return nil, apiError(http.StatusNotFound, "unknown job")
+	}
+	wait, _ := strconv.ParseFloat(r.URL.Query().Get("wait"), 64)
+	version, _ := strconv.Atoi(r.URL.Query().Get("version"))
+	if wait > 0 && r.URL.Query().Has("version") && view.Version == version && !terminal(view.Status) {
+		timer := time.NewTimer(time.Duration(min(wait, 25) * float64(time.Second)))
+		defer timer.Stop()
+		select {
+		case <-r.Context().Done():
+		case <-timer.C:
+		case <-change:
+		}
+		view, _ = server.jobs.get(id)
+	}
+	return view, nil
+}
+
+func (server *Server) cancel(r *http.Request) (any, error) {
+	view := server.jobs.cancel(r.PathValue("job"))
+	if view == nil {
+		return nil, apiError(http.StatusNotFound, "unknown job")
+	}
+	return view, nil
+}
+
+func (server *Server) watch(w http.ResponseWriter, r *http.Request) {
+	connection, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer connection.CloseNow()
+	ctx := connection.CloseRead(r.Context())
+	for {
+		view, change := server.jobs.get(r.PathValue("job"))
+		if view == nil {
+			connection.Close(4404, "unknown job")
+			return
+		}
+		writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := wsjson.Write(writeCtx, connection, view)
+		cancel()
+		if err != nil {
+			return
+		}
+		if terminal(view.Status) {
+			connection.Close(websocket.StatusNormalClosure, "")
+			return
+		}
+		timer := time.NewTimer(2 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-change:
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
+}

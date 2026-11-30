@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BandScribe QA</title>
+<style>
+:root{--bg:#fff;--fg:#1d1d1f;--mut:#6e6e73;--line:#d2d2d7;--ok:#1f8a4c;--warn:#b26b00;
+--bad:#c0392b;--cell:#e8e8ed}
+@media (prefers-color-scheme:dark){:root{--bg:#161618;--fg:#f5f5f7;--mut:#a1a1a6;
+--line:#3a3a3c;--ok:#34c759;--warn:#ff9f0a;--bad:#ff453a;--cell:#2c2c2e}}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif;margin:0;
+padding:24px 16px;max-width:1100px;margin-inline:auto}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:28px 0 8px}
+.mut{color:var(--mut)}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--mut)}.pass{color:var(--ok)}.warn{color:var(--warn)}
+.fail{color:var(--bad)}.tl{display:flex;gap:1px;flex-wrap:wrap;margin:4px 0 12px}
+.tl span{width:8px;height:18px;background:var(--cell);display:inline-block}
+.scroll{overflow-x:auto}
+</style>
+</head>
+<body>
+<h1>QA report: {{.Title}}</h1>
+<p>Status <b class="{{.Status}}">{{uppercase .Status}}</b> · {{.NoteCount}} notes · {{.Removed}} removed by QA</p>
+<h2>Tracks</h2>
+<div class="scroll"><table>
+<tr><th>Track</th><th>Kind</th><th>Notes</th><th>Low confidence</th><th>Removed</th><th>Flags</th></tr>
+{{range .Tracks}}<tr><td>{{.Name}}</td><td>{{.Kind}}</td><td>{{.Notes}}</td><td>{{.Low}} ({{percentage .Ratio}})</td><td>{{.RemovedByQA}}</td><td class="mut">{{flags .Flags}}</td></tr>
+{{end}}</table></div>
+<h2>Low-confidence timeline</h2>
+<p class="mut">One cell per bar; green = confident, red = all notes low-confidence, grey = no notes.</p>
+{{range .Tracks}}<div>{{.Name}}</div><div class="tl">
+{{range .Timeline}}{{if .Total}}<span style="background:hsl({{.Hue}} 65% 45%)" title="bar {{.Bar}}: {{.Low}}/{{.Total}} low-confidence"></span>
+{{else}}<span title="bar {{.Bar}}: no notes"></span>
+{{end}}{{end}}</div>
+{{end}}
+<h2>Rules</h2>
+<table><tr><th>Rule</th><th>Errors</th><th>Warnings</th></tr>
+{{range $id, $rule := .Rules}}<tr><td>{{$id}}</td><td class="{{if .Errors}}fail{{else if .Warnings}}warn{{else}}pass{{end}}">{{.Errors}}</td><td>{{.Warnings}}</td></tr>
+{{end}}</table>
+{{if .Stems}}<h2>Stems</h2>
+<table><tr><th>Stem</th><th>Present</th><th>RMS dB</th><th>vs mix dB</th><th>Active</th></tr>
+{{range $name, $stem := .Stems}}<tr><td>{{$name}}</td><td>{{if .Present}}yes{{else}}no{{end}}</td><td>{{number .RMSDB}}</td><td>{{number .RelativeDB}}</td><td>{{percentage .ActiveFraction}}</td></tr>
+{{end}}</table>{{end}}
+{{if .Models}}<h2>Models</h2>
+<div class="scroll"><table><tr><th>Model</th><th>Version</th><th>Weights</th><th>License</th></tr>
+{{range .Models}}<tr><td>{{modelName .}}</td><td>{{.Version}}</td><td class="mut">{{hash .}}</td><td>{{.License}}</td></tr>
+{{end}}</table></div>{{end}}
+{{if .Issues}}<h2>Issues</h2>
+<div class="scroll"><table><tr><th>Rule</th><th>Severity</th><th>Track</th><th>Bar</th><th>Time (s)</th><th>Pitch</th><th>Message</th></tr>
+{{range .Issues}}<tr><td>{{.Rule}}</td><td class="{{if eq .Severity "error"}}fail{{else}}warn{{end}}">{{.Severity}}</td><td>{{.Track}}</td><td>{{if .Bar}}{{visibleBar .Bar}}{{end}}</td><td>{{if .Onset}}{{number .Onset}}{{end}}</td><td>{{if .Pitch}}{{.Pitch}}{{end}}</td><td>{{.Message}}</td></tr>
+{{end}}</table></div>
+{{if .MoreIssues}}<p class="mut">More issues in qa.json.</p>{{end}}{{end}}
+</body>
+</html>

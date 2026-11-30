@@ -112,7 +112,8 @@ models:
       - "https://pypi.org/project/muscriptor/"
       - "https://huggingface.co/MuScriptor/muscriptor-medium"
     files:
-      - {name: "model.safetensors", url: "https://huggingface.co/MuScriptor/muscriptor-medium/resolve/main/model.safetensors", sha256: "ac80adbdf85d87231735fd948af7013441c0afced316c4e9067fd5d8a7fb97ec", size_bytes: null}
+      - {name: "model.safetensors", url: "https://huggingface.co/MuScriptor/muscriptor-medium/resolve/f32236969308476e01fd3aae67357de5feb05a2d/model.safetensors", sha256: "ac80adbdf85d87231735fd948af7013441c0afced316c4e9067fd5d8a7fb97ec", size_bytes: 1228144472}
+      - {name: "config.json", url: "https://huggingface.co/MuScriptor/muscriptor-medium/resolve/f32236969308476e01fd3aae67357de5feb05a2d/config.json", sha256: "43e13a70fc9ae0af36b7447c06f3eac2282daeb69d79c1ff840ede7fdaa26a3b", size_bytes: 126}
     license: {code: MIT, weights: "CC BY-NC 4.0", note: "non-commercial; HF license acceptance required (per repo)"}
     vram_gb: {measured: null, note: "MUST-BENCH"}
     verification: [V-SRC, MUST-BENCH]
@@ -124,10 +125,11 @@ models:
     name: "Basic Pitch (Spotify)"
     milestone: M4
     status: default
-    version: "basic-pitch 0.4.0, bundled ICASSP 2022 ONNX model (nmp.onnx inside the wheel)"
+    version: "Basic Pitch 0.4.0, ICASSP 2022 ONNX model"
     source_urls:
       - "https://github.com/spotify/basic-pitch"
-    files: []
+    files:
+      - {name: "nmp.onnx", url: "https://raw.githubusercontent.com/spotify/basic-pitch/v0.4.0/basic_pitch/saved_models/icassp_2022/nmp.onnx", sha256: "2c3c1d144bfa61ad236e92e169c13535c880469a12a047d4e73451f2c059a0ec", size_bytes: 230444}
     license: {code: "Apache-2.0", weights: "Apache-2.0", note: "UNVERIFIED in spec; confirm"}
     vram_gb: {measured: null, note: "lightweight; MUST-BENCH"}
     verification: [UNVERIFIED, MUST-BENCH]

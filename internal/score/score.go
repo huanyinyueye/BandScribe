@@ -1,11 +1,13 @@
-// Package score reads score.json (bandscribe/notation/score_model.py, schema 1).
+// Package score reads and writes the version 1 score.json format.
 package score
 
 import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 
+	"bandscribe/internal/pyfmt"
 	"bandscribe/internal/rat"
 )
 
@@ -214,4 +216,57 @@ func Load(path string) (*Score, error) {
 		return nil, err
 	}
 	return Parse(data)
+}
+
+func (s Score) MarshalJSON() ([]byte, error) {
+	data := rawScore{SchemaVersion: new(SchemaVersion), Title: s.Title, Key: s.Key,
+		Meta: object(s.Meta), Bars: make([]rawBar, 0, len(s.Bars)), Tracks: make([]rawTrack, 0, len(s.Tracks))}
+	for _, bar := range s.Bars {
+		beatTimes := make([]float64, len(bar.BeatTimes))
+		for index, beat := range bar.BeatTimes {
+			beatTimes[index] = pyfmt.Round(beat, 4)
+		}
+		data.Bars = append(data.Bars, rawBar{bar.Index, bar.Numerator, bar.Denominator, bar.StartBeat,
+			bar.StartQ.String(), bar.BPM, bar.StartTime, bar.EndTime, bar.Section, new(bar.Confident), beatTimes})
+	}
+	for _, track := range s.Tracks {
+		grid := make([][3]int, 0, len(track.Grid))
+		for cell, subdivisions := range track.Grid {
+			grid = append(grid, [3]int{cell[0], cell[1], subdivisions})
+		}
+		slices.SortFunc(grid, func(first, second [3]int) int {
+			return slices.Compare(first[:], second[:])
+		})
+		raw := rawTrack{track.ID, track.Name, track.Family, track.Kind, track.MidiProgram,
+			track.TuningKey, array(track.Tuning), object(track.Info), grid, make([]rawNote, 0, len(track.Notes))}
+		for _, note := range track.Notes {
+			raw.Notes = append(raw.Notes, rawNote{note.Bar, note.PosQ.String(), note.DurQ.String(), note.Pitch,
+				note.Velocity, pyfmt.Round(note.Conf, 4), note.LowConf, array(note.Sources), note.String,
+				note.Fret, array(note.Flags), pyfmt.Round(note.Onset, 4), pyfmt.Round(note.Offset, 4)})
+		}
+		data.Tracks = append(data.Tracks, raw)
+	}
+	return json.Marshal(data)
+}
+
+func object(values map[string]any) map[string]any {
+	if values == nil {
+		return map[string]any{}
+	}
+	return values
+}
+
+func array[Value any](values []Value) []Value {
+	if values == nil {
+		return []Value{}
+	}
+	return values
+}
+
+func (s Score) Save(path string) error {
+	data, err := json.MarshalIndent(s, "", " ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
 }

@@ -1,122 +1,141 @@
 # Building BandScribe
 
-These instructions describe the Windows development build. The default pipeline does not
-install PyTorch. Audio.cpp model weights download and convert on first use; do not put
-model weights in the installer or commit them to the repository.
+The Windows desktop and CLI use Go and native inference libraries. Model
+weights download and prepare on first use. Keep weights out of Git and the
+distribution archive.
 
-## Requirements
+## Windows development
 
-- Windows 11 x64
-- Python 3.11 and `uv`
-- Node.js 24 and npm
-- Go 1.27 or newer
-- Visual Studio 2022 C++ build tools and CMake 3.20 or newer for native builds
-- CUDA Toolkit 13.1 for the audio.cpp CUDA build
-
-## Python environment
-
-From the repository root:
-
-```powershell
-uv sync
-```
-
-The default environment is torch-free. To enable the optional advanced torch engine:
-
-```powershell
-uv sync --extra torch
-```
-
-Build the frontend and check the Python installation:
+Install Go 1.27.3 or newer, Node.js and npm, Visual Studio 2022 C++ build tools,
+CMake, CUDA Toolkit 13.1, and Microsoft Edge WebView2. From the repository root:
 
 ```powershell
 Push-Location gui
 npm ci
+Pop-Location
+```
+
+Run `npm ci` again when the lockfile changes. Build the native runtimes when
+setting up the checkout or changing native code:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\native\bsdsp\build.ps1
+powershell -ExecutionPolicy Bypass -File .\native\bsinfer\build.ps1
+powershell -ExecutionPolicy Bypass -File .\native\audiocpp\build.ps1 -CudaArch native
+```
+
+For Go and UI changes, rebuild the WebView assets as needed and launch the app:
+
+```powershell
+npm --prefix gui run build
+go run ./desktop
+```
+
+The audio.cpp build applies the patches in `native/audiocpp/` to the pinned
+source revision and stages the CLI runtime in `.cache/audiocpp-runtime/`.
+`-CudaArch native` builds for the installed GPU, using its own CMake build
+directory. The next build reuses the patched sources and CMake output. Pass
+`-Cuda` for a different toolkit path. Use the script defaults to build for
+all release architectures.
+
+`BANDSCRIBE_FFMPEG` can point to a local `ffmpeg.exe` for decoding MP3 during
+development. The packaged runtime finds FFmpeg beside the app under `ffmpeg/`.
+Run the CLI from the repository with `go run ./cmd/bandscribe transcribe song.wav`.
+Build the standalone score exporter with
+`go build -o .\bin\bandscribe-export.exe ./cmd/bandscribe-export`.
+
+## Package
+
+Use PowerShell 7 to build and package the Windows release locally:
+
+```powershell
+pwsh -File .\scripts\build_windows.ps1
+```
+
+It builds the WebView, bsdsp, bsinfer and audio.cpp on the same machine in
+parallel. Add `-InstallGui` after a change to the npm lockfile. The release
+audio.cpp runtime is staged in `.cache/audiocpp-release-runtime/`.
+
+To package existing GUI and native binaries, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\package_app.ps1
+```
+
+The script requires 7-Zip. It stages the desktop, CLI, GUI, FFmpeg, native
+libraries, model structures and conversion plans under `.cache/pkg/BandScribe/`.
+It creates `BandScribe.7z` and reports byte counts in `size.json`.
+Pass `-Runtime` when packaging a runtime built into a custom directory,
+including `.cache/audiocpp-release-runtime/` for a release rebuild.
+
+The Windows icon artwork is `desktop/icon.svg`. When updating it, export a
+256 px `desktop/icon.png` and a multi-size `desktop/BandScribe.ico`. Rebuild
+the checked-in Go resource object from the repository root:
+
+```powershell
+go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico desktop/BandScribe.ico -o desktop/icon_windows_amd64.syso
+```
+
+## GitHub Releases
+
+Build the Windows x64 CUDA archive locally with warm native build caches. Run
+the build from a clean commit, push that commit, and verify the archive from a
+fresh extraction before publishing. The build prints the elapsed time for each
+component and for the full package.
+
+```powershell
+pwsh -File .\scripts\build_windows.ps1 -InstallGui
+$asset = '.cache/pkg/BandScribe-windows-x64-cuda.7z'
+Move-Item -LiteralPath .cache/pkg/BandScribe.7z -Destination $asset -Force
+```
+
+Use a new tag that matches the app version and upload the verified 7z directly
+to GitHub Releases. Set `OWNER` to the repository owner.
+
+```powershell
+$tag = 'v0.1.0'
+gh release create $tag $asset --repo OWNER/BandScribe --target (git rev-parse HEAD) --generate-notes
+```
+
+The **Build Windows CUDA** workflow provides a manual clean build once it is on
+the repository's default branch. It installs CUDA and uploads the 7z as a
+workflow artifact. Model weights download on first use.
+
+## macOS port
+
+The macOS arm64 package needs:
+
+- A Darwin desktop entry point and a WKWebView host in place of the Windows
+  WebView2 entry point, along with Darwin GUI server and CLI pipeline files.
+- Darwin builds of bsdsp and libsoxr and Go bindings for their `.dylib` files.
+  The bsinfer bridge needs a macOS ONNX Runtime provider and bindings in
+  place of DirectML and Windows DLL loading.
+- A pinned Darwin audio.cpp build for BS-RoFormer, HTDemucs and MuScriptor,
+  platform-specific executable discovery, and a redistributable FFmpeg build.
+- `scripts/package_app_macos.sh`, which accepts the output DMG path as its
+  first argument. It must stage the desktop, CLI, compiled GUI, native
+  libraries, model specifications and licenses in a relocatable `.app`
+  bundle, then create the DMG with `hdiutil`. Model weights download on first
+  use. Signed and notarized distribution needs Apple signing credentials.
+
+## Verify
+
+```powershell
+go build ./...
+Push-Location gui
 npm run build
 Pop-Location
-uv run bandscribe doctor
 ```
 
-To run the desktop window in development, build the GUI first:
+When changing the packaged runtime, record a complete run from a fresh extraction in
+`docs/e2e/<date>-<slug>/result.md`. Set `BANDSCRIBE_MODEL_CACHE` to a new
+directory and use a system-only `PATH`. Import a song, transcribe it, open the
+score in the desktop viewer, and verify `.gp`, `.gp5`, `.mid`, and `.musicxml`.
 
-```powershell
-Push-Location desktop
-go run .
-Pop-Location
-```
+## Developer comparisons
 
-The Go desktop host starts the Python service from the repository `.venv` and opens the
-MyGo window. It is a development host; it does not package Python or model weights.
-
-## Go exporter
-
-Build the standalone score exporter from the repository root:
-
-```powershell
-go build -o .\bin\bandscribe-export.exe .\cmd\bandscribe-export
-```
-
-The desktop host and exporter use separate Go modules. Build the host from `desktop/` as
-shown above.
-
-## Native libraries
-
-### audio.cpp CUDA runtime
-
-Install CUDA Toolkit 13.1 and Visual Studio 2022 C++ build tools. Then run:
-
-```powershell
-pwsh .\native\audiocpp\build.ps1 -CudaArch 89
-```
-
-The script checks out the pinned audio.cpp revision, applies
-`native/audiocpp/bs-roformer-multistem.patch`, builds CUDA targets for the architectures
-listed in the script, and stages the CLI, model specs, and CUDA libraries in
-`.cache/audiocpp-runtime/`. Set `-Cuda` to the CUDA Toolkit directory and `-CudaArch` to
-the GPU architectures to compile when the defaults do not match the machine.
-For example, `89` targets an RTX 40 series GPU and keeps the build focused on that
-machine. Use a semicolon-separated list, such as `"86;89"`, when one build must support
-multiple GPU generations.
-
-The first run needs network access to fetch the pinned source. Model weights are not
-included in this runtime.
-
-## Torch-free desktop package
-
-Build the GUI and audio.cpp runtime first. Create the no-torch environment and package:
-
-```powershell
-$env:UV_PROJECT_ENVIRONMENT = ".venv-notorch"
-uv sync --no-dev
-Remove-Item Env:UV_PROJECT_ENVIRONMENT
-pwsh .\scripts\package_app.ps1
-```
-
-The script stages embeddable Python, app files, GUI, Go exporter, MyGo host, audio.cpp,
-and CUDA libraries under `.cache/pkg/BandScribe/`. It reports the unpacked size and
-creates a 7-Zip archive when 7-Zip is installed. Model weights remain external and
-download on first use.
-
-## Build checks
-
-Run the relevant commands after changing a component:
-
-```powershell
-Push-Location gui; npm run build; Pop-Location
-Push-Location desktop; go build .; Pop-Location
-go build .\cmd\bandscribe-export
-uv run ruff check bandscribe
-uv run python -m compileall -q bandscribe
-```
-
-The repository verification command is:
-
-```powershell
-uv run pytest -q
-uv run ruff check bandscribe
-Push-Location gui; npm run build; Pop-Location
-```
-
-The test suite includes GPU and slow tests; use the markers in `pyproject.toml` when the
-machine cannot run those checks. A successful build alone does not verify a complete
-transcription. Record real end-to-end results in `docs/e2e/<date>-<slug>/result.md`.
+The last commit with the Python reference pipeline is `ec62244`. Use a
+separate checkout of that revision to reproduce the Python baselines and the
+old Python-dependent benchmarks. The migration comparison scripts are at
+`91a194b`. The model conversion and Guitar Pro scoring tools under `scripts/`
+and `benchmarks/` run on demand.

@@ -1,0 +1,2 @@
+bandscribe/models/**/*.copy.json text eol=lf
+bandscribe/models/onnx/*.onnx binary

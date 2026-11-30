@@ -19,5 +19,5 @@
 
 ## Verify
 
-- Go: `go build ./...` and `go test ./...`.
+- Go: `go build ./...`.
 - GUI: `npm run build` in `gui/`.

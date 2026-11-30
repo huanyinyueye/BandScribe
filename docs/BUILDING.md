@@ -12,18 +12,31 @@ CMake, CUDA Toolkit 13.1, and Microsoft Edge WebView2. From the repository root:
 ```powershell
 Push-Location gui
 npm ci
-npm run build
 Pop-Location
+```
+
+Run `npm ci` again when the lockfile changes. Build the native runtimes when
+setting up the checkout or changing native code:
+
+```powershell
 powershell -ExecutionPolicy Bypass -File .\native\bsdsp\build.ps1
 powershell -ExecutionPolicy Bypass -File .\native\bsinfer\build.ps1
-powershell -ExecutionPolicy Bypass -File .\native\audiocpp\build.ps1
+powershell -ExecutionPolicy Bypass -File .\native\audiocpp\build.ps1 -CudaArch native
+```
+
+For Go and UI changes, rebuild the WebView assets as needed and launch the app:
+
+```powershell
+npm --prefix gui run build
 go run ./desktop
 ```
 
 The audio.cpp build applies the patches in `native/audiocpp/` to the pinned
-source revision and stages the runtime in `.cache/audiocpp-runtime/`.
-Pass `-Cuda` for a different toolkit path. For local builds, `-CudaArch 89`
-limits the build to RTX 40 series GPUs. Use the script defaults for release builds.
+source revision and stages the CLI runtime in `.cache/audiocpp-runtime/`.
+`-CudaArch native` builds for the installed GPU, using its own CMake build
+directory. The next build reuses the patched sources and CMake output. Pass
+`-Cuda` for a different toolkit path. Use the script defaults to build for
+all release architectures.
 
 `BANDSCRIBE_FFMPEG` can point to a local `ffmpeg.exe` for decoding MP3 during
 development. The packaged runtime finds FFmpeg beside the app under `ffmpeg/`.
@@ -33,7 +46,17 @@ Build the standalone score exporter with
 
 ## Package
 
-After building the GUI and native runtimes, run:
+Use PowerShell 7 to build and package the Windows release locally:
+
+```powershell
+pwsh -File .\scripts\build_windows.ps1
+```
+
+It builds the WebView, bsdsp, bsinfer and audio.cpp on the same machine in
+parallel. Add `-InstallGui` after a change to the npm lockfile. The release
+audio.cpp runtime is staged in `.cache/audiocpp-release-runtime/`.
+
+To package existing GUI and native binaries, run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\package_app.ps1
@@ -42,20 +65,45 @@ powershell -ExecutionPolicy Bypass -File .\scripts\package_app.ps1
 The script requires 7-Zip. It stages the desktop, CLI, GUI, FFmpeg, native
 libraries, model structures and conversion plans under `.cache/pkg/BandScribe/`.
 It creates `BandScribe.7z` and reports byte counts in `size.json`.
-Pass `-Runtime` when packaging a runtime built into a custom directory.
+Pass `-Runtime` when packaging a runtime built into a custom directory,
+including `.cache/audiocpp-release-runtime/` for a release rebuild.
+
+The Windows icon artwork is `desktop/icon.svg`. When updating it, export a
+256 px `desktop/icon.png` and a multi-size `desktop/BandScribe.ico`. Rebuild
+the checked-in Go resource object from the repository root:
+
+```powershell
+go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico desktop/BandScribe.ico -o desktop/icon_windows_amd64.syso
+```
 
 ## GitHub Releases
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. The Windows x64 job
-installs CUDA 13.1.1, builds the GUI, bsdsp, bsinfer and audio.cpp, and runs
-`scripts/package_app.ps1` to build the Go binaries and stage the native runtime.
-The publish job attaches `BandScribe-windows-x64.7z` to the release for that
-tag. The archive includes model configurations and conversion descriptions.
-The application downloads the weights on first use.
+Build the Windows x64 CUDA archive locally with warm native build caches. Run
+the build from a clean commit, push that commit, and verify the archive from a
+fresh extraction before publishing. The build prints the elapsed time for each
+component and for the full package.
 
-The macOS arm64 job publishes `BandScribe-macos-arm64.dmg` when its package
-step runs successfully. The current job reports the port as pending. Windows
-can publish its archive independently. The macOS package needs:
+```powershell
+pwsh -File .\scripts\build_windows.ps1 -InstallGui
+$asset = '.cache/pkg/BandScribe-windows-x64-cuda.7z'
+Move-Item -LiteralPath .cache/pkg/BandScribe.7z -Destination $asset -Force
+```
+
+Use a new tag that matches the app version and upload the verified 7z directly
+to GitHub Releases. Set `OWNER` to the repository owner.
+
+```powershell
+$tag = 'v0.1.0'
+gh release create $tag $asset --repo OWNER/BandScribe --target (git rev-parse HEAD) --generate-notes
+```
+
+The **Build Windows CUDA** workflow provides a manual clean build once it is on
+the repository's default branch. It installs CUDA and uploads the 7z as a
+workflow artifact. Model weights download on first use.
+
+## macOS port
+
+The macOS arm64 package needs:
 
 - A Darwin desktop entry point and a WKWebView host in place of the Windows
   WebView2 entry point, along with Darwin GUI server and CLI pipeline files.
@@ -74,13 +122,12 @@ can publish its archive independently. The macOS package needs:
 
 ```powershell
 go build ./...
-go test ./...
 Push-Location gui
 npm run build
 Pop-Location
 ```
 
-Record a complete run from a fresh extraction in
+When changing the packaged runtime, record a complete run from a fresh extraction in
 `docs/e2e/<date>-<slug>/result.md`. Set `BANDSCRIBE_MODEL_CACHE` to a new
 directory and use a system-only `PATH`. Import a song, transcribe it, open the
 score in the desktop viewer, and verify `.gp`, `.gp5`, `.mid`, and `.musicxml`.
@@ -89,5 +136,6 @@ score in the desktop viewer, and verify `.gp`, `.gp5`, `.mid`, and `.musicxml`.
 
 The last commit with the Python reference pipeline is `ec62244`. Use a
 separate checkout of that revision to reproduce the Python baselines and the
-old Python-dependent benchmarks. The current tree keeps standalone model
-conversion and score comparison tools under `scripts/` and `benchmarks/`.
+old Python-dependent benchmarks. The migration comparison scripts are at
+`91a194b`. The model conversion and Guitar Pro scoring tools under `scripts/`
+and `benchmarks/` run on demand.

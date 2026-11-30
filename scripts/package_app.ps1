@@ -5,6 +5,7 @@ param(
     [string]$Runtime = "$PSScriptRoot\..\.cache\audiocpp-runtime"
 )
 $ErrorActionPreference = "Stop"
+$timer = [Diagnostics.Stopwatch]::StartNew()
 $Root = (Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
 $Out = [IO.Path]::GetFullPath($Out)
 $Stage = Join-Path $Out "BandScribe"
@@ -22,13 +23,15 @@ foreach ($path in @($SevenZip, "$Runtime\audiocpp_cli.exe", "$Root\gui\dist\inde
 
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $FFmpegZip = Join-Path $Out "$FFmpegBuild.zip"
-if (-not (Test-Path -LiteralPath $FFmpegZip)) {
-    curl.exe --fail --silent --show-error --location --output "$FFmpegZip.part" $FFmpegURL
+if (-not (Test-Path -LiteralPath $FFmpegZip -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $FFmpegZip -Algorithm SHA256).Hash -ne $FFmpegHash) {
+    $download = "$FFmpegZip.part"
+    curl.exe --fail --silent --show-error --location --retry 3 --output $download $FFmpegURL
     if ($LASTEXITCODE -ne 0) { throw "FFmpeg download failed ($LASTEXITCODE)" }
-    Move-Item -LiteralPath "$FFmpegZip.part" -Destination $FFmpegZip
-}
-if ((Get-FileHash -LiteralPath $FFmpegZip -Algorithm SHA256).Hash -ne $FFmpegHash) {
-    throw "FFmpeg archive SHA-256 mismatch at $FFmpegZip"
+    if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $FFmpegHash) {
+        throw "FFmpeg archive SHA-256 mismatch at $download"
+    }
+    Move-Item -LiteralPath $download -Destination $FFmpegZip -Force
 }
 if (Test-Path -LiteralPath $Stage) {
     $resolvedStage = (Resolve-Path -LiteralPath $Stage).ProviderPath
@@ -105,7 +108,9 @@ Add-Content -Encoding ascii "$Stage\licenses\FFmpeg-build.txt" @(
     "FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/8524289d26",
     "Build scripts: https://github.com/FFmpeg-Builds/FFmpeg-Builds"
 )
+Write-Host ("Staged runtime files in {0:F1}s" -f $timer.Elapsed.TotalSeconds)
 
+$timer.Restart()
 Push-Location $Root
 try {
     go build -trimpath -ldflags "-s -w -H=windowsgui" -o "$Stage\BandScribe.exe" ./desktop
@@ -115,12 +120,15 @@ try {
 } finally {
     Pop-Location
 }
+Write-Host ("Built Go executables in {0:F1}s" -f $timer.Elapsed.TotalSeconds)
 
 $archive = Join-Path $Out "BandScribe.7z"
 $partial = Join-Path $Out "BandScribe.partial.7z"
 if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial }
-& $SevenZip a -t7z -mx=5 -mmt=on $partial "$Stage\*" | Out-Null
+$timer.Restart()
+& $SevenZip a -t7z -mx=1 -mmt=on $partial "$Stage\*" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "7-Zip failed ($LASTEXITCODE)" }
+Write-Host ("Compressed release archive in {0:F1}s" -f $timer.Elapsed.TotalSeconds)
 $archiveBytes = (Get-Item -LiteralPath $partial).Length
 if ($archiveBytes -ge 1000000000) { throw "Archive is $archiveBytes bytes (limit: 1 GB)" }
 Move-Item -LiteralPath $partial -Destination $archive -Force

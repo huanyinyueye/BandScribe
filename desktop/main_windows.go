@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"log"
 	"net"
@@ -15,6 +16,9 @@ import (
 	"bandscribe/internal/pipeline"
 	"github.com/egoist/mygo"
 )
+
+//go:embed icon.png
+var windowIcon []byte
 
 func main() {
 	if cache, err := os.UserCacheDir(); err == nil {
@@ -87,9 +91,12 @@ func run() error {
 		requests.Unlock()
 	}()
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
+		window := mygo.NewWindow(mygo.WindowOptions{
 			Title: "BandScribe", Width: 1400, Height: 900, URL: "http://" + host,
 		})
+		if err := window.SetIcon(windowIcon); err != nil {
+			log.Printf("Set window icon: %v", err)
+		}
 	})
 	log.Print("Desktop listening on http://" + host)
 	return mygo.App.Run()

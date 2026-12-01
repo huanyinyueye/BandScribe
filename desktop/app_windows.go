@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bandscribe/internal/gui"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -314,6 +315,7 @@ func (app *desktopApp) startRun() {
 		if job != nil {
 			app.setJob(job)
 			app.navigate("progress")
+			app.loadRecent()
 		}
 	})
 }
@@ -431,9 +433,9 @@ func (app *desktopApp) openFolder() {
 }
 
 func (app *desktopApp) saveExport(source string) {
-	id := app.projectID()
+	id, title := app.projectID(), app.project.Meta.Name
 	desktopTask(app, func() (string, error) {
-		name := filepath.Base(source)
+		name := gui.ExportFilename(title, filepath.Base(source))
 		extension := strings.TrimPrefix(filepath.Ext(name), ".")
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: app.window, Title: "儲存 " + name, DefaultPath: name,
 			Filters: []mygo.FileFilter{{Name: extension, Extensions: []string{extension}}}})

@@ -1,18 +1,12 @@
+/* Style B (docs/plans/2026-12-01-ui-directions.html): near-black, thin lines
+   instead of filled cards, one blue accent. The desktop app is always dark. */
 :root {
-  --bg: #e6e8eb; --chrome: #f3f4f6; --panel: #ffffff; --hover: rgba(20, 30, 45, 0.055);
-  --ink: #1c222b; --muted: #5a6472; --faint: #8a929e; --line: #d9dde2; --line-2: #c4cad2;
-  --accent: #1f5fd1; --accent-hover: #194fb0; --accent-ink: #ffffff; --accent-soft: rgba(31, 95, 209, 0.1);
-  --warn: #b45309; --bad: #c0362c; --good: #1f7a45; --low: #c96a00; --wave: #a3abb8;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14171c; --chrome: #1c2027; --panel: #23282f; --hover: rgba(255, 255, 255, 0.06);
-    --ink: #e4e7eb; --muted: #a0a8b4; --faint: #737c89; --line: #323842; --line-2: #414854;
-    --accent: #6d9dff; --accent-hover: #86afff; --accent-ink: #0b1220; --accent-soft: rgba(109, 157, 255, 0.14);
-    --warn: #eaa24a; --bad: #ff8178; --good: #6cc792; --low: #e8963a; --wave: #5d6675;
-    color-scheme: dark;
-  }
+  --bg: #0c0d0f; --chrome: #0c0d0f; --panel: #0f1113; --hover: rgba(255, 255, 255, 0.05);
+  --ink: #ececef; --muted: #8d9199; --faint: #55595f; --line: #1f2226; --line-2: #2a2e33;
+  --accent: #4f8bff; --accent-hover: #6b9dff; --accent-ink: #ffffff; --accent-soft: rgba(79, 139, 255, 0.14);
+  --warn: #ff9f43; --bad: #ff6b6b; --good: #5fd08a; --low: #ff9f43; --wave: #3a3f46;
+  --bone: #17191c;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -51,6 +45,7 @@ p { margin: 0; }
 .btn.link:hover:not(:disabled) { background: none; text-decoration: underline; }
 .btn.block { width: 100%; }
 .btn:disabled { opacity: 0.45; cursor: default; }
+.btn.disabled { opacity: 0.45; cursor: default; pointer-events: none; }
 .btn kbd { margin: 0 0 0 4px; }
 .btn.primary kbd { background: transparent; color: inherit; border-color: currentColor; opacity: 0.7; }
 
@@ -366,10 +361,10 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .stage-msg { margin: 0; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .scorewrap { flex: 1; overflow: auto; position: relative; padding: 18px 0 48px; }
 .scorewrap > .page { position: relative; width: calc(100% - 40px); max-width: 1120px; margin: 0 auto; background: #fff; color: #000; border: 1px solid var(--line-2); min-height: 200px; }
-.at-cursor-bar { background: rgba(31, 95, 209, 0.07); }
-.at-cursor-beat { background: #1f5fd1; width: 2px; }
-.at-selection div { background: rgba(31, 95, 209, 0.13); }
-.at-highlight * { fill: #1f5fd1; stroke: #1f5fd1; }
+.at-cursor-bar { background: rgba(79, 139, 255, 0.08); }
+.at-cursor-beat { background: #4f8bff; width: 2px; }
+.at-selection div { background: rgba(79, 139, 255, 0.16); }
+.at-highlight * { fill: #2f6fe8; stroke: #2f6fe8; }
 
 .insp { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 .insp-tabs { display: flex; align-items: stretch; height: 36px; padding-right: 4px; background: var(--chrome); border-bottom: 1px solid var(--line); flex-shrink: 0; }
@@ -491,3 +486,39 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
   .lcd-cell.note { max-width: 200px; }
   .statusbar .keys { display: none; }
 }
+
+/* ---------- style B: tooltip, loading ---------- */
+.tip {
+  position: fixed; left: 0; top: 0; z-index: 1000; max-width: 320px; padding: 6px 10px; border-radius: 6px;
+  background: #e6e8ee; color: #15171b; font-size: 12px; line-height: 1.45; pointer-events: none;
+  opacity: 0; transition: opacity .12s;
+}
+.tip.show { opacity: 1; }
+
+.heartbeat { position: relative; display: inline-grid; place-items: center; flex-shrink: 0; }
+.heartbeat i { width: 32%; height: 32%; border-radius: 50%; background: var(--accent); animation: lubdub 1.4s ease-in-out infinite; }
+@keyframes lubdub { 0%, 40%, 100% { transform: scale(1); } 10% { transform: scale(1.45); } 20% { transform: scale(1.05); } 28% { transform: scale(1.3); } }
+.page-loading { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 80px 0; color: var(--muted); font-size: 13px; }
+
+.bone { display: block; background: var(--bone); border-radius: 6px; animation: bone 1.4s ease-in-out infinite; }
+@keyframes bone { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+.sk-review { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+.sk-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.sk-wave { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.sk-body { flex: 1; display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 0; }
+.sk-rail { border-right: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.sk-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.sk-row > div { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.sk-sheet { position: relative; padding: 36px 48px; display: flex; flex-direction: column; gap: 46px; overflow: hidden; }
+.sk-staff { display: flex; flex-direction: column; gap: 8px; animation: bone 1.4s ease-in-out infinite; }
+.sk-staff i { height: 1px; background: var(--line-2); }
+.sk-center { position: absolute; inset: 0; display: grid; place-items: center; z-index: 1; }
+.sk-stems { display: flex; flex-direction: column; gap: 6px; padding: 24px 0; }
+.workspace { position: relative; }
+.stage-skeleton { position: absolute; inset: 0; z-index: 4; }
+.stage-skeleton .sk-review { position: absolute; }
+.stage-skeleton .sk-bar, .stage-skeleton .sk-wave, .stage-skeleton .sk-rail { display: none; }
+.stage-skeleton .sk-body { grid-template-columns: minmax(0, 1fr); height: 100%; }
+.stage-busy { display: inline-flex; align-items: center; gap: 6px; }
+.insp-title { margin: 0; align-self: center; padding: 0 14px; font-size: 13px; font-weight: 600; color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .heartbeat i, .bone, .sk-staff { animation: none; } }

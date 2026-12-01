@@ -60,6 +60,7 @@ export function StemsPage({ project, waveform, config, running, overrideBusy = f
     setPlaying(!playing);
   };
   const seek = (t: number) => { each((el) => { el.currentTime = t; }); setTime(t); };
+  const anyConfidence = names.some((n) => stems[n].confidence);
 
   return (
     <>
@@ -74,12 +75,12 @@ export function StemsPage({ project, waveform, config, running, overrideBusy = f
             aria-label="播放位置" onChange={(e) => seek(Number(e.target.value))} />
           <span className="pl-time mono dim">{fmtTime(duration)}</span>
         </div>
-        <div className="legends">
+        {anyConfidence ? <div className="legends">
           <span className="legend"><i style={{ background: heatColor(1, true) }} />兩個分離模型一致</span>
           <span className="legend"><i style={{ background: heatColor(0, true) }} />不一致，該段音符信心降低</span>
           <span className="legend"><i style={{ background: 'var(--line)' }} />無聲</span>
           <span className="dim">點色帶跳到該位置</span>
-        </div>
+        </div> : <p className="small dim">這次只用一個分離模型，沒有信心色帶。高精度模式會再用一個模型比對人聲、鼓與貝斯。</p>}
       </section>
       <section className="sec">
         {names.map((n) => {
@@ -95,7 +96,7 @@ export function StemsPage({ project, waveform, config, running, overrideBusy = f
                   <div className="small dim">
                     {s.activity ? (s.activity.present ? `有訊號 · ${s.activity.relative_db} dB` : '幾乎無聲，未轉譜') : ''}
                   </div>
-                  <div className="small dim" title={s.model_id}>{s.model_id.startsWith('ensemble:') ? '雙模型合成' : s.model_id}</div>
+                  {s.model_id.startsWith('ensemble:') && <div className="small dim">雙模型合成</div>}
                 </div>
               </div>
               <div>
@@ -121,7 +122,7 @@ export function StemsPage({ project, waveform, config, running, overrideBusy = f
                         title={`${fmtTime(i * conf.window)}：${conf.active[i] ? `信心 ${v.toFixed(2)}` : '無聲'}`} />
                     ))}
                   </div>
-                ) : <div className="small dim">沒有第二個分離模型可比對，無信心資料。</div>}
+                ) : anyConfidence ? <div className="small dim">這軌只有一個分離模型，沒有信心色帶。</div> : null}
                 <audio ref={(el) => { audios.current[n] = el; }} preload="auto"
                   src={api.fileUrl(project.meta.id, `run/stems/${n}.wav`)} />
               </div>

@@ -25,6 +25,18 @@ export function exportScorePart(score: alphaTab.model.Score, index: number, form
   return exportMidi(part, alphaTab);
 }
 
+/** Mirrors internal/gui ExportFilename: run outputs are named after the project. */
+export function exportFilename(project: string, file: string) {
+  const dot = file.lastIndexOf('.');
+  const ext = dot > 0 ? file.slice(dot) : '';
+  const stem = dot > 0 ? file.slice(0, dot) : file;
+  const name = project.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
+  if (!name) return file;
+  if (stem === 'input') return name + ext;
+  if (stem === 'corrected') return `${name}（修正版）${ext}`;
+  return file;
+}
+
 export function downloadScorePart(data: Uint8Array | string, title: string, format: PartFormat, part?: { name: string; index: number }) {
   const safe = (name: string) => name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim();
   const mime = { gp: 'application/octet-stream', mid: 'audio/midi', musicxml: 'application/vnd.recordare.musicxml+xml' };

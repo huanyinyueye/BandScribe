@@ -3,6 +3,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { Alignment, AlignmentAnchor, api, BarInfo, Project, Waveform } from './api';
 import { familyLabel, fmtTime } from './display';
 import { CorrectionPanel, EditorFocus } from './Corrections';
+import { Heartbeat, ReviewSkeleton } from './Loading';
 import { ContributionExport } from './ContributionExport';
 import { familyIcon, I, NoteGlyph } from './icons';
 import { normalizeSinglePassRepeat } from './playbackRepeats';
@@ -12,7 +13,7 @@ import { ReviewTrackForm } from './ReviewTrackForm';
 import { reviewApi } from './reviewApi';
 import type { NewReviewTrack, Review } from './reviewApi';
 import { REFERENCE_FORMATS } from './ScoreConverter';
-import { downloadScorePart, exportScorePart, PartFormat } from './scorePartExport';
+import { downloadScorePart, exportFilename, exportScorePart, PartFormat } from './scorePartExport';
 import { drawWave } from './wave';
 
 const LOW_COLOR = '#c96a00';
@@ -101,6 +102,7 @@ function updateNotation(at: alphaTab.AlphaTabApi, mode: StaffMode, tracks: reado
 // tx = this run's transcription, fixed = the last exported corrected .gp, ref = the user's reference score.
 type View = 'tx' | 'fixed' | 'ref';
 type Panel = 'edit' | 'region' | 'align' | 'mix' | 'export';
+const PANEL_TITLES: Record<Panel, string> = { edit: '改音', region: '選區', align: '對齊', mix: '混音', export: '分譜' };
 type TrackMix = { muted?: boolean; volume?: number };
 type Mix = { followVisible: boolean; solo: number | null; tracks: Record<number, TrackMix> };
 const DEFAULT_MIX: Mix = { followVisible: true, solo: null, tracks: {} };
@@ -343,7 +345,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const reviewTracks = review?.tracks ?? project.score?.tracks ?? [];
   const reviewTracksRef = useRef(reviewTracks);
   reviewTracksRef.current = reviewTracks;
-  const editorTrack = reviewTracks.some((track) => track.id === corrTrack) ? corrTrack : reviewTracks[0]?.id ?? null;
+  // Until a track is picked, edit the one the score shows on its own (the guitar on first load).
+  const shownTrack = visible?.length === 1 ? reviewTracks.find((track) => track.name === tracks[visible[0]]?.name) : undefined;
+  const editorTrack = reviewTracks.some((track) => track.id === corrTrack) ? corrTrack
+    : shownTrack?.id ?? reviewTracks[0]?.id ?? null;
 
   const map = useMemo(() => (base && view !== 'ref' ? buildMap(base, offset, anchors) : null), [base, offset, anchors, view]);
   const mapRef = useRef(map);
@@ -364,14 +369,16 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const scoreReady = ready && loadedUrl === scoreUrl;
 
   // Keep the played beat on screen when the recording drives the cursor or after a jump.
-  const ensureVisible = useCallback((beat: alphaTab.model.Beat) => {
-    const at = atRef.current, w = wrap.current;
-    const bounds = at?.boundsLookup?.findBeat(beat)?.barBounds.masterBarBounds.realBounds;
+  const reveal = useCallback((bounds: { y: number; h: number } | null | undefined) => {
+    const w = wrap.current;
     if (!w || !bounds) return;
     if (bounds.y < w.scrollTop || bounds.y + bounds.h > w.scrollTop + w.clientHeight) {
       w.scrollTo({ top: Math.max(0, bounds.y - 24) });
     }
   }, []);
+  const ensureVisible = useCallback((beat: alphaTab.model.Beat) => {
+    reveal(atRef.current?.boundsLookup?.findBeat(beat)?.barBounds.masterBarBounds.realBounds);
+  }, [reveal]);
 
   const loadAlignment = useCallback(() => {
     if (scoreOnly) return;
@@ -661,10 +668,12 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       curTick.current = tick;
       lastBar.current = -1;
       at.tickPosition = tick;
+      // A paused seek fires no playedBeatChanged, so bring its bar into view here.
+      reveal(at.boundsLookup?.findMasterBarByIndex(barAtTick(m, tick))?.realBounds);
     }
     if (el && sourceRef.current !== 'synth') el.currentTime = t;
     setTime(t);
-  }, [duration, sheetOnly, sheetPlayback?.endSeconds]);
+  }, [duration, sheetOnly, sheetPlayback?.endSeconds, reveal]);
 
   const pauseAll = () => { audio.current?.pause(); atRef.current?.pause(); };
 
@@ -1223,19 +1232,19 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
         </div>
         <div className="tgroup">
           <button className={`tbtn text ${panel === 'edit' ? 'on' : ''}`} aria-pressed={panel === 'edit'} disabled={isRef}
-            onClick={() => togglePanel('edit')} title="編輯音符">
-            <I.edit />改音{corrDirty > 0 && <span className="count">{corrDirty}</span>}
+            onClick={() => togglePanel('edit')} title="改音：逐音編輯" aria-label="改音">
+            <I.edit />{corrDirty > 0 && <span className="count">{corrDirty}</span>}
           </button>
           <button className={`tbtn text ${panel === 'region' ? 'on' : ''}`} aria-pressed={panel === 'region'} disabled={isRef}
-            onClick={() => togglePanel('region')}><I.layers />選區</button>
+            onClick={() => togglePanel('region')} title="選區：校正一段小節" aria-label="選區"><I.layers /></button>
           {!scoreOnly && <button className={`tbtn text ${panel === 'align' ? 'on' : ''}`} aria-pressed={panel === 'align'} disabled={isRef}
-            onClick={() => togglePanel('align')} title={isRef ? '參考譜不與錄音同步' : '樂譜與錄音對齊'}>
-            <I.align />對齊{(dirty || saved?.stale || alignError) && <span className={`dot ${alignError || saved?.stale ? 'bad' : ''}`} />}
+            onClick={() => togglePanel('align')} title={isRef ? '參考譜不與錄音同步' : '對齊：樂譜與錄音'} aria-label="對齊">
+            <I.align />{(dirty || saved?.stale || alignError) && <span className={`dot ${alignError || saved?.stale ? 'bad' : ''}`} />}
           </button>}
           <button className={`tbtn text ${panel === 'mix' ? 'on' : ''}`} aria-pressed={panel === 'mix'}
-            onClick={() => togglePanel('mix')}><I.headphones />混音</button>
+            onClick={() => togglePanel('mix')} title="混音：各軌音量" aria-label="混音"><I.headphones /></button>
           <button className={`tbtn text ${panel === 'export' ? 'on' : ''}`} aria-pressed={panel === 'export'}
-            onClick={() => togglePanel('export')}><I.download />分譜</button>
+            onClick={() => togglePanel('export')} title="分譜與下載" aria-label="分譜"><I.download /></button>
         </div>
       </div>
 
@@ -1266,7 +1275,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
         <aside className="rail" aria-label="樂譜與軌道">
           <div className="rail-h">樂譜</div>
           <button className={`rail-row ${view === 'tx' ? 'sel' : ''}`} aria-pressed={view === 'tx'} onClick={() => switchView('tx')}>
-            <I.score /><span className="rr-main"><span className="rr-name">{scoreOnly ? '匯入樂譜' : '轉譜結果'}</span><span className="rr-meta">{scoreOnly ? project.meta.filename : transcriptionFile}</span></span>
+            <I.score /><span className="rr-main"><span className="rr-name">{scoreOnly ? '匯入樂譜' : '轉譜結果'}</span><span className="rr-meta">{scoreOnly ? project.meta.filename : transcriptionFile && exportFilename(project.meta.name, transcriptionFile)}</span></span>
           </button>
           {project.meta.original && <a className="rail-row" href={api.fileUrl(pid, encPath(project.meta.original))}
             download={project.meta.filename}><I.download />下載原始檔</a>}
@@ -1327,27 +1336,14 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           {loadError && <div className="msg bad stage-msg" role="alert"><I.error />{loadError}</div>}
           {playError && <div className="msg bad stage-msg" role="alert"><I.error />{playError}</div>}
           {referencePlaybackBlocked && <div className="msg stage-msg" role="status"><I.info />這份參考譜的反覆記號無法可靠地播放，仍可看譜及下載原檔。</div>}
-          {!scoreReady && !loadError && <div className="stage-busy" role="status">繪製中…</div>}
+          {!scoreReady && !loadError && (loadedUrl ? <div className="stage-busy" role="status"><Heartbeat size={18} />繪製中</div>
+            : <div className="stage-skeleton"><ReviewSkeleton /></div>)}
           <div className="scorewrap" ref={wrap}><div className="page" ref={host} /></div>
         </div>
 
         <aside className="insp" hidden={!panel} aria-label="審譜工具">
-          <div className="insp-tabs" role="tablist">
-            <button role="tab" aria-selected={panel === 'edit'} className={panel === 'edit' ? 'on' : ''} disabled={isRef} onClick={() => setPanel('edit')}>
-              <I.edit />改音
-            </button>
-            <button role="tab" aria-selected={panel === 'region'} className={panel === 'region' ? 'on' : ''} disabled={isRef} onClick={() => setPanel('region')}>
-              <I.layers />選區
-            </button>
-            {!scoreOnly && <button role="tab" aria-selected={panel === 'align'} className={panel === 'align' ? 'on' : ''} disabled={isRef} onClick={() => setPanel('align')}>
-              <I.align />對齊
-            </button>}
-            <button role="tab" aria-selected={panel === 'mix'} className={panel === 'mix' ? 'on' : ''} onClick={() => setPanel('mix')}>
-              <I.headphones />混音
-            </button>
-            <button role="tab" aria-selected={panel === 'export'} className={panel === 'export' ? 'on' : ''} onClick={() => setPanel('export')}>
-              <I.download />分譜
-            </button>
+          <div className="insp-tabs">
+            <h2 className="insp-title">{panel ? PANEL_TITLES[panel] : ''}</h2>
             <span className="spacer" />
             <button className="tbtn" onClick={() => setPanel(null)} aria-label="關閉面板" title="關閉"><I.close /></button>
           </div>
@@ -1529,7 +1525,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               {!isRef && (corrDirty > 0 || fixedStale) && (
                 <div className="al-state" role="status">有改音尚未寫入修正版。請在「改音」儲存並匯出，再選擇修正版下載分譜。</div>
               )}
-              {scoreUrl && fullScoreFile && <a className="btn block" href={scoreUrl} download={fullScoreFile}><I.download />下載整份樂譜</a>}
+              {scoreUrl && fullScoreFile && <a className="btn block" href={scoreUrl} download={isRef ? fullScoreFile : exportFilename(project.meta.name, fullScoreFile)}><I.download />下載整份樂譜</a>}
               {xmlVersion && <button className="btn block" disabled={!scoreReady || exporting} onClick={() => void exportPart('musicxml', true)}>
                 <I.download />下載整份 MusicXML
               </button>}

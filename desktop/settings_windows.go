@@ -84,24 +84,29 @@ func (app *desktopApp) settingsView(c *ui.Context) {
 		choice(c, label, *tuning.key, options, disabled, func(value string) { *tuning.key = value }).MaxWidth(390)
 	}
 	ui.Divider(c)
-	subheading(c, fmt.Sprintf("低信心門檻 %.2f", cfg.LowConfidence))
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		subheading(c, fmt.Sprintf("低信心門檻 %.2f", cfg.LowConfidence))
+		hint(c, "低於門檻的音會以「?」與橘色標示。")
+	})
 	ui.Slider(c, &cfg.LowConfidence, 0, 1).Step(.05).Label("低信心門檻").Width(280).Disabled(disabled)
-	muted(c, "低於門檻的音會以「?」與橘色標示。")
 	ui.Checkbox(c, &cfg.Strict, "直接移除低信心音").Disabled(disabled)
 	ui.Divider(c)
 	label := "展開進階模型設定"
 	if app.advanced {
 		label = "收合進階模型設定"
 	}
-	ui.Button(c, label).OnClick(func() { app.advanced = !app.advanced })
+	actionButton(c, "settings", label, false, false, func() { app.advanced = !app.advanced })
 	if app.advanced {
 		app.advancedSettings(c, cfg, disabled)
 	}
-	ui.PrimaryButton(c, "開始轉譜").Disabled(disabled || len(cfg.Instruments) == 0).OnClick(app.startRun)
+	actionButton(c, "transcribe", "開始轉譜", true, disabled || len(cfg.Instruments) == 0, app.startRun)
 	if app.job.active() {
 		muted(c, "轉譜進行中，可到處理進度查看。")
 	} else if app.jobPending() {
-		muted(c, "正在更新轉譜結果…")
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			heartbeat(c, 22)
+			muted(c, "正在更新轉譜結果")
+		})
 	}
 }
 

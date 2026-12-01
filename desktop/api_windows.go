@@ -126,7 +126,6 @@ type desktopInfo struct {
 		ID, Name, Task, Status, Version string
 		LicenseCode                     string   `json:"license_code"`
 		LicenseWeights                  string   `json:"license_weights"`
-		LicenseNote                     string   `json:"license_note"`
 		NonCommercial                   bool     `json:"non_commercial"`
 		Gated                           bool     `json:"gated"`
 		SourceURLs                      []string `json:"source_urls"`

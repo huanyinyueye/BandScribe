@@ -4,6 +4,7 @@ import { Player } from './Player';
 import { REFERENCE_FORMATS, ScoreConverter, useScoreImport } from './ScoreConverter';
 import { StemsPage } from './Stems';
 import { validateReference } from './reference';
+import { PageLoading, ReviewSkeleton, StemsSkeleton } from './Loading';
 
 const ScorePage = lazy(() => import('./ScoreView').then(({ ScorePage }) => ({ default: ScorePage })));
 
@@ -180,7 +181,8 @@ export function DesktopPanel() {
         <main className="doc">
           {banner}
           <div className="view">
-            {page !== 'convert' && id && !current && !projectError && <p role="status">正在讀取專案…</p>}
+            {page !== 'convert' && id && !current && !projectError && (page === 'score' ? <ReviewSkeleton />
+              : page === 'stems' ? <StemsSkeleton /> : <PageLoading text="正在讀取專案" />)}
             {page === 'convert' && <ScoreConverter session={converter}
               onAttachReference={(file) => updateReference(file, id, true)}
               onOpenCreated={(newID) => bridgeAction('open', newID)}
@@ -204,9 +206,9 @@ export function DesktopPanel() {
                     download={current.reference.filename} title="下載原檔">{current.reference.filename}</a>
                   <button className="btn" disabled={referenceBusy} onClick={() => void previewReference(null)}>移除</button>
                 </div>}
-                <label className="field">
-                  <span>{current.reference ? '更換參考譜' : '附加 Guitar Pro 或 MusicXML'}</span>
-                  <input type="file" accept={REFERENCE_FORMATS.join(',')} disabled={referenceBusy} onChange={(event) => {
+                <label className={`btn ${referenceBusy ? 'disabled' : ''}`} aria-disabled={referenceBusy}>
+                  {current.reference ? '更換參考譜' : '選擇 Guitar Pro 或 MusicXML 檔'}
+                  <input type="file" hidden accept={REFERENCE_FORMATS.join(',')} disabled={referenceBusy} onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = '';
                     if (file) void previewReference(file);
@@ -235,7 +237,7 @@ function ReviewPanel({ entry, active, rememberDraft, onReference, onImportScore,
   return (
     <main className="workspace" hidden={!active}>
       {children}
-      <Suspense fallback={<p className="note" role="status">正在開啟審譜…</p>}>
+      <Suspense fallback={<ReviewSkeleton />}>
         <ScorePage project={entry.data} active={active} onUnsavedChange={setDraft}
           onAttachReference={(file) => onReference(file, id)} onClearReference={() => onReference(null, id)}
           onImportScore={onImportScore} />

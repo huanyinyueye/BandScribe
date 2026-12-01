@@ -7,6 +7,7 @@ import { I } from './icons';
 import { musicXmlFormats, readMusicXml } from './musicXml';
 import ScoreCatalog from './ScoreCatalog';
 import { maxEditableTracks, prepareEditableScore, type EditableScore } from './editableScoreImport';
+import { PageLoading } from './Loading';
 
 const PdfPreview = lazy(() => import('./PdfPreview'));
 export const REFERENCE_FORMATS = ['.gp', '.gpx', '.gp3', '.gp4', '.gp5', ...musicXmlFormats];
@@ -339,7 +340,7 @@ export function ScoreConverter({ session, reviewProject, onAttachReference, onOp
             {recognizing && <button className="btn" onClick={stop}>停止辨識</button>}
           </div>}
           {recognizing && <p className="note" role="status">切換頁面後會繼續辨識。回到「匯入樂譜」即可查看進度與結果。</p>}
-          <Suspense fallback={<p className="note" role="status">正在開啟 PDF…</p>}>
+          <Suspense fallback={<PageLoading text="正在開啟 PDF" />}>
             <PdfPreview key={file.name + file.lastModified + file.size} file={file} page={pdfPage} onPageChange={setPdfPage} />
           </Suspense>
         </section>

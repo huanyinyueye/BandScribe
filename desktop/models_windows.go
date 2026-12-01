@@ -94,11 +94,11 @@ func (app *desktopApp) modelsView(c *ui.Context) {
 		ui.Text(c, app.modelNotice)
 	}
 	if app.modelLoading {
-		muted(c, "正在讀取模型狀態…")
+		skeletonRows(c, 4)
 		return
 	}
 	if app.models == nil {
-		ui.Button(c, "重新讀取模型狀態").OnClick(func() { app.loadModels(app.modelProfile) })
+		actionButton(c, "retry", "重新讀取模型狀態", false, false, func() { app.loadModels(app.modelProfile) })
 		return
 	}
 	setup := app.models
@@ -107,7 +107,6 @@ func (app *desktopApp) modelsView(c *ui.Context) {
 		device = setup.Device.Name
 	}
 	muted(c, fmt.Sprintf("%s · 建議使用%s模式", device, profileNames[app.info.DefaultProfile]))
-	muted(c, "第一次轉譜會自動下載並準備所需模型。也可在這裡先準備。")
 	subheading(c, "基本模型")
 	var pending, optional []pipeline.SetupModel
 	var missing int64
@@ -130,23 +129,24 @@ func (app *desktopApp) modelsView(c *ui.Context) {
 			if missing > 0 {
 				label = "下載並安裝基本模型（" + modelSize(missing) + "）"
 			}
-			ui.PrimaryButton(c, label).Disabled(disabled).OnClick(func() { app.prepareModels(pending) })
+			actionButton(c, "export", label, true, disabled, func() { app.prepareModels(pending) })
 		}
 		if app.cancelPrepare != nil {
-			ui.Button(c, "停止準備").OnClick(app.cancelPrepare)
+			actionButton(c, "close", "停止準備", false, false, app.cancelPrepare)
 		}
-		ui.Button(c, "前往音檔轉譜").OnClick(func() { app.navigate("import") })
-		ui.Button(c, "開啟模型資料夾").Disabled(app.busy).OnClick(func() {
+		actionButton(c, "folder", "開啟模型資料夾", false, app.busy, func() {
 			desktopTask(app, func() (struct{}, error) {
 				return apiJSON[struct{}](app.ctx, app.api, http.MethodPost, "/api/models/open-folder", nil)
 			}, func(struct{}) {})
 		})
 	})
-	muted(c, setup.Cache)
+	ui.Text(c, setup.Cache).FontSize(12).TextColor(colorFaint)
 	if len(optional) > 0 {
-		ui.Divider(c)
-		subheading(c, "選用模型")
-		muted(c, "MuScriptor 需要 Hugging Face 模型授權和讀取權杖。")
+		ui.Box(c).Height(1).Margin(8, 0).Background(colorLine)
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			subheading(c, "選用模型")
+			hint(c, "MuScriptor 需要 Hugging Face 模型授權和讀取權杖。")
+		})
 		for _, model := range optional {
 			app.modelRow(c, model, true, disabled)
 		}
@@ -168,23 +168,32 @@ func (app *desktopApp) modelRow(c *ui.Context, model pipeline.SetupModel, option
 	default:
 		status = "已下載"
 	}
-	ui.Row(c.Key(model.ID)).Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key(model.ID)).Gap(12).Padding(6, 0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Size(26, 26).AlignItems(ui.Center).Justify(ui.Center).Tooltip(status).Label(status).Children(func() {
+			switch {
+			case model.ID == app.preparing:
+				heartbeat(c, 26)
+			case model.Cached:
+				ui.Icon(c, icons["check"]).Size(18, 18).TextColor(colorDone)
+			default:
+				ui.Icon(c, icons["export"]).Size(18, 18).TextColor(colorFaint)
+			}
+		})
 		ui.Text(c, model.Name).Grow(1).MinWidth(0).TruncateMiddle()
 		muted(c, modelSize(model.Bytes))
-		muted(c, status)
 		if optional {
 			label := "驗證"
 			if !model.Cached {
 				label = "下載（" + modelSize(model.DownloadBytes) + "）"
 			}
-			ui.Button(c, label).Label(label + " " + model.Name).Disabled(disabled).
-				OnClick(func() { app.prepareModels([]pipeline.SetupModel{model}) })
+			actionButton(c, "check", label, false, disabled, func() { app.prepareModels([]pipeline.SetupModel{model}) }).
+				Label(label + " " + model.Name)
 		}
 	})
 }
 
 func (app *desktopApp) externalButton(c *ui.Context, label, address string) {
-	ui.Button(c, label).OnClick(func() {
+	actionButton(c, "open", label, false, false, func() {
 		app.background(func() {
 			err := mygo.Shell.OpenExternal(address)
 			app.update(func() { app.fail(err) })
@@ -215,10 +224,10 @@ func (app *desktopApp) aboutView(c *ui.Context) {
 	subheading(c, "環境檢測")
 	switch {
 	case app.checksLoading:
-		muted(c, "檢測中…")
+		skeletonRows(c, 3)
 	case app.checksError != "":
 		ui.Text(c, app.checksError).TextColor(c.Theme().Danger)
-		ui.Button(c, "重新檢測").OnClick(app.loadChecks)
+		actionButton(c, "retry", "重新檢測", false, false, app.loadChecks)
 	case app.checks != nil:
 		for _, check := range app.checks.Checks {
 			ui.Text(c.Key(check.Name), check.Name+" · "+check.Summary)
@@ -231,7 +240,16 @@ func (app *desktopApp) aboutView(c *ui.Context) {
 	subheading(c, "模型與授權")
 	license := func(value string) string {
 		if value == "" {
-			return "未確認"
+			return "未標示"
+		}
+		return value
+	}
+	tasks := map[string]string{"separation": "音源分離", "transcription": "音符辨識",
+		"drum_transcription": "鼓譜辨識", "beat_tracking": "節拍偵測"}
+	roles := map[string]string{"default": "預設使用", "candidate": "候選", "baseline": "比較基準", "disabled": "停用"}
+	label := func(names map[string]string, value string) string {
+		if name, ok := names[value]; ok {
+			return name
 		}
 		return value
 	}
@@ -243,8 +261,8 @@ func (app *desktopApp) aboutView(c *ui.Context) {
 					app.externalButton(c, "來源", model.SourceURLs[0])
 				}
 			})
-			info := fmt.Sprintf("%s · %s · 程式 %s · 權重 %s", model.Task, model.Status,
-				license(model.LicenseCode), license(model.LicenseWeights))
+			info := fmt.Sprintf("%s · %s · 程式授權 %s · 權重授權 %s", label(tasks, model.Task),
+				label(roles, model.Status), license(model.LicenseCode), license(model.LicenseWeights))
 			if model.NonCommercial {
 				info += "（非商用）"
 			}
@@ -252,9 +270,6 @@ func (app *desktopApp) aboutView(c *ui.Context) {
 				info += " · 需授權"
 			}
 			muted(c, info)
-			if model.LicenseNote != "" {
-				muted(c, model.LicenseNote)
-			}
 		})
 	}
 }

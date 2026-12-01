@@ -4,7 +4,9 @@ export type Waveform = {
   duration: number; orig_sr: number; orig_channels: number; sha256: string;
   min: number[]; max: number[]; peak: number;
 };
-export type ProjectMeta = { id: string; name: string; filename: string; created: number; status?: string };
+export type ProjectMeta = {
+  id: string; name: string; filename: string; created: number; status?: string; kind?: 'score'; original?: string;
+};
 export type Job = {
   id: string; project: string; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
   stage: string; stage_fraction: number; overall: number; message: string; error: string | null;
@@ -16,6 +18,12 @@ export type ModelInfo = {
   non_commercial: boolean; gated: boolean; source_urls: string[]; vram_note: string;
 };
 export type Tuning = { key: string; name: string; instrument: string; strings: number[] };
+export type SetupModel = { id: string; name: string; bytes: number; download_bytes: number; cached: boolean; gated: boolean };
+export type ModelSetup = {
+  cache: string; profile: string; models: SetupModel[];
+  device: { backend: 'cpu' | 'cuda'; name: string; description?: string };
+};
+export type CatalogScore = { id: number; title: string; composer: string; instrument: string; license: string };
 export type Config = {
   profile: string; separator_primary: string; separator_secondary: string | null;
   pitched_transcribers: string[]; drum_transcribers: string[]; mix_vote: string | null;
@@ -25,7 +33,7 @@ export type Config = {
 };
 export type Info = {
   version: string; defaults: Record<string, Config>; tunings: Tuning[]; models: ModelInfo[];
-  notice: string;
+  default_profile: string; notice: string;
 };
 export type StemInfo = {
   model_id: string; weights: Record<string, number> | null;
@@ -35,6 +43,7 @@ export type StemInfo = {
 export type BarInfo = {
   index: number; numerator: number; denominator: number; start_time: number; end_time?: number;
   bpm: number; section: string | null; confident: boolean; beat_times?: number[];
+  repeat_start?: boolean; repeat_count?: number; alternate_endings?: number;
 };
 export type ScoreSummary = {
   title: string; key: { name: string; margin: number } | null; bars: BarInfo[];
@@ -45,10 +54,11 @@ export type ScoreSummary = {
 // An existing Guitar Pro score the user attached; path is relative to the project folder.
 export type Reference = { filename: string; path: string };
 export type Project = {
-  meta: ProjectMeta; waveform: Waveform; config: Partial<Config> | null; manifest: any | null;
+  meta: ProjectMeta; waveform: Waveform | null; config: Partial<Config> | null; manifest: any | null;
   analysis: any | null; stems: { stems: Record<string, StemInfo> } | null; qa: any | null;
-  attribution: { removed: any[]; promoted: any[] } | null; score: ScoreSummary | null;
+  attribution: { removed: any[]; promoted: any[] } | null; score: ScoreSummary | null; score_version?: string;
   reference: Reference | null; exports: string[]; job: Job | null;
+  batch_result?: 'new' | 'reuse' | 'blocked';
 };
 export type QuickAnalysis = {
   bpm: number; tempo_changes: number; meter: [number, number]; meter_changes: number;
@@ -59,43 +69,86 @@ export type QuickAnalysis = {
 export type AlignmentAnchor = { beat: number; seconds: number };
 export type Alignment = { score_hash: string; offset: number; anchors: AlignmentAnchor[]; revision: number; stale: boolean };
 
-// One bar of one guitar track. pos_q / dur_q are bar-relative quarter notes; string 1 is the highest
+// One bar of one track. pos_q / dur_q are bar-relative quarter notes; string 1 is the highest
 // string and tuning[string - 1] its open MIDI pitch. index is the note's index in the whole track.
-export type CorrectionNote = {
+export type NoteAccent = '' | 'accent' | 'marcato';
+type NoteArticulations = { staccato: boolean; accent: NoteAccent };
+export type CorrectionNote = NoteArticulations & {
   index: number; pitch: number; string: number | null; fret: number | null; pos_q: number; dur_q: number;
+  sources: string[]; voice: number;
 };
 export type CorrectionBar = {
-  score_hash: string; revision: number; track_id: string; bar: number; tuning: number[]; notes: CorrectionNote[];
+  score_hash: string; revision: number; track_id: string; bar: number;
+  kind: 'tab' | 'staff' | 'drums'; tuning: number[]; notes: CorrectionNote[];
 };
-// Times are exact rational strings such as "3/2"; omitted times keep the stored value.
-export type CorrectionUpdate = { index: number; string: number | null; fret: number | null; pos_q?: string; dur_q?: string };
-export type CorrectionAdd = { string: number; fret: number; pos_q: string; dur_q: string };
+type CorrectionSound = { string: number; fret: number; pitch?: never } | { pitch: number; string?: never; fret?: never };
+// Omitted fields keep their stored values. Times are exact rational strings such as "3/2".
+export type CorrectionUpdate = Partial<NoteArticulations> & { index: number; pos_q?: string; dur_q?: string; voice?: number } &
+  (CorrectionSound | { pitch?: never; string?: null; fret?: null });
+export type CorrectionAdd = CorrectionSound & Partial<NoteArticulations> & { pos_q: string; dur_q: string; voice?: number };
 export type CorrectionSave = {
   score_hash: string; revision: number; notes: CorrectionUpdate[]; delete?: number[]; add?: CorrectionAdd[];
 };
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+export async function response(url: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, init);
   if (!res.ok) {
     let detail = res.statusText;
-    try { detail = (await res.json()).detail ?? detail; } catch { /* not JSON */ }
-    throw new ApiError(typeof detail === 'string' ? detail : JSON.stringify(detail), res.status);
+    let code: string | undefined;
+    try {
+      const body = await res.json();
+      detail = body?.detail ?? detail;
+      if (typeof body?.code === 'string') code = body.code;
+    } catch { /* not JSON */ }
+    throw new ApiError(typeof detail === 'string' ? detail : JSON.stringify(detail), res.status, code);
   }
-  return res.json() as Promise<T>;
+  return res;
 }
 
-const json = (body: unknown): RequestInit => ({
+export async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  return (await response(url, init)).json() as Promise<T>;
+}
+
+export const json = (body: unknown): RequestInit => ({
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 });
 
 export const api = {
   info: () => request<Info>('/api/info'),
   doctor: () => request<any>('/api/doctor'),
+  modelSetup: (profile: string, signal?: AbortSignal) =>
+    request<ModelSetup>(`/api/models/setup?profile=${encodeURIComponent(profile)}`, { signal }),
+  prepareModel: (id: string, profile: string, signal: AbortSignal) =>
+    request<ModelSetup>(`/api/models/setup/${encodeURIComponent(id)}?profile=${encodeURIComponent(profile)}`,
+      { method: 'POST', signal }),
+  openModelFolder: () => request<{ opened: boolean }>('/api/models/open-folder', { method: 'POST' }),
+  pdfSupport: (signal?: AbortSignal) => request<{ available: boolean }>('/api/scores/pdf-support', { signal }),
+  searchScoreCatalog: (query: string, signal: AbortSignal) =>
+    request<CatalogScore[]>('/api/scores/catalog', { ...json({ query }), signal }),
+  catalogPdf: async (id: number, signal: AbortSignal) =>
+    (await response('/api/scores/catalog/pdf', { ...json({ id }), signal })).blob(),
+  recognizePdf: async (file: File, signal: AbortSignal) => {
+    const result = await response('/api/scores/recognize-pdf', { method: 'POST', body: file, signal });
+    return {
+      bytes: await result.arrayBuffer(),
+      extension: result.headers.get('X-Score-Extension') === '.musicxml' ? '.musicxml' : '.mxl',
+    };
+  },
   projects: () => request<ProjectMeta[]>('/api/projects'),
+  convertScoreMusicXML: async (score: import('./editableScoreImport').EditableScore) =>
+    (await response('/api/scores/musicxml', json(score))).arrayBuffer(),
+  createScoreProject: (file: File, score: import('./editableScoreImport').EditableScore,
+    recognized: { bytes: ArrayBuffer; extension: string } | null) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('score', new Blob([JSON.stringify(score)], { type: 'application/json' }), 'score.json');
+    if (recognized) form.append('recognized', new Blob([recognized.bytes]), `recognized${recognized.extension}`);
+    return request<ProjectMeta>('/api/scores/projects', { method: 'POST', body: form });
+  },
   upload: (file: File) => {
     const form = new FormData();
     form.append('file', file);
@@ -110,6 +163,8 @@ export const api = {
   clearReference: (id: string) => request<{ cleared: boolean }>(`/api/projects/${id}/reference`, { method: 'DELETE' }),
   analyze: (id: string) => request<QuickAnalysis>(`/api/projects/${id}/analyze`, { method: 'POST' }),
   run: (id: string, config: Partial<Config>) => request<Job>(`/api/projects/${id}/run`, json({ config })),
+  runBatch: (id: string, config: Partial<Config>) =>
+    request<Job | null>(`/api/projects/${id}/run`, json({ config, reuse_completed: true })),
   job: (id: string) => request<Job>(`/api/jobs/${id}`),
   cancel: (id: string) => request<Job>(`/api/jobs/${id}/cancel`, { method: 'POST' }),
   override: (id: string, stem: string, state: string | null) =>

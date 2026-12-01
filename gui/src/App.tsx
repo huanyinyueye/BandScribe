@@ -1,13 +1,24 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { api, Config, Info, Job, Project, ProjectMeta, QuickAnalysis, Waveform } from './api';
+import { lazy, ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { api, Config, Info, Job, Project, ProjectMeta, QuickAnalysis } from './api';
 import { StemsPage } from './Stems';
-import { ScorePage } from './ScoreView';
+import { REFERENCE_FORMATS, ScoreConverter, useScoreImport } from './ScoreConverter';
+import { ModelSetup, PROFILE_NAMES } from './ModelSetup';
+import { WorkQueue } from './WorkQueue';
+import { useWorkQueue } from './useWorkQueue';
 import { familyIcon, I } from './icons';
-import { drawWave } from './wave';
+import { familyLabel, fmtTime } from './display';
+import { validateReference } from './reference';
+import { Player } from './Player';
 
-type Page = 'import' | 'settings' | 'progress' | 'stems' | 'score' | 'export' | 'about';
+const ScorePage = lazy(() => import('./ScoreView').then(({ ScorePage }) => ({ default: ScorePage })));
+
+type Page = 'import' | 'queue' | 'settings' | 'progress' | 'stems' | 'score' | 'export' | 'convert' | 'models' | 'about';
+const hasScoreResult = (project: Project | null) => project?.meta.kind === 'score'
+  ? Boolean(project.score && project.exports.length) : project?.manifest?.status === 'done';
 const PAGES: { id: Page; label: string; needsProject?: boolean; needsResult?: boolean }[] = [
-  { id: 'import', label: '匯入' },
+  { id: 'import', label: '音檔轉譜' },
+  { id: 'queue', label: '批次轉譜' },
+  { id: 'convert', label: '匯入樂譜' },
   { id: 'settings', label: '設定', needsProject: true },
   { id: 'progress', label: '處理', needsProject: true },
   { id: 'score', label: '審譜', needsResult: true },
@@ -18,63 +29,79 @@ const STAGE_LABEL: Record<string, string> = {
   load: '載入音訊', beats: '節拍分析', separate: '音源分離', attribute: '樂器歸屬',
   transcribe: '轉譜', tab: 'TAB 指派', notation: '量化與樂譜', qa: '品質檢查', export: '匯出',
 };
-const FAMILY_LABEL: Record<string, string> = {
-  vocals: '人聲', drums: '鼓', bass: '貝斯', guitar: '吉他', piano: '鋼琴', other: '其他',
-};
-export const familyLabel = (f: string) => FAMILY_LABEL[f] ?? f;
 
-export function fmtTime(s: number): string {
-  const m = Math.floor(s / 60);
-  return `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-}
-
-const REF_ACCEPT = '.gp,.gp3,.gp4,.gp5,.gpx';
+const REF_ACCEPT = REFERENCE_FORMATS.join(',');
 const errText = (e: any) => String(e?.message ?? e);
 
 export function App() {
   const [page, setPage] = useState<Page>('import');
+  const queue = useWorkQueue();
+  const scoreImport = useScoreImport();
   const [info, setInfo] = useState<Info | null>(null);
-  const [projectId, setProjectId] = useState<string | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
   const [job, setJob] = useState<Job | null>(null);
+  const [reviewedId, setReviewedId] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const selectedProject = useRef<string | null>(null);
+  const selection = useRef(0);
+  const reviewDraft = useRef(false);
+  const projectId = project?.meta.id ?? null;
 
   useEffect(() => { api.info().then(setInfo).catch((e) => setError(errText(e))); }, []);
 
   const refresh = useCallback(async (id: string) => {
     const p = await api.project(id);
-    setProject(p);
-    return p;
+    if (selectedProject.current === id) setProject(p);
   }, []);
 
   const openProject = useCallback(async (id: string, review = false) => {
     setError(null);
-    setProjectId(id);
-    const p = await refresh(id);
+    const request = ++selection.current;
+    const p = await api.project(id);
+    if (request !== selection.current) return;
+    if (selectedProject.current !== id && reviewDraft.current &&
+        !window.confirm('這份譜還有未儲存的改音或對齊。要放棄草稿並切換專案嗎？')) return;
+    selectedProject.current = id;
+    setProject(p);
     setJob(p.job ?? null);
-    if (review && p.manifest?.status === 'done') setPage('score');
-  }, [refresh]);
+    if ((review || p.meta.kind === 'score') && hasScoreResult(p)) setPage('score');
+  }, []);
+
+  const setReviewDraft = useCallback((dirty: boolean) => {
+    reviewDraft.current = dirty;
+    document.documentElement.toggleAttribute('data-review-draft', dirty);
+  }, []);
 
   // Config: the profile defaults, overlaid with what this project last used.
   useEffect(() => {
     if (!info || !project) return;
-    const profile = project.config?.profile ?? 'quality';
+    const profile = project.config?.profile ?? info.default_profile;
     setConfig({ ...info.defaults[profile], ...(project.config ?? {}) } as Config);
   }, [info, project?.meta.id]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (page === 'score' && projectId) setReviewedId(projectId);
+  }, [page, projectId]);
 
   // Follow the active job.
   useEffect(() => {
     if (!job || ['done', 'failed', 'cancelled'].includes(job.status)) return;
     return api.watchJob(job.id, (j) => {
+      if (selectedProject.current !== j.project) return;
       setJob(j);
-      if (['done', 'failed', 'cancelled'].includes(j.status) && projectId) void refresh(projectId);
+      if (['done', 'failed', 'cancelled'].includes(j.status)) {
+        void refresh(j.project).catch((failure) => setError(errText(failure)));
+      }
     });
   }, [job?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = async (cfg: Config) => {
-    if (!projectId) return;
+    if (!projectId || starting) return;
+    if (reviewDraft.current && !window.confirm('重新轉譜會清除未儲存的改音與對齊。要繼續嗎？')) return;
     setError(null);
+    setStarting(true);
     try {
       const { profile, separator_primary, separator_secondary, pitched_transcribers, drum_transcribers,
         mix_vote, low_confidence, strict, guitar_tuning, bass_tuning, instruments, exports, title,
@@ -82,15 +109,20 @@ export function App() {
       const j = await api.run(projectId, { profile, separator_primary, separator_secondary,
         pitched_transcribers, drum_transcribers, mix_vote, low_confidence, strict, guitar_tuning,
         bass_tuning, instruments, exports, title, max_span, stem_overrides });
-      setJob(j);
-      setPage('progress');
+      if (selectedProject.current === projectId) {
+        setJob(j);
+        setPage('progress');
+      }
     } catch (e) {
       setError(errText(e));
+    } finally {
+      setStarting(false);
     }
   };
 
   const attachReference = async (file: File) => {
     if (!projectId) return;
+    await validateReference(file);
     await api.uploadReference(projectId, file);
     await refresh(projectId);
   };
@@ -100,13 +132,25 @@ export function App() {
     await refresh(projectId);
   };
 
-  const hasResult = project?.manifest?.status === 'done';
-  const running = !!job && ['queued', 'running'].includes(job.status);
+  const hasResult = hasScoreResult(project);
+  const scoreOnly = project?.meta.kind === 'score';
+  const running = starting || (!!job && ['queued', 'running'].includes(job.status));
+  const showScore = page === 'score' && project && hasResult;
+
+  const attachImportedScore = async (file: File) => {
+    if (!projectId || !hasResult) return;
+    const reference = await api.uploadReference(projectId, file);
+    setProject((current) => current?.meta.id === projectId ? { ...current, reference } : current);
+    setPage((current) => current === 'convert' && selectedProject.current === projectId ? 'score' : current);
+  };
 
   const tab = (id: Page, label: ReactNode, disabled = false) => (
     <button key={id} className={`tab ${page === id ? 'on' : ''}`} aria-current={page === id ? 'page' : undefined}
       disabled={disabled} onClick={() => setPage(id)}>
       {label}
+      {id === 'queue' && queue.pendingCount > 0 && <span className="tab-pct">{queue.pendingCount}</span>}
+      {id === 'convert' && scoreImport.recognizing && <span className="tab-pct">辨識中</span>}
+      {id === 'convert' && !scoreImport.recognizing && scoreImport.recognized && <span className="tab-pct">已辨識</span>}
       {id === 'progress' && running && <span className="tab-pct">{Math.round((job?.overall ?? 0) * 100)}%</span>}
     </button>
   );
@@ -126,38 +170,56 @@ export function App() {
           {project ? <><I.song size={14} />{project.meta.name}</> : <span className="dim">尚未匯入</span>}
         </span>
         <nav className="tabs" aria-label="頁面">
-          {PAGES.map((p) => tab(p.id, p.label, (p.needsProject && !project) || (p.needsResult && !hasResult)))}
+          {PAGES.filter((p) => !scoreOnly || !['settings', 'progress', 'stems', 'export'].includes(p.id))
+            .map((p) => tab(p.id, p.label, (p.needsProject && !project) || (p.needsResult && !hasResult)))}
         </nav>
         <span className="spacer" />
         <nav className="tabs aux" aria-label="其他">
+          {tab('models', <><I.download />音訊模型</>)}
           {tab('about', <><I.info />關於</>)}
         </nav>
         <span className="ver" title="伺服器僅綁定 127.0.0.1">v{info?.version ?? '…'}</span>
       </header>
-      {page === 'score' && project ? (
-        <main className="workspace">
-          {banner}
-          <ScorePage project={project} onAttachReference={attachReference} />
+      {project && hasResult && (showScore || reviewedId === projectId) && (
+        <main className="workspace" style={showScore ? undefined : { display: 'none' }}>
+          {showScore && banner}
+          <Suspense fallback={<p className="note" role="status">正在開啟審譜…</p>}>
+            <ScorePage key={projectId} project={project} active={Boolean(showScore)}
+              onUnsavedChange={setReviewDraft} onAttachReference={attachReference} onClearReference={clearReference}
+              onImportScore={() => setPage('convert')} />
+          </Suspense>
         </main>
-      ) : (
+      )}
+      {!showScore && (
         <main className="doc">
           {banner}
           <div className="view">
             {page === 'import' && (
               <ImportPage project={project} onOpen={openProject} onError={setError} busy={running}
                 onAttachReference={attachReference} onClearReference={clearReference}
-                onNext={() => setPage('settings')} onReview={() => setPage('score')} />
+                onNext={() => setPage('settings')} onReview={() => setPage('score')}
+                onModels={() => setPage('models')} onConvert={() => setPage('convert')}
+                onBatch={() => setPage('queue')} completedBatch={queue.items.length - queue.pendingCount}
+                mode={config?.profile ? PROFILE_NAMES[config.profile] : undefined}
+                onStart={config ? () => void start(config) : undefined} />
             )}
+            {page === 'queue' && <WorkQueue queue={queue} onOpenProject={(id) => openProject(id, true)} />}
             {page === 'settings' && info && config && (
               <SettingsPage info={info} config={config} setConfig={setConfig} running={running}
                 onStart={() => start(config)} />
             )}
             {page === 'progress' && (
-              <ProgressPage job={job} project={project} onCancel={async () => job && setJob(await api.cancel(job.id))}
+              <ProgressPage job={job} project={project} onCancel={async () => {
+                if (!job) return;
+                try {
+                  const cancelled = await api.cancel(job.id);
+                  if (selectedProject.current === cancelled.project) setJob(cancelled);
+                } catch (failure) { setError(errText(failure)); }
+              }}
                 onView={() => setPage('score')} />
             )}
-            {page === 'stems' && project && config && (
-              <StemsPage project={project} config={config} running={running}
+            {page === 'stems' && project?.waveform && config && (
+              <StemsPage project={project} waveform={project.waveform} config={config} running={running}
                 onOverride={async (stem, state) => {
                   const r = await api.override(project.meta.id, stem, state);
                   setConfig({ ...config, stem_overrides: r.stem_overrides });
@@ -165,93 +227,15 @@ export function App() {
                 onRerun={() => start(config)} />
             )}
             {page === 'export' && project && <ExportPage project={project} onError={setError} />}
+            {page === 'models' && info && <ModelSetup busy={running || queue.pendingCount > 0}
+              defaultProfile={info.default_profile} onImport={() => setPage('import')} />}
+            {page === 'convert' && <ScoreConverter session={scoreImport} onAttachReference={attachImportedScore}
+              onOpenCreated={(id) => openProject(id, true)}
+              reviewProject={project && hasResult ? { name: project.meta.name, reference: project.reference?.filename ?? null } : null} />}
             {page === 'about' && info && <AboutPage info={info} />}
           </div>
         </main>
       )}
-    </div>
-  );
-}
-
-// Compact player: one play button and a waveform you can click or drag to seek.
-function Player({ src, wave }: { src: string; wave: Waveform }) {
-  const audio = useRef<HTMLAudioElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [time, setTime] = useState(0);
-  const [width, setWidth] = useState(0);
-  const dragging = useRef(false);
-  const duration = wave.duration;
-
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!playing) return;
-    let raf = 0;
-    const step = () => { if (audio.current) setTime(audio.current.currentTime); raf = requestAnimationFrame(step); };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [playing]);
-
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c || !width) return;
-    const dpr = window.devicePixelRatio || 1;
-    c.width = width * dpr;
-    c.height = c.clientHeight * dpr;
-    const g = c.getContext('2d')!;
-    const css = getComputedStyle(c);
-    const W = c.width, H = c.height, split = (time / Math.max(duration, 1e-6)) * W;
-    g.clearRect(0, 0, W, H);
-    drawWave(g, wave, 0, 2 * dpr, W, H - 4 * dpr, css.getPropertyValue('--wave').trim() || '#8a95a8');
-    g.save();
-    g.beginPath(); g.rect(0, 0, split, H); g.clip();
-    drawWave(g, wave, 0, 2 * dpr, W, H - 4 * dpr, css.getPropertyValue('--accent').trim() || '#1f5fd1');
-    g.restore();
-  }, [wave, width, time, duration]);
-
-  const seek = (t: number) => {
-    const v = Math.max(0, Math.min(duration, t));
-    if (audio.current) audio.current.currentTime = v;
-    setTime(v);
-  };
-  const timeAt = (x: number) => {
-    const r = box.current!.getBoundingClientRect();
-    return (Math.max(0, Math.min(1, (x - r.left) / r.width))) * duration;
-  };
-  const toggle = () => { const el = audio.current; if (!el) return; if (el.paused) void el.play(); else el.pause(); };
-
-  return (
-    <div className="player">
-      <button className="tbtn play" onClick={toggle} aria-label={playing ? '暫停' : '播放'} title={playing ? '暫停' : '播放'}>
-        {playing ? <I.pause /> : <I.play />}
-      </button>
-      <span className="pl-time mono">{fmtTime(time)}</span>
-      <div className="pl-wave" ref={box} role="slider" tabIndex={0} aria-label="播放位置"
-        aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)} aria-valuetext={fmtTime(time)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowRight') { e.preventDefault(); seek(time + 5); }
-          else if (e.key === 'ArrowLeft') { e.preventDefault(); seek(time - 5); }
-          else if (e.key === ' ') { e.preventDefault(); toggle(); }
-        }}
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); dragging.current = true; seek(timeAt(e.clientX)); }}
-        onPointerMove={(e) => { if (dragging.current) seek(timeAt(e.clientX)); }}
-        onPointerUp={() => { dragging.current = false; }}
-        onPointerCancel={() => { dragging.current = false; }}>
-        <canvas ref={canvas} />
-        <div className="pl-head" style={{ left: `${(time / Math.max(duration, 1e-6)) * 100}%` }} />
-      </div>
-      <span className="pl-time mono dim">{fmtTime(duration)}</span>
-      <audio ref={audio} src={src} preload="metadata"
-        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)} onTimeUpdate={(e) => !playing && setTime(e.currentTarget.currentTime)} />
     </div>
   );
 }
@@ -266,22 +250,34 @@ function Fact({ k, v, sub }: { k: string; v: ReactNode; sub?: string }) {
   );
 }
 
-function ImportPage({ project, onOpen, onError, onNext, onReview, busy, onAttachReference, onClearReference }: {
+const recentProjectPageSize = 10;
+
+function ImportPage({ project, onOpen, onError, onNext, onReview, busy, onAttachReference, onClearReference,
+  onModels, onConvert, onBatch, completedBatch, mode, onStart }: {
   project: Project | null; onOpen: (id: string, review?: boolean) => Promise<void>; onError: (e: string | null) => void;
   onNext: () => void; onReview: () => void; busy: boolean;
   onAttachReference: (f: File) => Promise<void>; onClearReference: () => Promise<void>;
+  onModels: () => void; onConvert: () => void; onBatch: () => void;
+  completedBatch: number; mode?: string; onStart?: () => void;
 }) {
   const [over, setOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [quick, setQuick] = useState<QuickAnalysis | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [recent, setRecent] = useState<ProjectMeta[] | null>(null);
+  const [recentLimit, setRecentLimit] = useState(recentProjectPageSize);
   const [refBusy, setRefBusy] = useState<'up' | 'rm' | null>(null);
   const [refError, setRefError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const refInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { api.projects().then(setRecent).catch(() => setRecent([])); }, [project?.meta.id]);
+  useEffect(() => {
+    let current = true;
+    api.projects().then((projects) => { if (current) setRecent(projects); }).catch(() => {
+      if (current) setRecent([]);
+    });
+    return () => { current = false; };
+  }, [project?.meta.id, project?.manifest?.status, completedBatch]);
   useEffect(() => { setQuick(null); setRefError(null); }, [project?.meta.id]);
 
   const send = async (file: File | undefined) => {
@@ -341,12 +337,35 @@ function ImportPage({ project, onOpen, onError, onNext, onReview, busy, onAttach
   return (
     <>
       <div className="view-h">
-        <h1>匯入</h1>
+        <h1>音檔轉譜</h1>
         {project && drop}
       </div>
-      {!project && drop}
+      <div className="actions">
+        <button className="btn" onClick={onConvert}><I.score />匯入 PDF 或現成樂譜</button>
+      </div>
+      {!project && (
+        <>
+          <p className="start-intro">從樂團錄音分離音軌、辨識音符，輸出 Guitar Pro、MIDI 或 MusicXML。</p>
+          {drop}
+          <section className="sec setup-section">
+            <h2>第一次轉譜</h2>
+            <ol className="first-steps">
+              <li>匯入 MP3、WAV 或 FLAC。</li>
+              <li>按「開始轉譜」。第一次需要網路，程式會下載並放好模型。也可以先到 <button className="btn link" onClick={onModels}>音訊模型</button> 準備。</li>
+              <li>轉譜完成後，聽分軌、檢查樂譜，再下載需要的格式。</li>
+            </ol>
+          </section>
+          <button className="btn" onClick={onBatch}><I.plus />一次加入多份音檔</button>
+        </>
+      )}
 
-      {project && (
+      {project?.meta.kind === 'score' && (
+        <div className="actions">
+          <button className="btn primary" onClick={onReview}><I.score />繼續審譜</button>
+          <span className="muted">{project.meta.name} · 匯入樂譜</span>
+        </div>
+      )}
+      {project?.waveform && (
         <>
           <section className="sec">
             <div className="sec-h">
@@ -381,6 +400,18 @@ function ImportPage({ project, onOpen, onError, onNext, onReview, busy, onAttach
             </div>
           </section>
 
+          <div className="actions">
+            {done && <button className="btn primary" onClick={onReview}><I.score />開始審譜</button>}
+            {!done && <button className="btn primary" disabled={!onStart || busy} onClick={onStart}>
+              <I.play />開始轉譜
+            </button>}
+            {!done && mode && <span className="muted">{mode}模式</span>}
+            <button className="btn" onClick={onNext}>
+              <I.settings />{done ? '調整設定重跑' : '轉譜設定'}
+            </button>
+            <button className="btn" onClick={onModels}><I.download />音訊模型</button>
+          </div>
+
           <section className="sec">
             <div className="sec-h">
               <I.book /><span className="sec-t">參考譜</span><span className="dim">選用</span>
@@ -401,44 +432,47 @@ function ImportPage({ project, onOpen, onError, onNext, onReview, busy, onAttach
             ) : (
               <div className="file-row">
                 <button className="btn" disabled={!!refBusy} onClick={() => refInput.current?.click()}>
-                  <I.plus />{refBusy === 'up' ? '上傳中…' : '附加 Guitar Pro 檔'}
+                  <I.plus />{refBusy === 'up' ? '上傳中…' : '附加參考譜'}
                 </button>
-                <span className="dim mono">.gp .gp3 .gp4 .gp5 .gpx</span>
+                <span className="dim">Guitar Pro、MusicXML</span>
               </div>
             )}
             <input ref={refInput} type="file" accept={REF_ACCEPT} hidden onChange={(e) => void attach(e.target.files?.[0])} />
             {refError && <div className="msg bad" role="alert"><I.error />{refError}</div>}
             <p className="note"><I.info size={14} />只供對照：不參與轉譜、不能編輯，也不會與錄音同步；在審譜頁以合成音播放。</p>
           </section>
-
-          <div className="actions">
-            {done && <button className="btn primary" onClick={onReview}><I.score />開始審譜</button>}
-            <button className={`btn ${done ? '' : 'primary'}`} onClick={onNext}>
-              <I.settings />{done ? '調整設定重跑' : '下一步：設定'}
-            </button>
-          </div>
         </>
       )}
+
+      <p className="note"><I.info />請使用你有權處理的音檔或樂譜。預設音訊模型僅供非商業使用。自動轉譜可能漏音或誤判，匯出前請先校對。</p>
 
       <section className="sec plain">
         <div className="sec-h"><span className="sec-t">最近的專案</span></div>
         {recent === null ? <div className="dim">讀取中…</div>
           : recent.length === 0 ? <div className="dim">還沒有專案。</div> : (
-            <ul className="list">
-              {recent.slice(0, 10).map((r) => (
-                <li key={r.id} className={r.id === project?.meta.id ? 'cur' : ''}>
-                  <button className="list-row" onClick={() => void onOpen(r.id, true).catch((e) => onError(errText(e)))}>
-                    <I.song />
-                    <span className="list-name">{r.name}</span>
-                    <span className="list-meta">
-                      {r.status === 'done' ? <><I.ok size={14} className="good" />已轉譜</>
-                        : r.status === 'new' ? '尚未處理' : r.status}
-                    </span>
-                    <span className="list-go">{r.status === 'done' ? '審譜' : '開啟'}<I.right size={14} /></span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="list" id="recent-projects">
+                {recent.slice(0, recentLimit).map((r) => (
+                  <li key={r.id} className={r.id === project?.meta.id ? 'cur' : ''}>
+                    <button className="list-row" onClick={() => void onOpen(r.id, true).catch((e) => onError(errText(e)))}>
+                      <I.song />
+                      <span className="list-name">{r.name}</span>
+                      <span className="list-meta">
+                        {r.status === 'done' ? <><I.ok size={14} className="good" />{r.kind === 'score' ? '匯入樂譜' : '已轉譜'}</>
+                          : r.status === 'new' ? '尚未處理' : r.status}
+                      </span>
+                      <span className="list-go">{r.status === 'done' ? '審譜' : '開啟'}<I.right size={14} /></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {recent.length > recentLimit && (
+                <button className="btn" type="button" aria-controls="recent-projects"
+                  onClick={() => setRecentLimit((limit) => limit + recentProjectPageSize)}>
+                  顯示更多專案（尚有 {recent.length - recentLimit} 個）
+                </button>
+              )}
+            </>
           )}
       </section>
     </>
@@ -472,11 +506,12 @@ function SettingsPage({ info, config, setConfig, running, onStart }: {
       <div className="view-h"><h1>設定</h1></div>
       <section className="sec">
         <div className="form">
-          <label className="field"><span>品質</span>
+          <label className="field"><span>轉譜模式</span>
             <select value={config.profile} onChange={(e) => setConfig({ ...config, ...info.defaults[e.target.value],
               title: config.title, stem_overrides: config.stem_overrides })}>
-              <option value="quality">quality（雙分離模型交叉驗證＋混音投票，較慢）</option>
-              <option value="balanced">balanced（單一分離模型，較快）</option>
+              <option value="lightweight">輕量（適合沒有 NVIDIA CUDA 的電腦）</option>
+              <option value="balanced">標準（單一高精度分離模型）</option>
+              <option value="quality">高精度（兩個分離模型交叉驗證，耗時較久）</option>
             </select>
           </label>
           <label className="field"><span>標題</span>
@@ -486,8 +521,8 @@ function SettingsPage({ info, config, setConfig, running, onStart }: {
         </div>
       </section>
 
-      <section className="sec">
-        <div className="sec-h"><I.cpu /><span className="sec-t">模型</span></div>
+      <details className="sec">
+        <summary className="sec-h"><I.cpu /><span className="sec-t">進階模型設定</span></summary>
         <div className="form">
           <label className="field"><span>主分離模型</span>
             <select value={config.separator_primary} onChange={(e) => set('separator_primary', e.target.value)}>
@@ -536,7 +571,7 @@ function SettingsPage({ info, config, setConfig, running, onStart }: {
           </div>
         </div>
         {usesMus && <p className="note"><I.lock size={14} />MuScriptor 權重需在 Hugging Face 接受授權；取不到時會略過並在結果中註明。</p>}
-      </section>
+      </details>
 
       <section className="sec">
         <div className="sec-h"><I.guitar /><span className="sec-t">樂器與調弦</span></div>

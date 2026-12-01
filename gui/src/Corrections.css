@@ -1,0 +1,71 @@
+.ne-control-fields {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ne-beats {
+  max-height: 14rem;
+  overflow-y: auto;
+  border: 1px solid var(--line-2);
+  background: var(--panel);
+}
+
+.ne-beat-row {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  min-height: 2rem;
+}
+
+.ne-beat-row + .ne-beat-row {
+  border-top: 1px solid var(--line);
+}
+
+.ne-beat-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.2rem 0.35rem;
+}
+
+.ne-beat-pick,
+.ne-event {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.25rem 0.45rem;
+}
+
+.ne-beat-pick {
+  color: var(--muted);
+  border-right: 1px solid var(--line);
+}
+
+.ne-event {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.ne-event small {
+  color: var(--muted);
+}
+
+.ne-event.bad {
+  color: var(--bad);
+}
+
+.ne-beat-pick:hover,
+.ne-event:hover {
+  background: var(--accent-soft);
+}
+
+.ne-beat-pick[aria-pressed="true"],
+.ne-event[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.ne-event[aria-pressed="true"] small {
+  color: inherit;
+}

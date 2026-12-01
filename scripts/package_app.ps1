@@ -16,6 +16,7 @@ if (-not (Test-Path -LiteralPath $CudaLicense -PathType Leaf)) {
 }
 $Models = Join-Path $Root "bandscribe\models"
 $AlphaTab = Join-Path $Root "gui\node_modules\@coderline\alphatab"
+$PDFJS = Join-Path $Root "gui\node_modules\pdfjs-dist"
 $FFmpegBuild = "ffmpeg-n8.1.3-1004-g8524289d26-win64-lgpl-shared-8.1"
 $FFmpegURL = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-28-13-45/$FFmpegBuild.zip"
 $FFmpegHash = "2e38ba854a985c50a7aa75ddff5a7390fb5eadb541854a5e70636eccfdbfdcd3"
@@ -73,9 +74,11 @@ foreach ($name in "msvcp140.dll", "vcomp140.dll", "vcruntime140.dll", "vcruntime
     Copy-Item -LiteralPath "$env:SystemRoot\System32\$name" -Destination "$Stage\audiocpp"
 }
 Copy-Item -LiteralPath "$Root\LICENSE" -Destination "$Stage\LICENSE"
+Copy-Item -LiteralPath "$Root\docs\QUICKSTART.md" -Destination "$Stage\QUICKSTART.txt"
 $AlphaTabVersion = (Get-Content -Raw -LiteralPath "$AlphaTab\package.json" | ConvertFrom-Json).version
 Copy-Item -LiteralPath "$AlphaTab\LICENSE" -Destination "$Stage\licenses\alphaTab-LICENSE.txt"
 Copy-Item -LiteralPath "$AlphaTab\LICENSE.header" -Destination "$Stage\licenses\alphaTab-LICENSE.header.txt"
+Copy-Item -LiteralPath "$PDFJS\LICENSE" -Destination "$Stage\licenses\PDF.js-LICENSE.txt"
 Copy-Item -Recurse -LiteralPath "$Root\internal\export\gp" -Destination "$Stage\licenses\gp-source"
 Set-Content -Encoding ascii -LiteralPath "$Stage\licenses\alphaTab-source.txt" -Value @(
     "alphaTab ${AlphaTabVersion}: https://github.com/CoderLine/alphaTab/tree/v$AlphaTabVersion",

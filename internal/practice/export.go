@@ -164,3 +164,33 @@ func mixFilter(stems int, speed float64, semitones int) string {
 	graph.WriteString(",alimiter=limit=0.99:level=0:latency=1[backing]")
 	return graph.String()
 }
+
+// Stems lists the separated stems Export can mix for a project.
+func Stems(project string) ([]string, error) {
+	return projectStems(filepath.Join(project, "run", "stems"))
+}
+
+// FileName names an export after its settings, e.g. backing-no-guitar-80pct-down2.mp3.
+func FileName(options Options) string {
+	parts := []string{"backing"}
+	omit := slices.Clone(options.Omit)
+	slices.Sort(omit)
+	for _, stem := range omit {
+		if stem != "" && !strings.ContainsAny(stem, `/\:.`) {
+			parts = append(parts, "no-"+stem)
+		}
+	}
+	if options.Speed != nil && *options.Speed != 1 && !math.IsNaN(*options.Speed) {
+		parts = append(parts, fmt.Sprintf("%dpct", int(math.Round(*options.Speed*100))))
+	}
+	if options.Semitones > 0 {
+		parts = append(parts, fmt.Sprintf("up%d", options.Semitones))
+	} else if options.Semitones < 0 {
+		parts = append(parts, fmt.Sprintf("down%d", -options.Semitones))
+	}
+	extension := "wav"
+	if options.Format == "mp3" {
+		extension = "mp3"
+	}
+	return strings.Join(parts, "-") + "." + extension
+}

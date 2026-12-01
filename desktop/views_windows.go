@@ -251,16 +251,28 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 	})
 }
 func (app *desktopApp) panelView(c *ui.Context) {
-	if app.panelReady {
+	if app.panel != nil {
 		if app.tab == "preview" {
 			ui.Row(c).Padding(10, 20).Gap(10).AlignItems(ui.Center).Children(func() {
 				iconButton(c, "back", "返回音檔轉譜", false, func() { app.navigate("import") })
 				subheading(c, pageNames[app.tab])
 			})
 		}
-		ui.WebView(c, app.panel).Grow(1)
+		// Give WebView2 a visible surface while it loads the page that calls Ready.
+		ui.Box(c).Grow(1).Children(func() {
+			ui.WebView(c, app.panel).Fill()
+			if !app.panelReady {
+				ui.Column(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Background(c.Theme().Background).Children(func() {
+					app.panelStatus(c)
+				})
+			}
+		})
 		return
 	}
+	app.panelStatus(c)
+}
+
+func (app *desktopApp) panelStatus(c *ui.Context) {
 	if app.panelError == "" {
 		loading(c, "正在開啟"+pageNames[app.tab])
 		return

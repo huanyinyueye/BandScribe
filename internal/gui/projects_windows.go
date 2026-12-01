@@ -314,27 +314,38 @@ func (server *Server) uploadReference(r *http.Request) (any, error) {
 	if !slices.Contains(referenceFormats, suffix) {
 		return nil, apiError(http.StatusBadRequest, "請選擇 Guitar Pro 或 MusicXML 樂譜。")
 	}
-	const limit = 50 << 20
-	data, err := io.ReadAll(io.LimitReader(part, limit+1))
+	referenceDir := filepath.Join(dir, "reference")
+	if err := os.MkdirAll(referenceDir, 0o755); err != nil {
+		return nil, err
+	}
+	file, err := os.CreateTemp(referenceDir, ".upload-*.tmp")
 	if err != nil {
 		return nil, err
 	}
-	if len(data) == 0 || len(data) > limit {
-		return nil, apiError(http.StatusBadRequest, "score is empty or exceeds 50 MiB")
+	defer os.Remove(file.Name())
+	digest := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(file, digest), part)
+	if err := errors.Join(copyErr, file.Close()); err != nil {
+		return nil, err
 	}
-	digest := sha256.Sum256(data)
-	relative := "reference/" + hex.EncodeToString(digest[:]) + suffix
+	if written == 0 {
+		return nil, apiError(http.StatusBadRequest, "score is empty")
+	}
+	relative := "reference/" + hex.EncodeToString(digest.Sum(nil)) + suffix
 	path := filepath.Join(dir, relative)
 	server.edits.Lock()
 	defer server.edits.Unlock()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return nil, err
+	// An identical score may already be open for playback or download.
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Size() != written {
+		if err := os.Rename(file.Name(), path); err != nil {
+			return nil, err
+		}
 	}
 	reference := object{"filename": name, "path": relative}
-	return reference, saveJSON(filepath.Join(dir, "reference.json"), reference)
+	if err := saveJSON(filepath.Join(dir, "reference.json"), reference); err != nil {
+		return nil, err
+	}
+	return reference, nil
 }
 
 func (server *Server) clearReference(r *http.Request) (any, error) {

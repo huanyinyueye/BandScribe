@@ -128,7 +128,7 @@ func (app *desktopApp) openPanel() {
 		case <-timer.C:
 			app.update(func() {
 				if app.panel == panel && !app.panelReady {
-					app.panelError = "預覽介面未能載入，請重試。"
+					app.panelError = "預覽介面仍在載入。你可以繼續等候或重試。"
 				}
 			})
 		}

@@ -18,5 +18,9 @@ export default defineConfig({
     port: 5173,
     proxy: { '/api': { target: 'http://127.0.0.1:8765', ws: true } },
   },
-  build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 4000 },
+  build: {
+    outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 4000,
+    // pdf-render.html is the headless page behind `bandscribe-cli pdf`.
+    rollupOptions: { input: { main: resolve('index.html'), 'pdf-render': resolve('pdf-render.html') } },
+  },
 });

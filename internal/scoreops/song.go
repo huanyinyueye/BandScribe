@@ -197,44 +197,96 @@ func setTuning(sheet *score.Score, data json.RawMessage) error {
 	return nil
 }
 
+// refinger assigns strings and frets for the track's notes under its current
+// tuning and capo. A transcription can hold a few notes no fingering reaches
+// (and a transpose or retune can push some out of range), so those move by
+// octaves into the playable range and are marked low confidence for review
+// instead of failing the whole edit.
 func refinger(track *score.Track, bars []score.Bar) error {
-	type noteKey struct {
-		onset, offset, confidence float64
-		pitch                     int
-	}
 	tuning := tab.Tuning{Strings: track.SoundingTuning()}
+	if len(tuning.Strings) == 0 {
+		return fmt.Errorf("%w: %s has no tuning", ErrInvalid, track.Name)
+	}
 	options := tab.DefaultOptions()
 	options.ExactOnsets = true
 	options.MaxFret -= track.Capo
+	lowest, highest := slices.Min(tuning.Strings), slices.Max(tuning.Strings)+options.MaxFret
+	for pass := 0; pass < 2; pass++ {
+		notes, indices := refingerInput(track, bars)
+		result := tab.Assign(notes, tuning, options)
+		if len(result.Unplaced) > 0 {
+			wide := options
+			wide.MaxSpan = wide.MaxFret
+			result = tab.Assign(notes, tuning, wide)
+		}
+		if len(result.Unplaced) == 0 || pass == 1 {
+			for _, note := range result.Notes {
+				key := refingerKey(note)
+				index := indices[key][0]
+				indices[key] = indices[key][1:]
+				track.Notes[index].String, track.Notes[index].Fret = note.String, note.Fret
+			}
+			// Still unplaced after the octave move: more simultaneous notes than
+			// strings. Give each its own lowest-fret string and leave it for review.
+			for _, note := range result.Unplaced {
+				key := refingerKey(note)
+				index := indices[key][0]
+				indices[key] = indices[key][1:]
+				original := &track.Notes[index]
+				best := -1
+				for string, open := range tuning.Strings {
+					fret := original.Pitch - open
+					if fret >= 0 && fret <= options.MaxFret && (best < 0 || fret < original.Pitch-tuning.Strings[best]) {
+						best = string
+					}
+				}
+				if best < 0 {
+					return fmt.Errorf("%w: %s has a note (MIDI %d) outside its strings", ErrInvalid, track.Name, original.Pitch)
+				}
+				original.String, original.Fret = new(best+1), new(original.Pitch-tuning.Strings[best])
+				original.LowConf = true
+				original.Conf = min(original.Conf, 0.2)
+			}
+			return nil
+		}
+		for _, note := range result.Unplaced {
+			for _, index := range indices[refingerKey(note)] {
+				original := &track.Notes[index]
+				for original.Pitch > highest && original.Pitch-12 >= 0 {
+					original.Pitch -= 12
+				}
+				for original.Pitch < lowest {
+					original.Pitch += 12
+				}
+				original.LowConf = true
+				original.Conf = min(original.Conf, 0.2)
+			}
+		}
+	}
+	return fmt.Errorf("%w: %s still has notes without a playable fingering", ErrInvalid, track.Name)
+}
+
+type refingerNoteKey struct {
+	onset, offset, confidence float64
+	pitch                     int
+}
+
+func refingerKey(note transcription.Note) refingerNoteKey {
+	return refingerNoteKey{note.Onset, note.Offset, note.Confidence, note.Pitch}
+}
+
+func refingerInput(track *score.Track, bars []score.Bar) ([]transcription.Note, map[refingerNoteKey][]int) {
 	notes := make([]transcription.Note, 0, len(track.Notes))
-	indices := map[noteKey][]int{}
+	indices := map[refingerNoteKey][]int{}
 	for index, note := range track.Notes {
 		bar := bars[note.Bar]
 		onset := bar.StartQ.Add(note.PosQ).Float()
 		offset := bar.StartQ.Add(note.PosQ).Add(note.DurQ).Float()
-		notes = append(notes, transcription.Note{Onset: onset, Offset: offset, Pitch: note.Pitch, Confidence: note.Conf})
-		key := noteKey{onset, offset, note.Conf, note.Pitch}
-		indices[key] = append(indices[key], index)
+		item := transcription.Note{Onset: onset, Offset: offset, Pitch: note.Pitch, Confidence: note.Conf}
+		notes = append(notes, item)
+		indices[refingerKey(item)] = append(indices[refingerKey(item)], index)
 	}
-	result := tab.Assign(notes, tuning, options)
-	if len(result.Unplaced) > 0 {
-		options.MaxSpan = options.MaxFret
-		result = tab.Assign(notes, tuning, options)
-	}
-	if len(result.Unplaced) > 0 {
-		first := result.Unplaced[0]
-		index := indices[noteKey{first.Onset, first.Offset, first.Confidence, first.Pitch}][0]
-		return fmt.Errorf("%w: %s has %d notes without a playable fingering, starting with MIDI %d in bar %d",
-			ErrInvalid, track.Name, len(result.Unplaced), first.Pitch, track.Notes[index].Bar+1)
-	}
-	for _, note := range result.Notes {
-		key := noteKey{note.Onset, note.Offset, note.Confidence, note.Pitch}
-		index := indices[key][0]
-		indices[key] = indices[key][1:]
-		original := &track.Notes[index]
-		original.String, original.Fret = note.String, note.Fret
-	}
-	return nil
+	return notes, indices
 }
 
 type SongQuery struct {

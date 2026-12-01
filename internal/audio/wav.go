@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -14,19 +15,40 @@ const (
 )
 
 func ReadWAV(path string) (Samples, error) {
+	return readWAVFile(context.Background(), path, nil)
+}
+
+type wavSection struct {
+	start, end float64
+	firstFrame int64
+}
+
+func ReadWAVSection(ctx context.Context, path string, start, end float64) (Samples, int64, error) {
+	if math.IsNaN(start) || math.IsNaN(end) || math.IsInf(end, 0) || start < 0 || end <= start {
+		return Samples{}, 0, fmt.Errorf("expected a finite WAVE range with 0 <= start < end")
+	}
+	section := wavSection{start: start, end: end}
+	samples, err := readWAVFile(ctx, path, &section)
+	return samples, section.firstFrame, err
+}
+
+func readWAVFile(ctx context.Context, path string, section *wavSection) (Samples, error) {
+	if err := ctx.Err(); err != nil {
+		return Samples{}, err
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return Samples{}, err
 	}
 	defer file.Close()
-	result, err := readWAV(file)
+	result, err := readWAV(ctx, file, section)
 	if err != nil {
 		return Samples{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return result, nil
 }
 
-func readWAV(file *os.File) (Samples, error) {
+func readWAV(ctx context.Context, file *os.File, section *wavSection) (Samples, error) {
 	var header [12]byte
 	if _, err := io.ReadFull(file, header[:]); err != nil {
 		return Samples{}, err
@@ -44,9 +66,12 @@ func readWAV(file *os.File) (Samples, error) {
 	}
 	var format [40]byte
 	var haveFormat bool
-	var data io.Reader
+	var data *io.SectionReader
 	var length int64
 	for pos := int64(len(header)); pos+8 <= end; {
+		if err := ctx.Err(); err != nil {
+			return Samples{}, err
+		}
 		if _, err := file.ReadAt(header[:8], pos); err != nil {
 			return Samples{}, err
 		}
@@ -112,9 +137,22 @@ func readWAV(file *os.File) (Samples, error) {
 	default:
 		return Samples{}, fmt.Errorf("unsupported WAVE encoding %d with %d bits", encoding, bits)
 	}
+	if section != nil {
+		frames := length / int64(align)
+		first := int64(min(float64(frames), math.Floor(section.start*float64(rate))))
+		last := int64(min(float64(frames), math.Ceil(section.end*float64(rate))))
+		if _, err := data.Seek(first*int64(align), io.SeekStart); err != nil {
+			return Samples{}, err
+		}
+		section.firstFrame = first
+		length = (last - first) * int64(align)
+	}
 	result := Samples{Rate: rate, Channels: channels, Data: make([]float32, length/int64(width))}
 	buffer := make([]byte, 8192*width)
 	for offset := 0; offset < len(result.Data); {
+		if err := ctx.Err(); err != nil {
+			return Samples{}, err
+		}
 		batch := min(len(result.Data)-offset, len(buffer)/width)
 		if _, err := io.ReadFull(data, buffer[:batch*width]); err != nil {
 			return Samples{}, err

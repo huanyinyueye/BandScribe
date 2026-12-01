@@ -93,6 +93,7 @@ type gBeat struct {
 	valLookup         map[float64]*gNote
 	instrument        bool
 	instrumentProgram int
+	grace             *graceBeat // set on a beat inserted for grace notes
 }
 
 type gNote struct {
@@ -369,6 +370,9 @@ func gpAccentFlags(marks score.Articulations) int {
 		flags |= 8
 	case score.AccentMarcato:
 		flags |= 4
+	}
+	if marks.Tenuto {
+		flags |= 16
 	}
 	return flags
 }

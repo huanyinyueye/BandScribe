@@ -574,7 +574,7 @@ func verify(g *gScore, rs *readScore) ([]string, error) {
 		if (t.sent.Kind == "drums") != ts.perc {
 			issues = append(issues, fmt.Sprintf("%s: percussion flag differs", name))
 		}
-		exp := expectedNotes(t)
+		exp := append(expectedNotes(t), expectedGraceNotes(t)...)
 		got := append([]noteSignature(nil), ts.notes...)
 		if t.sent.Kind != "tab" {
 			for k := range got {

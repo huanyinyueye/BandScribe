@@ -114,7 +114,7 @@ func BuildTempoMap(beats []float64) (TempoMap, error) {
 		}
 	}
 	tempo.GlobalBPM = pyfmt.Round(60/median(gaps), 2)
-	half := (min(9, len(gaps)) - 1) / 2
+	half := (min(13, len(gaps)) - 1) / 2
 	window := make([]float64, half*2+1)
 	local := make([]float64, len(gaps))
 	for index := range gaps {
@@ -124,19 +124,27 @@ func BuildTempoMap(beats []float64) (TempoMap, error) {
 		local[index] = 60 / median(window)
 	}
 	bounds := []int{0}
-	segmentStart, run := 0, 0
-	const changeRatio = 0.04
+	segmentStart, run, direction := 0, 0, 0
+	const changeRatio = 0.06
 	for index, bpm := range local {
 		reference := median(local[segmentStart:max(segmentStart+1, index-run)])
-		if math.Abs(bpm-reference)/reference > changeRatio {
+		deviation := (bpm - reference) / reference
+		current := 0
+		if math.Abs(deviation) > changeRatio {
+			current = int(math.Copysign(1, deviation))
+		}
+		if current == 0 || current != direction {
+			run, direction = 0, current
+		}
+		if current != 0 {
 			run++
-			if run >= 8 {
-				segmentStart = index - run + 1
+		}
+		if run >= 12 {
+			segmentStart = index - run + 1
+			if segmentStart >= 12 {
 				bounds = append(bounds, segmentStart)
-				run = 0
 			}
-		} else {
-			run = 0
+			run, direction = 0, 0
 		}
 	}
 	bounds = append(bounds, len(gaps))

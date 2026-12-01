@@ -27,6 +27,28 @@
      - 鍵盤的處理是大譜表、左右手分配、延音踏板。
 5. **設定頁要提供各樂器的預設值**（批 7），讓使用者自己調。
 
+## 分工：Codex × Claude（2026-12-01 使用者決定）
+
+Claude 在另一個 worktree 平行工作：`D:\Music\BandScribe\.cache\worktrees\gp-ui`，分支 `claude/guitarpro-ui`，從含風格 B 的 master 開出。完整的功能盤點與負責人表在該分支的 `docs/plans/2026-12-01-feature-inventory.md`。
+
+**Codex 負責**
+- 資料模型、偵測（模型）、匯出、修訂 API、CLI。
+- 檔案範圍：`internal/**`、`cmd/**`、`desktop/api_windows.go`，以及你已建立的 `gui/src/TempoMapEditor.*`、`gui/src/tempoMapApi.ts`。
+- 每完成一組 API，就在進度表的「備註」寫上 HTTP 端點和 CLI 指令。
+
+**Claude 負責**
+- 批 4（PDF 與版面）、批 5 中屬於瀏覽器端的部分：預備拍、A–B 速度訓練、調音器、音色、Pan。
+- 批 7 的設定頁 UI，以及其他各批的 UI 精修與掛載。
+- 檔案範圍：其他 `gui/src/**`、`desktop/views_windows.go`、`desktop/style_windows.go`。
+
+**Codex 不要做的**
+- 批 4 和批 5 的瀏覽器端 UI。
+- 伴奏和音訊輸出的後端（ffmpeg 混音、time-stretch、移調）仍歸 Codex，做完後提供 API 和 CLI。
+
+**界線**
+- 其他批需要的 UI，Codex 可以先做到能用的最小版本，Claude 之後再接手美化。
+- 兩邊不改對方的檔案。
+
 ## 工作環境與協作規則
 
 - 只在這個 worktree（`D:\Music\BandScribe\.cache\worktrees\gp-parity`，分支 `codex/guitarpro-parity`）工作。**不要碰 `D:\Music\BandScribe` 主 checkout 的檔案**：另一個 session 有未提交的 UI 修正，接著要做整體視覺改版（Material 風格、導覽列、`styles.css`、`ScoreView.tsx` 工具列與版面、`DesktopPanel.tsx`、`desktop/views_windows.go`）。
@@ -41,6 +63,14 @@
   - 用 `type(scope): summary` 拆成邏輯 commit，不 push，不開 PR。
   - 更新下方「進度」表，並在同一個 commit 裡提交，讓監控方能隨時接手。
 - 若主 checkout 的 `master` 有新 commit，在批與批之間 `git rebase master`。衝突時保留對方的視覺改動，再把自己的功能接回去。
+- **2026-12-01 更新：** 另一個 session 的 UI 改版已經進 master。依序是 bd42127、8a9999e（風格 B 改版）、8c3da08、926be1c。
+  - 批 1 commit 後立刻 `git rebase master`，之後每批都一樣。
+  - 新 UI 一律沿用風格 B 的元件：
+    - 原生畫面：用 `desktop/style_windows.go` 的 `actionButton`、`iconButton`、`hint` 和 icons map。
+    - WebView：用 `gui/src/styles.css` 的 CSS 變數。有 `title` 的元素會自動套上樣式化的 tooltip。
+    - 載入狀態：用 `gui/src/Loading.tsx`。
+  - `ScoreView` 工具列現在只放圖示，側欄改成 insp-title 標題。新工具照這個樣式掛上去。
+  - 圖示優先，說明文字只在 hover 時出現，不用文字膠囊或標籤。
 - 產品決策（會改變使用者操作路徑、無法回頭的格式選擇）遇到時，選一個合理預設，寫進該批 `result.md` 的「決策」段落，繼續做，不要停下來等。
 
 ## 分批
@@ -160,7 +190,7 @@
 
 | 批 | 狀態 | commit | E2E 紀錄 | 備註 |
 | --- | --- | --- | --- | --- |
-| 1 時間結構 | 未開始 | | | |
+| 1 時間結構 | 修訂與雙曲驗收通過，段落模型待驗 | 本提交 | [時間結構驗收](../e2e/2026-12-02-score-timing/result.md) | `GET /api/projects/{project}/review/score[/history\|/sections]`；`POST …/review/score/{edit,undo,export}`；`bandscribe-cli score query\|sections\|edit\|undo\|history\|export <project-dir>` |
 | 2 奏法 | 未開始 | | | |
 | 3 移調、和弦、歌詞 | 未開始 | | | |
 | 4 PDF | 未開始 | | | |

@@ -253,11 +253,10 @@ var tracks = []struct {
 }
 
 func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) error {
-	tempo, err := analysis.BuildTempoMap(input.Beats)
+	tempo, meter, err := analysis.AnalyzeTiming(input.Beats, input.Downbeats)
 	if err != nil {
 		return err
 	}
-	meter := analysis.AnalyzeMeter(input.Beats, input.Downbeats, 0.08)
 	first, last := 0.0, 0.0
 	if len(tempo.Beats) > 0 {
 		last = tempo.Beats[len(tempo.Beats)-1]
@@ -319,6 +318,7 @@ func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) err
 	}
 	result.Analysis = map[string]any{
 		"beats": roundedTimes(input.Beats), "downbeats": roundedTimes(input.Downbeats),
+		"score_beats": roundedTimes(tempo.Beats), "score_downbeats": meter.Bars,
 		"global_bpm": tempo.GlobalBPM, "tempo_segments": tempo.Segments,
 		"meter": map[string]any{"dominant": [2]int{dominantNumerator, dominantDenominator},
 			"pickup_beats": meter.PickupBeats, "changes": append([]analysis.MeterChange{}, meter.Changes...)},

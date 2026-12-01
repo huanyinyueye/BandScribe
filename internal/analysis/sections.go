@@ -8,9 +8,10 @@ import (
 )
 
 type Section struct {
-	Name      string  `json:"name"`
-	StartBar  int     `json:"start_bar"`
-	StartTime float64 `json:"start_time"`
+	Name       string   `json:"name"`
+	StartBar   int      `json:"start_bar"`
+	StartTime  float64  `json:"start_time"`
+	Confidence *float64 `json:"confidence,omitempty"`
 }
 
 func cosineFeatures(features [][]float64) [][]float64 {
@@ -89,7 +90,11 @@ func FindSections(features [][]float64, bars []MeterBar) []Section {
 	}
 	slices.Sort(starts)
 	for index, start := range starts {
-		sections = append(sections, Section{fmt.Sprintf("Section %d", index+1), start, bars[start].StartTime})
+		section := Section{Name: fmt.Sprintf("Section %d", index+1), StartBar: start, StartTime: bars[start].StartTime}
+		if index > 0 {
+			section.Confidence = new(math.Min(1, novelty[start]/2))
+		}
+		sections = append(sections, section)
 	}
 	return sections
 }

@@ -5,6 +5,8 @@ export type ReviewVersion = { score_hash: string; revision: number };
 export type ReviewInstrument = { id: string; name: string; family: string; kind: string };
 export type Review = ReviewVersion & {
   tracks: ScoreSummary['tracks'];
+  bars: ScoreSummary['bars'];
+  can_undo: boolean;
   instruments: ReviewInstrument[];
   tunings: Tuning[];
   export_current: boolean;
@@ -31,6 +33,10 @@ export type RegionResult = ReviewVersion & {
 export const reviewApi = {
   load: (projectId: string, signal?: AbortSignal) =>
     request<Review>(`/api/projects/${projectId}/review`, { signal }),
+  exportScore: (projectId: string, version: ReviewVersion, format: 'gp' | 'gp5' | 'midi' | 'musicxml') =>
+    request<{ path: string }>(`/api/projects/${projectId}/review/score/export`, json({
+      score_hash: version.score_hash, revision: version.revision, format,
+    })),
   musicXml: async (projectId: string, version: ReviewVersion, signal: AbortSignal, part?: { track: string; voice?: number }) => {
     const query = new URLSearchParams({ score_hash: version.score_hash, revision: String(version.revision) });
     if (part) {

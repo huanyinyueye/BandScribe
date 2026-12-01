@@ -38,11 +38,10 @@ func (rt *Runtime) QuickAnalysis(ctx context.Context, path string) (map[string]a
 	if err != nil {
 		return nil, err
 	}
-	tempo, err := analysis.BuildTempoMap(beats)
+	tempo, meter, err := analysis.AnalyzeTiming(beats, downbeats)
 	if err != nil {
 		return nil, err
 	}
-	meter := analysis.AnalyzeMeter(beats, downbeats, 0.05)
 	num, den := meter.Dominant()
 	chroma, err := rt.dsp.ChromaCQT(mono, audio.Rate, 512)
 	if err != nil {

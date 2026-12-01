@@ -444,15 +444,23 @@ func tempoMap(bars []score.Bar) []*masterBar {
 		mb := &masterBar{index: i, num: b.Numerator, den: b.Denominator, sentText: b.Section}
 		quarters := float64(4*b.Numerator) / float64(b.Denominator)
 		var segments []float64
-		if len(b.BeatTimes) == b.Numerator+1 {
+		if b.WrittenTempo {
+			bpm := jsMax(1, jsRound(b.BPM))
+			if lastBpm == nil || bpm != *lastBpm || lastVisible == nil || b.BPM != *lastVisible {
+				mb.tempos = append(mb.tempos, tempoAutomation{bpm, 0, true})
+			}
+			lastBpm, lastVisible = &bpm, &b.BPM
+			target += 60 * quarters / bpm
+			written = target
+		} else if len(b.BeatTimes) == b.Numerator+1 {
 			for k := 1; k < len(b.BeatTimes); k++ {
 				segments = append(segments, b.BeatTimes[k]-b.BeatTimes[k-1])
 			}
 		} else {
 			segments = []float64{float64(60*quarters) / b.BPM}
 		}
-		segQ := quarters / float64(len(segments))
 		for k, duration := range segments {
+			segQ := quarters / float64(len(segments))
 			target += duration
 			remaining := target - written
 			d := duration

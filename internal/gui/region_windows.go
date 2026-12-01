@@ -21,6 +21,7 @@ import (
 	"bandscribe/internal/pipeline"
 	"bandscribe/internal/rat"
 	"bandscribe/internal/score"
+	"bandscribe/internal/scoreops"
 	"bandscribe/internal/tab"
 	"bandscribe/internal/transcription"
 )
@@ -221,21 +222,18 @@ func (server *Server) commitRegion(r *http.Request, undo bool) (any, error) {
 	if err := r.Context().Err(); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, "corrections", result.Hash, "score.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
+	operation := "region-" + string(result.Operation)
+	if undo {
+		operation = "undo-region"
 	}
-	if err := r.Context().Err(); err != nil {
-		return nil, err
-	}
-	record.Revision++
-	if err := saveJSON(path, record); err != nil {
-		return nil, err
+	saved, err := scoreops.Save(dir, scoreops.Version{Hash: result.Hash, Revision: result.Revision}, record.Score, operation)
+	if err != nil {
+		return nil, scoreOperationError(err)
 	}
 	regionPreviews.Lock()
 	delete(regionPreviews.drafts, request.Token)
 	regionPreviews.Unlock()
-	result.Revision, result.Token = record.Revision, ""
+	result.Revision, result.Token = saved.Revision, ""
 	if !undo {
 		reverse.result = result
 		reverse.result.Bars = slices.Clone(result.Bars)

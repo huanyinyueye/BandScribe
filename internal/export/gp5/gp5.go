@@ -159,6 +159,7 @@ func Write(s *score.Score, path string) (*Report, error) {
 }
 
 func encode(s *score.Score, rep *Report) ([]byte, error) {
+	s = splitHands(s)
 	bars, err := score.NormalizeSinglePassRepeat(s.Bars)
 	if err != nil {
 		return nil, err

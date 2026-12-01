@@ -1,0 +1,130 @@
+.keyboard-editor {
+  padding: 8px 0;
+}
+
+.keyboard-editor summary {
+  cursor: pointer;
+}
+
+.keyboard-fields {
+  display: grid;
+  gap: 10px;
+  border: 0;
+  padding: 8px 0 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.keyboard-row,
+.keyboard-split,
+.keyboard-split label,
+.keyboard-pedals label,
+.keyboard-pedals li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.keyboard-row {
+  flex-wrap: wrap;
+}
+
+.keyboard-split {
+  flex: 1;
+}
+
+.keyboard-split label {
+  flex: 1;
+}
+
+.keyboard-split input[type="range"] {
+  flex: 1;
+  min-inline-size: 80px;
+  accent-color: var(--accent);
+}
+
+.keyboard-split output {
+  min-inline-size: 3.5em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.btn.keyboard-icon {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 6px;
+  color: var(--muted);
+}
+
+.btn.keyboard-icon.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.keyboard-hands {
+  display: grid;
+  gap: 4px;
+}
+
+.keyboard-hands p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.keyboard-share {
+  display: flex;
+  block-size: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.keyboard-share span:first-child {
+  background: var(--accent);
+}
+
+.keyboard-share span:last-child {
+  background: var(--faint);
+}
+
+.keyboard-hands .keyboard-warn {
+  color: var(--warn);
+}
+
+.keyboard-pedals {
+  display: grid;
+  gap: 6px;
+}
+
+.keyboard-pedals ul {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.keyboard-pedals li {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.keyboard-pedals li span {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.keyboard-pedals input {
+  inline-size: 4.5em;
+}
+
+.keyboard-fields select {
+  flex: 1;
+  min-inline-size: 0;
+}

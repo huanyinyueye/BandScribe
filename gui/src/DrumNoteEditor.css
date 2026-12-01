@@ -1,0 +1,31 @@
+.drum-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0;
+}
+
+.drum-kit,
+.drum-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.drum-editor .drum-piece {
+  height: 38px;
+  min-width: 38px;
+  padding: 0 2px;
+  color: var(--ink);
+}
+
+.drum-editor .drum-piece.on {
+  color: var(--accent);
+}
+
+.drum-editor .drum-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}

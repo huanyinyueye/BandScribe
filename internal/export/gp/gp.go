@@ -29,7 +29,8 @@ func Write(s *score.Score, path string) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	g, err := build(s)
+	keyboard := splitKeyboard(s)
+	g, err := build(keyboard.split)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +58,13 @@ func Write(s *score.Score, path string) (*Report, error) {
 		gpif = fixed
 		files[len(files)-1][1] = fixed
 	}
+	verified := gpif
+	if keyboard.needed() {
+		if gpif, err = keyboard.finish(gpif, g, files); err != nil {
+			return nil, err
+		}
+		files[len(files)-1][1] = gpif
+	}
 	data, err := zipFiles(files)
 	if err != nil {
 		return nil, err
@@ -67,7 +75,7 @@ func Write(s *score.Score, path string) (*Report, error) {
 	if err := os.WriteFile(abs, data, 0o644); err != nil {
 		return nil, err
 	}
-	rs, err := readGPIF(gpif)
+	rs, err := readGPIF(verified)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s back: %w", abs, err)
 	}

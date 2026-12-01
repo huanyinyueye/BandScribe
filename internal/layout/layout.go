@@ -1,8 +1,10 @@
 // Package layout turns a track's notes into per-bar sequences of notated beats.
-// It is a line-by-line port of bandscribe/notation/layout.py; every exporter uses it.
+// The beat layout is based on bandscribe/notation/layout.py.
 package layout
 
 import (
+	"fmt"
+	"slices"
 	"sort"
 
 	"bandscribe/internal/rat"
@@ -17,9 +19,27 @@ type Beat struct {
 	Tuplet   *[2]int // {3, 2} = three in the time of two
 	Rest     bool
 	Tied     bool // every note continues the previous beat's notes
+	TieStart bool
 	Notes    []*score.Note
 	Text     string // "" = none
 	LengthQ  rat.Q
+	tieFrom  []*score.Note
+	tieTo    []*score.Note
+}
+
+func (b Beat) IsTied(note *score.Note) bool {
+	return b.Tied || slices.Contains(b.tieFrom, note)
+}
+
+func (b Beat) IsTieStart(note *score.Note) bool {
+	return b.TieStart || slices.Contains(b.tieTo, note)
+}
+
+func (b Beat) Articulations(note *score.Note) score.Articulations {
+	if b.IsTied(note) {
+		return score.Articulations{}
+	}
+	return note.Articulations()
 }
 
 // DefaultGrid is quantize.default_grid.
@@ -124,14 +144,194 @@ type segment struct {
 	isRest     bool
 }
 
+func importedStaffSegments(track *score.Track, bars []score.Bar, voice int) []segment {
+	type event struct {
+		at   rat.Q
+		note *score.Note
+		end  bool
+	}
+	var events []event
+	for index := range track.Notes {
+		note := &track.Notes[index]
+		if note.VoiceNumber() != voice {
+			continue
+		}
+		start := bars[note.Bar].StartQ.Add(note.PosQ)
+		events = append(events, event{at: start, note: note}, event{at: start.Add(note.DurQ), note: note, end: true})
+	}
+	sort.SliceStable(events, func(left, right int) bool { return events[left].at.Less(events[right].at) })
+	cursor := bars[0].StartQ
+	totalEnd := bars[len(bars)-1].EndQ()
+	var segments []segment
+	var active []*score.Note
+	for _, next := range events {
+		if cursor.Less(next.at) {
+			segments = append(segments, segment{cursor, rat.Min(next.at, totalEnd), slices.Clone(active), len(active) == 0})
+			cursor = next.at
+		}
+		if !cursor.Less(totalEnd) {
+			break
+		}
+		if next.end {
+			index := slices.Index(active, next.note)
+			if index >= 0 {
+				active = slices.Delete(active, index, index+1)
+			}
+		} else {
+			active = append(active, next.note)
+		}
+	}
+	if cursor.Less(totalEnd) {
+		segments = append(segments, segment{cursor, totalEnd, nil, true})
+	}
+	return segments
+}
+
 type chunk struct {
 	k    int
 	a, b rat.Q
 }
 
-// Track returns, for every bar, the beats of the track. Durations in a bar sum to its length.
+type rhythmValue struct {
+	value
+	units  int
+	tuplet *[2]int
+}
+
+const rhythmUnitsPerQuarter = 48
+
+var exactRhythms = func() []rhythmValue {
+	var rhythms []rhythmValue
+	for duration := 4; duration <= 64; duration *= 2 {
+		units := 4 * rhythmUnitsPerQuarter / duration
+		rhythms = append(rhythms,
+			rhythmValue{value{duration, 0}, units, nil},
+			rhythmValue{value{duration, 0}, units * 2 / 3, &[2]int{3, 2}})
+		if units%2 == 0 {
+			rhythms = append(rhythms, rhythmValue{value{duration, 1}, units * 3 / 2, nil})
+		}
+	}
+	sort.SliceStable(rhythms, func(left, right int) bool { return rhythms[left].units > rhythms[right].units })
+	return rhythms
+}()
+
+func exactRhythm(length rat.Q) ([]rhythmValue, bool) {
+	units := length.Mul(rat.Int(rhythmUnitsPerQuarter))
+	if units.D != 1 || units.N < 1 || units.N > 4*rhythmUnitsPerQuarter {
+		return nil, false
+	}
+	best := make([][]rhythmValue, int(units.N)+1)
+	best[0] = []rhythmValue{}
+	for count := 1; count < len(best); count++ {
+		for _, rhythm := range exactRhythms {
+			prior := count - rhythm.units
+			if prior >= 0 && best[prior] != nil && (best[count] == nil || len(best[prior])+1 < len(best[count])) {
+				best[count] = append([]rhythmValue{rhythm}, best[prior]...)
+			}
+		}
+	}
+	result := best[units.N]
+	return result, result != nil
+}
+
+// Track lays out all notes in one voice for the legacy GP5 exporter.
 func Track(track *score.Track, bars []score.Bar) [][]Beat {
+	return trackVoice(track, bars, 0)
+}
+
+// TrackVoices lays out each voice on its own timeline. Voice 2 is omitted from bars where it has no notes.
+func TrackVoices(track *score.Track, bars []score.Bar) [][2][]Beat {
+	out := make([][2][]Beat, len(bars))
+	for i, beats := range trackVoice(track, bars, 1) {
+		out[i][0] = beats
+	}
+	for i := range track.Notes {
+		if track.Notes[i].Voice != 2 {
+			continue
+		}
+		for bar, beats := range trackVoice(track, bars, 2) {
+			for _, beat := range beats {
+				if !beat.Rest {
+					out[bar][1] = beats
+					break
+				}
+			}
+		}
+		break
+	}
+	return out
+}
+
+type TimingError struct {
+	Track string
+	Bar   int
+	Voice int
+	Pitch int
+}
+
+func (err *TimingError) Error() string {
+	return fmt.Sprintf("%s: cannot notate pitch %d in bar %d, voice %d at its original position and duration",
+		err.Track, err.Pitch, err.Bar, err.Voice)
+}
+
+func CheckEditedTiming(track *score.Track, bars []score.Bar, beats [][2][]Beat) error {
+	type span struct {
+		start, duration rat.Q
+	}
+	edited := make(map[*score.Note]span)
+	for index := range track.Notes {
+		note := &track.Notes[index]
+		if note.VoiceNumber() == 2 || slices.Contains(note.Sources, "human") {
+			edited[note] = span{duration: rat.Int(0)}
+		}
+	}
+	if len(edited) == 0 {
+		return nil
+	}
+	for bar, voices := range beats {
+		for _, voice := range voices {
+			position := bars[bar].StartQ
+			for _, beat := range voice {
+				for _, note := range beat.Notes {
+					actual, exists := edited[note]
+					if !exists {
+						continue
+					}
+					if actual.duration.N == 0 {
+						actual.start = position
+					}
+					actual.duration = actual.duration.Add(beat.LengthQ)
+					edited[note] = actual
+				}
+				position = position.Add(beat.LengthQ)
+			}
+		}
+	}
+	for index := range track.Notes {
+		note := &track.Notes[index]
+		actual, exists := edited[note]
+		if !exists {
+			continue
+		}
+		expected := bars[note.Bar].StartQ.Add(note.PosQ)
+		strict := note.VoiceNumber() == 2 || slices.Contains(note.Flags, score.EditedTiming) ||
+			(len(note.Sources) == 1 && note.Sources[0] == "human")
+		if actual.duration.N == 0 || (strict && (!actual.duration.Equal(note.DurQ) || !actual.start.Equal(expected))) {
+			return &TimingError{Track: track.Name, Bar: note.Bar + 1, Voice: note.VoiceNumber(), Pitch: note.Pitch}
+		}
+	}
+	return nil
+}
+
+func trackVoice(track *score.Track, bars []score.Bar, voice int) [][]Beat {
+	if len(bars) == 0 {
+		return nil
+	}
 	drums := track.Kind == "drums"
+	importedDrums := drums && track.Info["imported_drums"] == true
+	exactStaff := voice != 0 && track.Kind == "staff" && slices.ContainsFunc(track.Notes, func(note score.Note) bool {
+		return slices.Contains(note.Sources, "import")
+	})
 	startsQ := make([]rat.Q, len(bars))
 	for i, b := range bars {
 		startsQ[i] = b.StartQ
@@ -157,6 +357,9 @@ func Track(track *score.Track, bars []score.Bar) [][]Beat {
 	index := map[rat.Q]*group{}
 	for i := range track.Notes {
 		n := &track.Notes[i]
+		if voice != 0 && n.VoiceNumber() != voice {
+			continue
+		}
 		at := bars[n.Bar].StartQ.Add(n.PosQ)
 		g, ok := index[at]
 		if !ok {
@@ -170,6 +373,11 @@ func Track(track *score.Track, bars []score.Bar) [][]Beat {
 
 	var segments []segment
 	cursor := bars[0].StartQ
+	if exactStaff {
+		segments = importedStaffSegments(track, bars, voice)
+		groups = nil
+		cursor = totalEnd
+	}
 	for i, g := range groups {
 		s := g.at
 		if !s.Less(totalEnd) {
@@ -184,7 +392,7 @@ func Track(track *score.Track, bars []score.Bar) [][]Beat {
 			longest = rat.Max(longest, n.DurQ)
 		}
 		end := rat.Min(rat.Min(nxt, s.Add(longest)), totalEnd)
-		if drums {
+		if drums && !importedDrums {
 			end = rat.Min(end, cellEnd(s))
 		}
 		if cursor.Less(s) {
@@ -208,6 +416,7 @@ func Track(track *score.Track, bars []score.Bar) [][]Beat {
 	out := make([][]Beat, 0, len(bars))
 	segI := 0
 	emitted := map[int]bool{}
+	var previous *Beat
 	zero := rat.Int(0)
 	for _, bar := range bars {
 		var beats []Beat
@@ -242,8 +451,22 @@ func Track(track *score.Track, bars []score.Bar) [][]Beat {
 					}
 				}
 			}
-			beats = append(beats, Beat{duration, dots, tuplet, seg.isRest,
-				len(seg.notes) > 0 && !first, seg.notes, text, valueLength(duration, dots, tuplet)})
+			tied := !exactStaff && len(seg.notes) > 0 && !first
+			if tied {
+				previous.TieStart = true
+			}
+			next := Beat{Duration: duration, Dots: dots, Tuplet: tuplet, Rest: seg.isRest,
+				Tied: tied, Notes: seg.notes, Text: text, LengthQ: valueLength(duration, dots, tuplet)}
+			if exactStaff && previous != nil {
+				for _, note := range next.Notes {
+					if slices.Contains(previous.Notes, note) {
+						previous.tieTo = append(previous.tieTo, note)
+						next.tieFrom = append(next.tieFrom, note)
+					}
+				}
+			}
+			beats = append(beats, next)
+			previous = &beats[len(beats)-1]
 		}
 
 		for c := 0; c < len(cells); {
@@ -266,8 +489,39 @@ func Track(track *score.Track, bars []score.Bar) [][]Beat {
 			if !ok {
 				s = DefaultGrid(den)
 			}
+			unit := rat.New(1, 8)
 			if s == 3 || s == 6 {
-				unit := bq.Div(rat.Int(int64(s)))
+				unit = bq.Div(rat.Int(int64(s)))
+			}
+			if voice != 0 {
+				edited, offGrid := false, false
+				for _, ch := range chunks {
+					offGrid = offGrid || ch.a.Div(unit).D != 1 || ch.b.Div(unit).D != 1
+					for _, note := range segments[ch.k].notes {
+						edited = edited || note.VoiceNumber() == 2 || slices.Contains(note.Sources, "human")
+					}
+				}
+				if (edited || exactStaff || importedDrums) && offGrid {
+					rhythms := make([][]rhythmValue, len(chunks))
+					complete := true
+					for index, ch := range chunks {
+						rhythms[index], complete = exactRhythm(ch.b.Sub(ch.a))
+						if !complete {
+							break
+						}
+					}
+					if complete {
+						for index, ch := range chunks {
+							for _, rhythm := range rhythms[index] {
+								emit(ch.k, rhythm.duration, rhythm.dots, rhythm.tuplet)
+							}
+						}
+						c++
+						continue
+					}
+				}
+			}
+			if s == 3 || s == 6 {
 				unitValue := 2 * den * s / 3
 				for _, ch := range chunks {
 					for _, v := range splitTuplet(int(ch.a.Div(unit).Trunc()), int(ch.b.Sub(ch.a).Div(unit).Trunc()), unitValue) {
@@ -275,7 +529,6 @@ func Track(track *score.Track, bars []score.Bar) [][]Beat {
 					}
 				}
 			} else {
-				unit := rat.New(1, 8)
 				for _, ch := range chunks {
 					for _, v := range splitBinary(int(ch.a.Div(unit).Trunc()), int(ch.b.Sub(ch.a).Div(unit).Trunc())) {
 						emit(ch.k, v.duration, v.dots, nil)

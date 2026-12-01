@@ -11,20 +11,31 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
+
+	"bandscribe/internal/score"
 )
 
 type readMasterBar struct {
-	num, den float64
-	section  *string
+	num, den    float64
+	section     *string
+	fifths      float64
+	minor       bool
+	repeatStart bool
+	repeatCount int
+	endings     score.EndingMask
 }
 
 type readTrack struct {
 	perc   bool
 	tuning []float64
 	bars   int
-	notes  [][5]any // [bar, pitch or articulation, string, fret, tie]; nil = JSON null
+	notes  []noteSignature
 }
+
+// noteSignature contains bar, pitch or percussion articulation, string, fret, tie, voice and accent flags.
+type noteSignature [7]any
 
 type readScore struct {
 	masterBars []readMasterBar
@@ -54,6 +65,7 @@ func innerText(n *node) string {
 type readNoteData struct {
 	str, fret, octave, tone, perc float64
 	tieDest                       bool
+	accentFlags                   int
 }
 
 // readGPIF is Gp7To8Importer/GpifParser reading score.gpif, followed by Score.finish.
@@ -106,6 +118,27 @@ func readGPIF(xml []byte) (*readScore, error) {
 					case "Section":
 						s := innerText(c.child("Text"))
 						m.section = &s
+					case "Key":
+						m.fifths = parseIntSafe(innerText(c.child("AccidentalCount")), 0)
+						m.minor = strings.EqualFold(innerText(c.child("Mode")), "minor")
+					case "Repeat":
+						start, _ := c.attr("start")
+						m.repeatStart = strings.EqualFold(start, "true")
+						if end, _ := c.attr("end"); strings.EqualFold(end, "true") {
+							count, _ := c.attr("count")
+							m.repeatCount, err = strconv.Atoi(count)
+							if err != nil || m.repeatCount <= 0 {
+								return nil, fmt.Errorf("bar %d: invalid GP repeat count %q", len(masterBars)+1, count)
+							}
+						}
+					case "AlternateEndings":
+						for _, label := range strings.Fields(c.innerText()) {
+							number, err := strconv.Atoi(label)
+							if err != nil || number < 1 || number > 8 {
+								return nil, fmt.Errorf("bar %d: invalid GP alternate ending %q", len(masterBars)+1, label)
+							}
+							m.endings |= 1 << (number - 1)
+						}
 					case "Bars":
 						barsOfMaster = append(barsOfMaster, splitSafe(c.innerText()))
 					}
@@ -181,14 +214,17 @@ func readGPIF(xml []byte) (*readScore, error) {
 				st.bars[len(st.bars)-1].next = bar
 			}
 			st.bars = append(st.bars, bar)
-			for _, vid := range voicesOfBar[barID] {
-				if vid == "-1" || len(bar.voices) > 0 {
-					continue // one voice per bar: further voices never occur in what we write
+			for voiceIndex, vid := range voicesOfBar[barID] {
+				if vid == "-1" {
+					continue
 				}
 				if !voicesByID[vid] {
 					return nil, fmt.Errorf("TypeError: voice %s is not defined", vid)
 				}
-				v := &gVoice{bar: bar}
+				for len(bar.voices) < voiceIndex {
+					bar.voices = append(bar.voices, &gVoice{index: len(bar.voices), bar: bar})
+				}
+				v := &gVoice{index: voiceIndex, bar: bar}
 				bar.voices = append(bar.voices, v)
 				for _, bid := range beatsOfVoice[vid] {
 					if bid == "-1" {
@@ -209,7 +245,7 @@ func readGPIF(xml []byte) (*readScore, error) {
 							return nil, fmt.Errorf("TypeError: note %s is not defined", nid)
 						}
 						n := &gNote{str: d.str, fret: d.fret, octave: d.octave, tone: d.tone,
-							perc: d.perc, tieDest: d.tieDest}
+							perc: d.perc, tieDest: d.tieDest, accentFlags: d.accentFlags}
 						if st.perc {
 							n.fret = nan
 						} else {
@@ -224,9 +260,6 @@ func readGPIF(xml []byte) (*readScore, error) {
 					}
 				}
 			}
-			if len(bar.voices) == 0 {
-				bar.voices = []*gVoice{{bar: bar}}
-			}
 			trackIndex++
 		}
 	}
@@ -240,14 +273,20 @@ func readGPIF(xml []byte) (*readScore, error) {
 			tr.percArticulations = nil
 		}
 		for len(st.bars) < len(masterBars) {
-			bar := &gBar{index: len(st.bars), staff: st, voices: nil}
-			bar.voices = []*gVoice{{bar: bar}}
+			bar := &gBar{index: len(st.bars), staff: st}
 			if len(st.bars) > 0 {
 				st.bars[len(st.bars)-1].next = bar
 			}
 			st.bars = append(st.bars, bar)
 		}
+		voiceCount := 1
 		for _, bar := range st.bars {
+			voiceCount = max(voiceCount, len(bar.voices))
+		}
+		for _, bar := range st.bars {
+			for len(bar.voices) < voiceCount {
+				bar.voices = append(bar.voices, &gVoice{index: len(bar.voices), bar: bar})
+			}
 			for _, v := range bar.voices {
 				if len(v.beats) == 0 { // ModelUtils.consolidate: an empty beat
 					v.beats = []*gBeat{{voice: v, strLookup: map[float64]*gNote{},
@@ -268,21 +307,28 @@ func readGPIF(xml []byte) (*readScore, error) {
 		rt := readTrack{perc: st.perc, tuning: st.tuning, bars: len(st.bars)}
 		nStrings := float64(len(st.tuning))
 		for bi, bar := range st.bars {
-			for _, b := range bar.voices[0].beats {
-				for _, n := range b.notes {
-					tie := 0
-					if n.tieDest {
-						tie = 1
+			for _, v := range bar.voices {
+				for _, b := range v.beats {
+					for _, n := range b.notes {
+						tie := 0
+						if n.tieDest {
+							tie = 1
+						}
+						entry := noteSignature{bi, nil, nil, nil, tie, v.index + 1, n.accentFlags}
+						if st.perc {
+							pitch := n.perc
+							if known := articulationOf(n); known != nil {
+								pitch = known.id
+							}
+							entry[1] = jsonNumber(pitch)
+						} else {
+							entry[1] = jsonNumber(n.realValue())
+							if n.isStringed() {
+								entry[2], entry[3] = jsonNumber(nStrings-n.str+1), jsonNumber(n.fret)
+							}
+						}
+						rt.notes = append(rt.notes, entry)
 					}
-					if st.perc {
-						rt.notes = append(rt.notes, [5]any{bi, jsonNumber(n.perc), nil, nil, tie})
-						continue
-					}
-					entry := [5]any{bi, jsonNumber(n.realValue()), nil, nil, tie}
-					if n.isStringed() {
-						entry[2], entry[3] = jsonNumber(nStrings-n.str+1), jsonNumber(n.fret)
-					}
-					rt.notes = append(rt.notes, entry)
 				}
 			}
 		}
@@ -396,6 +442,8 @@ func readNoteNode(el *node) readNoteData {
 			if v, _ := c.attr("destination"); strings.ToLower(v) == "true" {
 				d.tieDest = true
 			}
+		case "Accent":
+			d.accentFlags = int(parseIntSafe(c.innerText(), 0))
 		case "InstrumentArticulation":
 			d.perc = parseIntSafe(c.innerText(), 0)
 		}
@@ -404,40 +452,32 @@ func readNoteNode(el *node) readNoteData {
 }
 
 // expectedNotes is _expected_notes of export_gp.py.
-func expectedNotes(t *gTrack) [][5]any {
-	var out [][5]any
+func expectedNotes(t *gTrack) []noteSignature {
+	var out []noteSignature
 	tab := t.sent.Kind == "tab"
-	for bi, beats := range t.sentBars {
-		for _, b := range beats {
-			tie := 0
-			if b.Tied {
-				tie = 1
-			}
-			if b.Rest {
-				continue
-			}
-			for _, n := range b.Notes {
-				e := [5]any{bi, float64(n.Pitch), nil, nil, tie}
-				if tab {
-					if n.String != nil {
-						e[2] = float64(*n.String)
+	for bi, voices := range t.sentBars {
+		for voiceIndex, beats := range voices {
+			for _, b := range beats {
+				for _, n := range b.Notes {
+					tie := 0
+					if b.IsTied(n) {
+						tie = 1
 					}
-					if n.Fret != nil {
-						e[3] = float64(*n.Fret)
+					e := noteSignature{bi, float64(n.Pitch), nil, nil, tie, voiceIndex + 1, gpAccentFlags(b.Articulations(n))}
+					if tab {
+						if n.String != nil {
+							e[2] = float64(*n.String)
+						}
+						if n.Fret != nil {
+							e[3] = float64(*n.Fret)
+						}
 					}
+					out = append(out, e)
 				}
-				out = append(out, e)
 			}
 		}
 	}
 	return out
-}
-
-func orZero(v any) float64 {
-	if f, ok := v.(float64); ok {
-		return f
-	}
-	return 0
 }
 
 func numberOf(v any) float64 {
@@ -450,8 +490,7 @@ func numberOf(v any) float64 {
 	return 0
 }
 
-// sortNotes is the stable sort on (bar, pitch, string or 0, fret or 0, tie) of verify().
-func sortNotes(notes [][5]any) error {
+func sortNotes(notes []noteSignature) error {
 	for _, n := range notes {
 		if n[1] == nil && len(notes) > 1 {
 			return fmt.Errorf("TypeError: '<' not supported between instances of 'NoneType' and 'int'")
@@ -459,11 +498,10 @@ func sortNotes(notes [][5]any) error {
 	}
 	sort.SliceStable(notes, func(i, j int) bool {
 		a, b := notes[i], notes[j]
-		ka := [5]float64{numberOf(a[0]), numberOf(a[1]), orZero(a[2]), orZero(a[3]), numberOf(a[4])}
-		kb := [5]float64{numberOf(b[0]), numberOf(b[1]), orZero(b[2]), orZero(b[3]), numberOf(b[4])}
-		for k := range ka {
-			if ka[k] != kb[k] {
-				return ka[k] < kb[k]
+		for k := range a {
+			av, bv := numberOf(a[k]), numberOf(b[k])
+			if av != bv {
+				return av < bv
 			}
 		}
 		return false
@@ -506,6 +544,15 @@ func verify(g *gScore, rs *readScore) ([]string, error) {
 	if !same {
 		issues = append(issues, "section markers differ")
 	}
+	for index := 0; index < min(len(g.masterBars), len(rs.masterBars)); index++ {
+		sent, read := g.masterBars[index], rs.masterBars[index]
+		if sent.fifths != read.fifths || sent.minor != read.minor {
+			issues = append(issues, fmt.Sprintf("bar %d: key signature differs", index+1))
+		}
+		if sent.repeatStart != read.repeatStart || sent.repeatCount != read.repeatCount || sent.endings != read.endings {
+			issues = append(issues, fmt.Sprintf("bar %d: repeat or alternate endings differ", index+1))
+		}
+	}
 	if len(g.tracks) != len(rs.tracks) {
 		return append(issues, fmt.Sprintf("track count differs: %d vs %d", len(g.tracks), len(rs.tracks))), nil
 	}
@@ -528,7 +575,7 @@ func verify(g *gScore, rs *readScore) ([]string, error) {
 			issues = append(issues, fmt.Sprintf("%s: percussion flag differs", name))
 		}
 		exp := expectedNotes(t)
-		got := append([][5]any(nil), ts.notes...)
+		got := append([]noteSignature(nil), ts.notes...)
 		if t.sent.Kind != "tab" {
 			for k := range got {
 				got[k][2], got[k][3] = nil, nil
@@ -542,7 +589,7 @@ func verify(g *gScore, rs *readScore) ([]string, error) {
 		}
 		diff := -1
 		for k := 0; k < min(len(exp), len(got)); k++ {
-			for f := 0; f < 5; f++ {
+			for f := range exp[k] {
 				if !sameValue(exp[k][f], got[k][f]) {
 					diff = k
 					break

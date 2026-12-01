@@ -1,12 +1,13 @@
-// Package musicxml writes MusicXML 4.0 (port of bandscribe/notation/export_musicxml.py),
-// byte-for-byte equal to the Python ElementTree output for the same score.
+// Package musicxml writes MusicXML 4.0, retaining the Python exporter's single-voice format.
 package musicxml
 
 import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 
 	"bandscribe/internal/layout"
 	"bandscribe/internal/pyfmt"
@@ -42,6 +43,8 @@ func clef(t *score.Track) (sign string, line int, octaveChange int) {
 	switch {
 	case t.Kind == "drums":
 		return "percussion", 2, 0
+	case t.Kind == "staff" && t.Info["staff_clef"] == "F4":
+		return "F", 4, 0
 	case t.Family == "bass":
 		if t.Kind == "tab" {
 			return "F", 4, -1
@@ -53,8 +56,8 @@ func clef(t *score.Track) (sign string, line int, octaveChange int) {
 	return "G", 2, 0
 }
 
-func duration(b layout.Beat) *string {
-	return itoa(int(b.LengthQ.Mul(rat.Int(Divisions)).Trunc()))
+func duration(b layout.Beat) int {
+	return int(b.LengthQ.Mul(rat.Int(Divisions)).Trunc())
 }
 
 func rhythm(el *x.Element, b layout.Beat) {
@@ -69,7 +72,11 @@ func rhythm(el *x.Element, b layout.Beat) {
 	}
 }
 
-func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chord, tieStart bool, octaveShift int) {
+func drumInstrumentID(partID string, pitch int) string {
+	return partID + "-Drum" + strconv.Itoa(pitch)
+}
+
+func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chord bool, voice, octaveShift int, partID string) {
 	el := measure.Sub("note", nil)
 	if chord {
 		el.Sub("chord", nil)
@@ -93,31 +100,68 @@ func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chor
 		}
 		p.Sub("octave", itoa(pyDiv(n.Pitch, 12)-1+octaveShift))
 	}
-	el.Sub("duration", duration(b))
-	if b.Tied {
+	el.Sub("duration", itoa(duration(b)))
+	tieFrom, tieTo := b.IsTied(n), b.IsTieStart(n)
+	if tieFrom {
 		el.Sub("tie", nil, "type", "stop")
 	}
-	if tieStart {
+	if tieTo {
 		el.Sub("tie", nil, "type", "start")
 	}
-	el.Sub("voice", itoa(1))
+	if t.Kind == "drums" {
+		el.Sub("instrument", nil, "id", drumInstrumentID(partID, n.Pitch))
+	}
+	el.Sub("voice", itoa(voice))
 	rhythm(el, b)
 	if head != "" {
 		el.Sub("notehead", x.Str(head))
 	}
 	technical := t.Kind == "tab" && n.String != nil
-	if b.Tied || tieStart || technical {
+	marks := b.Articulations(n)
+	if tieFrom || tieTo || technical || marks != (score.Articulations{}) {
 		notations := el.Sub("notations", nil)
-		if b.Tied {
+		if tieFrom {
 			notations.Sub("tied", nil, "type", "stop")
 		}
-		if tieStart {
+		if tieTo {
 			notations.Sub("tied", nil, "type", "start")
 		}
 		if technical {
 			tech := notations.Sub("technical", nil)
 			tech.Sub("string", itoa(*n.String))
 			tech.Sub("fret", optInt(n.Fret))
+		}
+		if marks != (score.Articulations{}) {
+			articulations := notations.Sub("articulations", nil)
+			if marks.Staccato {
+				articulations.Sub("staccato", nil)
+			}
+			switch marks.Accent {
+			case score.AccentNormal:
+				articulations.Sub("accent", nil)
+			case score.AccentMarcato:
+				articulations.Sub("strong-accent", nil)
+			}
+		}
+	}
+}
+
+func writeVoice(measure *x.Element, track *score.Track, beats []layout.Beat, voice, octaveShift int, partID string) {
+	for _, beat := range beats {
+		if beat.Text != "" {
+			direction := measure.Sub("direction", nil, "placement", "above")
+			direction.Sub("direction-type", nil).Sub("words", x.Str(beat.Text))
+		}
+		if beat.Rest {
+			el := measure.Sub("note", nil)
+			el.Sub("rest", nil)
+			el.Sub("duration", itoa(duration(beat)))
+			el.Sub("voice", itoa(voice))
+			rhythm(el, beat)
+			continue
+		}
+		for i, n := range beat.Notes {
+			note(measure, track, beat, n, i > 0, voice, octaveShift, partID)
 		}
 	}
 }
@@ -130,8 +174,11 @@ func optInt(v *int) *string {
 	return itoa(*v)
 }
 
-// Build returns the score-partwise root element (not yet indented).
-func Build(s *score.Score) *x.Element {
+func build(s *score.Score) (*x.Element, error) {
+	bars, err := score.NormalizeSinglePassRepeat(s.Bars)
+	if err != nil {
+		return nil, err
+	}
 	root := x.New("score-partwise", "version", "4.0")
 	work := root.Sub("work", nil)
 	title := s.Title
@@ -149,67 +196,81 @@ func Build(s *score.Score) *x.Element {
 		id := "P" + strconv.Itoa(i)
 		sp := partList.Sub("score-part", nil, "id", id)
 		sp.Sub("part-name", x.Str(t.Name))
-		mi := sp.Sub("midi-instrument", nil, "id", id+"-I1")
-		ch := 10
-		prog := 1
-		if t.Kind != "drums" {
-			if i < 10 {
-				ch = min(16, i)
-			} else {
-				ch = min(16, i+1)
+		if t.Kind == "drums" {
+			var pitches []int
+			for _, note := range t.Notes {
+				if !slices.Contains(pitches, note.Pitch) {
+					pitches = append(pitches, note.Pitch)
+				}
 			}
-			prog = t.MidiProgram + 1
+			slices.Sort(pitches)
+			for _, pitch := range pitches {
+				sp.Sub("score-instrument", nil, "id", drumInstrumentID(id, pitch)).
+					Sub("instrument-name", x.Str("Percussion (MIDI "+strconv.Itoa(pitch)+")"))
+			}
+			for _, pitch := range pitches {
+				instrument := sp.Sub("midi-instrument", nil, "id", drumInstrumentID(id, pitch))
+				instrument.Sub("midi-channel", itoa(10))
+				instrument.Sub("midi-unpitched", itoa(pitch+1))
+			}
+			continue
+		}
+		mi := sp.Sub("midi-instrument", nil, "id", id+"-I1")
+		ch := min(16, i)
+		if i >= 10 {
+			ch = min(16, i+1)
 		}
 		mi.Sub("midi-channel", itoa(ch))
-		mi.Sub("midi-program", itoa(prog))
+		mi.Sub("midi-program", itoa(t.MidiProgram+1))
 	}
 	fifths, hasFifths := s.KeyFifths()
+	initialKey := score.KeySignature{Fifths: fifths, Mode: s.KeyMode()}
+	if _, ok := s.Key["mode"]; !ok {
+		initialKey.Mode = "major"
+	}
 	for i := 1; i <= len(s.Tracks); i++ {
 		t := &s.Tracks[i-1]
-		part := root.Sub("part", nil, "id", "P"+strconv.Itoa(i))
-		lay := layout.Track(t, s.Bars)
+		partID := "P" + strconv.Itoa(i)
+		part := root.Sub("part", nil, "id", partID)
+		lay := layout.TrackVoices(t, s.Bars)
+		if err := layout.CheckEditedTiming(t, s.Bars, lay); err != nil {
+			return nil, err
+		}
 		sign, line, octaveChange := clef(t)
 		octaveShift := 0
 		if octaveChange == -1 {
 			octaveShift = 1
 		}
-		type pos struct{ bi, k int }
-		var flat []pos
-		for bi, beats := range lay {
-			for k := range beats {
-				flat = append(flat, pos{bi, k})
-			}
-		}
-		nxtTied := map[pos]bool{}
-		for idx := 0; idx+1 < len(flat); idx++ {
-			nb := flat[idx+1]
-			nxtTied[flat[idx]] = lay[nb.bi][nb.k].Tied
-		}
 		var lastSig [2]int
 		haveSig := false
 		var lastBPM, lastSoundBPM float64
 		haveBPM, haveSound := false, false
-		for bi, bar := range s.Bars {
-			beats := lay[bi]
+		for bi, bar := range bars {
+			voices := lay[bi]
 			measure := part.Sub("measure", nil, "number", strconv.Itoa(bar.Index+1))
 			sig := [2]int{bar.Numerator, bar.Denominator}
-			if bar.Index == 0 || !haveSig || sig != lastSig {
+			writeTime := bar.Index == 0 || !haveSig || sig != lastSig
+			barKey := bar.Key
+			if barKey == nil && bar.Index == 0 && hasFifths {
+				barKey = &initialKey
+			}
+			writeKey := barKey != nil && t.Kind != "drums"
+			if writeTime || writeKey {
 				attrs := measure.Sub("attributes", nil)
 				if bar.Index == 0 {
 					attrs.Sub("divisions", itoa(Divisions))
-					if hasFifths && t.Kind != "drums" {
-						key := attrs.Sub("key", nil)
-						key.Sub("fifths", itoa(fifths))
-						mode := s.KeyMode()
-						if _, ok := s.Key["mode"]; !ok {
-							mode = "major"
-						}
-						key.Sub("mode", x.Str(mode))
-					}
 				}
-				tm := attrs.Sub("time", nil)
-				tm.Sub("beats", itoa(bar.Numerator))
-				tm.Sub("beat-type", itoa(bar.Denominator))
+				if writeKey {
+					key := attrs.Sub("key", nil)
+					key.Sub("fifths", itoa(barKey.Fifths))
+					key.Sub("mode", x.Str(barKey.Mode))
+				}
+				if writeTime {
+					tm := attrs.Sub("time", nil)
+					tm.Sub("beats", itoa(bar.Numerator))
+					tm.Sub("beat-type", itoa(bar.Denominator))
+					lastSig, haveSig = sig, true
+				}
 				if bar.Index == 0 {
 					c := attrs.Sub("clef", nil)
 					c.Sub("sign", x.Str(sign))
@@ -220,7 +281,21 @@ func Build(s *score.Score) *x.Element {
 						c.Sub("clef-octave-change", itoa(octaveChange))
 					}
 				}
-				lastSig, haveSig = sig, true
+			}
+			startEnding := bar.Endings != 0 && (bi == 0 || bars[bi-1].Endings != bar.Endings || bars[bi-1].RepeatCount > 0)
+			if bar.RepeatStart || startEnding {
+				barline := measure.Sub("barline", nil, "location", "left")
+				if bar.RepeatStart {
+					barline.Sub("bar-style", x.Str("heavy-light"))
+				}
+				if startEnding {
+					labels := bar.Endings.Labels()
+					barline.Sub("ending", x.Str(strings.Join(labels, "., ")+"."),
+						"number", strings.Join(labels, ","), "type", "start")
+				}
+				if bar.RepeatStart {
+					barline.Sub("repeat", nil, "direction", "forward")
+				}
 			}
 			if i == 1 {
 				visible := !haveBPM || math.Abs(bar.BPM-lastBPM) >= 1
@@ -241,41 +316,58 @@ func Build(s *score.Score) *x.Element {
 				d := measure.Sub("direction", nil, "placement", "above")
 				d.Sub("direction-type", nil).Sub("rehearsal", x.Str(*bar.Section))
 			}
-			for k, b := range beats {
-				if b.Text != "" {
-					d := measure.Sub("direction", nil, "placement", "above")
-					d.Sub("direction-type", nil).Sub("words", x.Str(b.Text))
+			writeVoice(measure, t, voices[0], 1, octaveShift, partID)
+			if len(voices[1]) > 0 {
+				cursor := 0
+				for _, beat := range voices[0] {
+					cursor += duration(beat)
 				}
-				if b.Rest {
-					el := measure.Sub("note", nil)
-					el.Sub("rest", nil)
-					el.Sub("duration", duration(b))
-					el.Sub("voice", itoa(1))
-					rhythm(el, b)
-					continue
+				if cursor > 0 {
+					measure.Sub("backup", nil).Sub("duration", itoa(cursor))
 				}
-				tieStart := nxtTied[pos{bar.Index, k}]
-				for j, n := range b.Notes {
-					note(measure, t, b, n, j > 0, tieStart, octaveShift)
+				writeVoice(measure, t, voices[1], 2, octaveShift, partID)
+			}
+			endEnding := bar.Endings != 0 && (bi+1 == len(bars) || bars[bi+1].Endings != bar.Endings || bar.RepeatCount > 0)
+			if bar.RepeatCount > 0 || endEnding {
+				barline := measure.Sub("barline", nil, "location", "right")
+				if bar.RepeatCount > 0 {
+					barline.Sub("bar-style", x.Str("light-heavy"))
+				}
+				if endEnding {
+					kind := "discontinue"
+					if bar.RepeatCount > 0 {
+						kind = "stop"
+					}
+					barline.Sub("ending", nil, "number", strings.Join(bar.Endings.Labels(), ","), "type", kind)
+				}
+				if bar.RepeatCount > 0 {
+					barline.Sub("repeat", nil, "direction", "backward", "times", strconv.Itoa(bar.RepeatCount))
 				}
 			}
 		}
 	}
-	return root
+	return root, nil
 }
 
 const header = `<?xml version="1.0" encoding="UTF-8"?>` + "\n" +
 	`<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">` + "\n"
 
-func Bytes(s *score.Score) []byte {
-	root := Build(s)
+func Bytes(s *score.Score) ([]byte, error) {
+	root, err := build(s)
+	if err != nil {
+		return nil, err
+	}
 	x.Indent(root)
-	return []byte(header + root.String())
+	return []byte(header + root.String()), nil
 }
 
 func Write(s *score.Score, path string) error {
+	data, err := Bytes(s)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, Bytes(s), 0o644)
+	return os.WriteFile(path, data, 0o644)
 }

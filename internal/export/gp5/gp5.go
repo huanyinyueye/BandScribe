@@ -1,6 +1,6 @@
 // Package gp5 writes the Guitar Pro 5.10 `.gp5` fallback export (port of
 // bandscribe/notation/export_gp5.py). The byte layout was derived clean-room from the GP5 file
-// format and from observing the files the Python exporter wrote; the output is byte-identical.
+// format and from observing the files the Python exporter wrote.
 //
 // GP5 only knows fretted and percussion tracks. Staff tracks (vocals, piano, other) are written
 // on a synthetic 7-string tuning in octaves so every pitch is kept; they are for reference only.
@@ -15,9 +15,11 @@ import (
 	"math/bits"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"bandscribe/internal/layout"
+	"bandscribe/internal/rat"
 	"bandscribe/internal/score"
 )
 
@@ -38,7 +40,10 @@ type Report struct {
 	Warnings     []string `json:"warnings"`
 }
 
-type position struct{ str, value, velocity int }
+type position struct {
+	str, value int
+	note       *score.Note
+}
 
 type track struct {
 	src        *score.Track
@@ -51,37 +56,54 @@ type track struct {
 	instrument int
 }
 
-// positions is _positions: (string, value, velocity) for each note of a beat, strings distinct.
-func positions(t *score.Track, b *layout.Beat) ([]position, error) {
+// positions places each note on a distinct string, reserving strings for continuing ties first.
+func positions(t *score.Track, b *layout.Beat, previous map[*score.Note]position) ([]position, error) {
 	var out []position
 	used := map[int]bool{}
+	notes := b.Notes
+	if previous != nil {
+		notes = make([]*score.Note, 0, len(b.Notes))
+		for _, note := range b.Notes {
+			if !b.IsTied(note) {
+				notes = append(notes, note)
+			} else if placed, ok := previous[note]; ok {
+				used[placed.str] = true
+				out = append(out, placed)
+			}
+		}
+	}
 	switch t.Kind {
 	case "tab":
-		for _, n := range b.Notes {
+		for _, n := range notes {
 			if n.String != nil && !used[*n.String] {
 				if n.Fret == nil {
 					return nil, errors.New("tab note without a fret")
 				}
 				used[*n.String] = true
-				out = append(out, position{*n.String, *n.Fret, n.Velocity})
+				out = append(out, position{*n.String, *n.Fret, n})
 			}
 		}
 	case "drums":
-		for i, n := range b.Notes {
-			if i == 6 {
+		str := 1
+		for _, n := range notes {
+			for used[str] {
+				str++
+			}
+			if str > len(drumTuning) {
 				break
 			}
-			out = append(out, position{i + 1, n.Pitch, n.Velocity})
+			out = append(out, position{str, n.Pitch, n})
+			str++
 		}
 	default:
-		notes := append([]*score.Note(nil), b.Notes...)
-		sort.SliceStable(notes, func(i, j int) bool { return notes[i].Pitch > notes[j].Pitch })
-		for _, n := range notes {
+		sorted := slices.Clone(notes)
+		sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Pitch > sorted[j].Pitch })
+		for _, n := range sorted {
 			for s, open := range staffTuning {
 				fret := n.Pitch - open
 				if fret >= 0 && fret <= 24 && !used[s+1] {
 					used[s+1] = true
-					out = append(out, position{s + 1, fret, n.Velocity})
+					out = append(out, position{s + 1, fret, n})
 					break
 				}
 			}
@@ -130,6 +152,10 @@ func Write(s *score.Score, path string) (*Report, error) {
 }
 
 func encode(s *score.Score, rep *Report) ([]byte, error) {
+	bars, err := score.NormalizeSinglePassRepeat(s.Bars)
+	if err != nil {
+		return nil, err
+	}
 	tempoList, err := tempos(s.Bars)
 	if err != nil {
 		return nil, err
@@ -235,7 +261,7 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 	w.i32(int64(len(s.Bars)))
 	w.i32(int64(len(tracks)))
 
-	for i, b := range s.Bars {
+	for i, b := range bars {
 		var flags byte
 		if i == 0 {
 			flags = 0x01 | 0x02 | 0x40
@@ -253,6 +279,21 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 		if marker {
 			flags |= 0x20
 		}
+		if b.RepeatCount < 0 || b.RepeatCount > math.MaxInt8 {
+			return nil, fmt.Errorf("bar %d: repeat count %d exceeds GP5 range (0–%d)", i+1, b.RepeatCount, math.MaxInt8)
+		}
+		if b.RepeatStart {
+			flags |= 0x04
+		}
+		if b.RepeatCount > 0 {
+			flags |= 0x08
+		}
+		if b.Endings != 0 {
+			if flags&0x03 != 0 {
+				return nil, fmt.Errorf("bar %d: GP5 alternate ending with a time signature header cannot round-trip through alphaTab; export .gp instead", i+1)
+			}
+			flags |= 0x10
+		}
 		w.raw([]byte{flags})
 		if flags&0x01 != 0 {
 			if err := w.i8(b.Numerator); err != nil {
@@ -264,6 +305,9 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 				return nil, err
 			}
 		}
+		if b.RepeatCount > 0 {
+			w.raw([]byte{byte(b.RepeatCount)})
+		}
 		if marker {
 			w.intByteSizeString(*b.Section)
 			w.raw([]byte{0xff, 0, 0, 0})
@@ -271,10 +315,16 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 		if flags&0x40 != 0 {
 			w.raw([]byte{0, 0})
 		}
+		if b.Endings != 0 {
+			w.raw([]byte{byte(b.Endings)})
+		}
 		if flags&0x03 != 0 {
 			w.raw([]byte{2, 2, 2, 2})
 		}
-		w.raw([]byte{0, 0}) // no alternate ending, no triplet feel
+		if b.Endings == 0 {
+			w.raw([]byte{0})
+		}
+		w.raw([]byte{0}) // no triplet feel
 	}
 
 	for k, tr := range tracks {
@@ -319,34 +369,76 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 	}
 	w.raw([]byte{0})
 
-	layouts := make([][][]layout.Beat, len(tracks))
+	type voiceLayout struct {
+		bars     [][2][]layout.Beat
+		previous [2]map[*score.Note]position
+	}
+	layouts := make([]voiceLayout, len(tracks))
 	for k, tr := range tracks {
-		layouts[k] = layout.Track(tr.src, s.Bars)
+		twoVoices := slices.ContainsFunc(tr.src.Notes, func(note score.Note) bool { return note.VoiceNumber() == 2 })
+		importedStaff := tr.src.Kind == "staff" && slices.ContainsFunc(tr.src.Notes, func(note score.Note) bool {
+			return slices.Contains(note.Sources, "import")
+		})
+		if twoVoices || importedStaff {
+			bars := layout.TrackVoices(tr.src, s.Bars)
+			if err := layout.CheckEditedTiming(tr.src, s.Bars, bars); err != nil {
+				return nil, err
+			}
+			layouts[k].bars = bars
+			layouts[k].previous[0] = make(map[*score.Note]position)
+			if twoVoices {
+				layouts[k].previous[1] = make(map[*score.Note]position)
+			}
+		} else {
+			bars := make([][2][]layout.Beat, len(s.Bars))
+			for index, beats := range layout.Track(tr.src, s.Bars) {
+				bars[index][0] = beats
+			}
+			layouts[k].bars = bars
+		}
 	}
 	lastBPM := songTempo
 	for i := range s.Bars {
 		bpm := tempoList[i]
 		for k, tr := range tracks {
-			beats := layouts[k][i]
-			w.i32(int64(len(beats)))
-			for j := range beats {
-				lb := &beats[j]
-				mix := j == 0 && tr.index == 0 && abs(bpm-lastBPM) >= 1
-				if mix {
-					lastBPM = bpm
+			for voice, beats := range layouts[k].bars[i] {
+				previous := layouts[k].previous[voice]
+				if voice == 1 && len(beats) == 0 && previous != nil {
+					clear(previous)
+					w.emptyVoice()
+					continue
 				}
-				if err := w.beat(tr, lb, mix, bpm, rep); err != nil {
-					return nil, fmt.Errorf("writing track %d, measure %d: %w", k+1, i+1, err)
+				w.i32(int64(len(beats)))
+				length := rat.Int(0)
+				for j := range beats {
+					lb := &beats[j]
+					mix := voice == 0 && j == 0 && tr.index == 0 && bpm != lastBPM
+					if mix {
+						lastBPM = bpm
+					}
+					if err := w.beat(tr, lb, mix, bpm, rep, previous); err != nil {
+						return nil, fmt.Errorf("writing track %d, measure %d, voice %d: %w", k+1, i+1, voice+1, err)
+					}
+					if previous != nil {
+						length = length.Add(lb.LengthQ)
+					}
+				}
+				if previous != nil && !length.Equal(s.Bars[i].LengthQ()) {
+					return nil, fmt.Errorf("track %d, measure %d, voice %d: beats do not fill the measure", k+1, i+1, voice+1)
 				}
 			}
-			w.i32(0)         // second voice
 			w.raw([]byte{0}) // line break
 		}
 	}
 	return w.buf.Bytes(), nil
 }
 
-func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report) error {
+func (w *writer) emptyVoice() {
+	w.i32(1)
+	w.raw([]byte{0x40, 0, 0, 0, 0, 0})
+}
+
+func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report, previous map[*score.Note]position) error {
 	var flags byte
 	if lb.Dots != 0 {
 		flags |= 0x01
@@ -367,7 +459,11 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report)
 	if lb.Rest {
 		w.raw([]byte{0x02})
 	}
-	if err := w.i8(bits.Len(uint(lb.Duration)) - 3); err != nil {
+	duration := bits.Len(uint(lb.Duration)) - 3
+	if previous != nil && (duration < -2 || duration > 4 || lb.Duration&(lb.Duration-1) != 0) {
+		return fmt.Errorf("note value 1/%d has no GP5 duration", lb.Duration)
+	}
+	if err := w.i8(duration); err != nil {
 		return err
 	}
 	if lb.Tuplet != nil {
@@ -387,11 +483,17 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report)
 	var placed []position
 	if !lb.Rest {
 		var err error
-		if placed, err = positions(tr.src, lb); err != nil {
+		if placed, err = positions(tr.src, lb, previous); err != nil {
 			return err
 		}
 		rep.NotesDropped += len(lb.Notes) - len(placed)
 		rep.NotesWritten += len(placed)
+	}
+	if previous != nil {
+		clear(previous)
+		for _, p := range placed {
+			previous[p.note] = p
+		}
 	}
 	sort.SliceStable(placed, func(i, j int) bool { return placed[i].str < placed[j].str })
 	strings := 0
@@ -406,13 +508,24 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report)
 	}
 	w.raw([]byte{byte(strings)})
 	for _, p := range placed {
-		vel := min(127, max(15, p.velocity))
+		vel := min(127, max(15, p.note.Velocity))
 		flags := byte(0x20)
+		marks := lb.Articulations(p.note)
+		switch marks.Accent {
+		case score.AccentNormal:
+			flags |= 0x40
+		case score.AccentMarcato:
+			flags |= 0x02
+		}
+		if marks.Staccato {
+			flags |= 0x08
+		}
 		if vel != defaultVelocity {
 			flags |= 0x10
 		}
 		typ := byte(1)
-		if lb.Tied {
+		tied := lb.IsTied(p.note)
+		if tied {
 			typ = 2
 		}
 		w.raw([]byte{flags, typ})
@@ -420,23 +533,19 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report)
 			w.raw([]byte{byte((vel-15)/16 + 1)})
 		}
 		value := p.value
-		if lb.Tied {
+		if tied && (previous == nil || !tr.drums) {
 			value = 0 // tied notes carry no fret of their own
 		}
 		if err := w.i8(value); err != nil {
 			return err
 		}
 		w.raw([]byte{0})
+		if marks.Staccato {
+			w.raw([]byte{0, 0x01})
+		}
 	}
 	w.raw([]byte{0, 0})
 	return nil
-}
-
-func abs(x int) int {
-	if x < 0 {
-		return -x
-	}
-	return x
 }
 
 // pyStr is str(value) for the JSON scalars score meta can hold.

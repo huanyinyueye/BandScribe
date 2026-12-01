@@ -7,6 +7,8 @@ import { Heartbeat, ReviewSkeleton } from './Loading';
 import { ContributionExport } from './ContributionExport';
 import { familyIcon, I, NoteGlyph } from './icons';
 import { normalizeSinglePassRepeat } from './playbackRepeats';
+import PracticePanel, { CountIn } from './PracticePanel';
+import { beatSeconds, playCountIn } from './practice';
 import { readReference } from './reference';
 import { RegionReview } from './RegionReview';
 import { ReviewTrackForm } from './ReviewTrackForm';
@@ -101,8 +103,8 @@ function updateNotation(at: alphaTab.AlphaTabApi, mode: StaffMode, tracks: reado
 
 // tx = this run's transcription, fixed = the last exported corrected .gp, ref = the user's reference score.
 type View = 'tx' | 'fixed' | 'ref';
-type Panel = 'edit' | 'region' | 'align' | 'mix' | 'export';
-const PANEL_TITLES: Record<Panel, string> = { edit: '改音', region: '選區', align: '對齊', mix: '混音', export: '分譜' };
+type Panel = 'edit' | 'region' | 'align' | 'mix' | 'practice' | 'export';
+const PANEL_TITLES: Record<Panel, string> = { edit: '改音', region: '選區', align: '對齊', mix: '混音', practice: '練習', export: '分譜' };
 type TrackMix = { muted?: boolean; volume?: number };
 type Mix = { followVisible: boolean; solo: number | null; tracks: Record<number, TrackMix> };
 const DEFAULT_MIX: Mix = { followVisible: true, solo: null, tracks: {} };
@@ -300,6 +302,14 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [speed, setSpeed] = useState(1);
+  const [countIn, setCountIn] = useState<CountIn>({ on: false, bars: 1 });
+  const [counting, setCounting] = useState(false);
+  const [railOpen, setRailOpen] = useState(() => { try { return localStorage.getItem('bs.rail') !== '0'; } catch { return true; } });
+  const [viewMenu, setViewMenu] = useState(false);
+  const [sourceMenu, setSourceMenu] = useState(false);
+  useEffect(() => { try { localStorage.setItem('bs.rail', railOpen ? '1' : '0'); } catch { /* storage off */ } }, [railOpen]);
+  const countInAbort = useRef<AbortController | null>(null);
+  const countInfo = useRef<{ tempo?: number; meter?: number[] }>({});
   const [loop, setLoop] = useState(false);
   const loopRef = useRef(loop);
   loopRef.current = loop;
@@ -640,7 +650,16 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           lastPush = now;
           const tick = secToTick(m, el.currentTime);
           curTick.current = tick;
-          if (atRef.current) atRef.current.tickPosition = tick;
+          const at = atRef.current;
+          if (at) {
+            at.tickPosition = tick;
+            // alphaTab only reports played beats for its own synth, so follow the recording's bar here.
+            const bar = barAtTick(m, tick);
+            if (bar !== lastBar.current) {
+              lastBar.current = bar;
+              reveal(at.boundsLookup?.findMasterBarByIndex(bar)?.realBounds);
+            }
+          }
         }
       }
       raf = requestAnimationFrame(step);
@@ -686,7 +705,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     });
   }, []);
 
-  const toggle = useCallback(() => {
+  const startStop = useCallback(() => {
     const at = atRef.current, el = audio.current, m = mapRef.current, r = rangeRef.current;
     if (!scoreReady || referencePlaybackBlocked) return;
     if (sourceRef.current === 'synth') { if (at && playerReady) at.playPause(); return; }
@@ -698,6 +717,25 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     }
     playRecording(el);
   }, [scoreReady, playerReady, playRecording, referencePlaybackBlocked]);
+
+  // Play/pause, with an optional count-in before playback starts. Pressing again during the count-in cancels it.
+  const toggle = useCallback(() => {
+    if (countInAbort.current) { countInAbort.current.abort(); return; }
+    // A bar with an implausible detected tempo or a one-beat meter falls back to the song's average and 4 counts.
+    const { tempo: barBpm, meter: barSig } = countInfo.current;
+    const avg = project.analysis?.global_bpm;
+    const bpm = barBpm && barBpm >= 30 && barBpm <= 300 ? barBpm : avg;
+    const sig = barSig && barSig[0] >= 2 ? barSig : [4, 4];
+    if (playing || !countIn.on || !bpm || !sig || !scoreReady || referencePlaybackBlocked) { startStop(); return; }
+    const ac = new AbortController();
+    countInAbort.current = ac;
+    setCounting(true);
+    void playCountIn(sig[0] * countIn.bars, beatSeconds(bpm, sig[1], speed), ac.signal).then(() => {
+      countInAbort.current = null;
+      setCounting(false);
+      if (!ac.signal.aborted) startStop();
+    });
+  }, [playing, countIn, speed, scoreReady, referencePlaybackBlocked, startStop]);
 
   const stop = () => {
     pauseAll();
@@ -967,6 +1005,12 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const barTotal = isRef ? refInfo?.meters.length ?? 0 : bars.length;
   const meter = isRef ? refInfo?.meters[barIdx] : bars[barIdx] ? [bars[barIdx].numerator, bars[barIdx].denominator] : undefined;
   const tempo = isRef ? refInfo?.tempo : bars[barIdx]?.bpm ?? project.analysis?.global_bpm;
+  countInfo.current = { tempo, meter };
+  // One loop button: with a range it toggles looping; without one it loops the current bar.
+  const loopClick = () => {
+    if (range || loop) { toggleLoop(); return; }
+    if (setBarRange(barIdx, barIdx)) setLoop(true);
+  };
   const endSec = sheetOnly ? referencePlaybackBlocked ? undefined : sheetPlayback?.endSeconds : duration;
 
   useEffect(() => {
@@ -1159,92 +1203,99 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     <div className="ws">
       <div className="transport" role="toolbar" aria-label="播放控制">
         <div className="tgroup">
+          <button className="tbtn" onClick={() => setRailOpen((v) => !v)} aria-pressed={railOpen}
+            aria-label={railOpen ? '收起軌道清單' : '展開軌道清單'} title={railOpen ? '收起軌道清單' : '展開軌道清單'}><I.sidebar /></button>
           <button className="tbtn" onClick={() => stepBar(-1)} disabled={referencePlaybackBlocked} aria-label="上一小節" title="上一小節"><I.skipBack /></button>
           <button className="tbtn play" onClick={toggle} disabled={!scoreReady || referencePlaybackBlocked || (source === 'synth' && !playerReady)}
-            aria-label={playing ? '暫停' : '播放'} title={playing ? '暫停（空白鍵）' : '播放（空白鍵）'}>
-            {playing ? <I.pause /> : <I.play />}
+            aria-label={counting ? '取消預備拍' : playing ? '暫停' : '播放'}
+            title={counting ? '預備拍中，再按一次取消' : playing ? '暫停（空白鍵）' : countIn.on ? '播放，先數預備拍（空白鍵）' : '播放（空白鍵）'}>
+            {counting ? <I.metronome /> : playing ? <I.pause /> : <I.play />}
           </button>
-          <button className="tbtn" onClick={stop} disabled={referencePlaybackBlocked} aria-label="停止" title="停止"><I.stop /></button>
           <button className="tbtn" onClick={() => stepBar(1)} disabled={referencePlaybackBlocked} aria-label="下一小節" title="下一小節"><I.skipFwd /></button>
-          <button className={`tbtn ${loop ? 'on' : ''}`} onClick={toggleLoop} disabled={referencePlaybackBlocked} aria-pressed={loop} aria-label="循環" title="循環（L）"><I.loop /></button>
-          <button className="tbtn text" onClick={() => listenBar(barIdx)}
-            disabled={!scoreReady || referencePlaybackBlocked || !barTicks?.length || (source === 'synth' && !playerReady)}>循環本小節</button>
+          <button className={`tbtn ${loop ? 'on' : ''}`} onClick={loopClick} aria-pressed={loop}
+            disabled={!scoreReady || referencePlaybackBlocked || (source === 'synth' && !playerReady)}
+            aria-label="循環" title={range ? '循環這段範圍（L）' : '循環目前小節（L）'}><I.loop /></button>
         </div>
 
-        <div className="lcd" aria-live="off">
-          <div className="lcd-cell"><span className="lcd-k">小節</span><span className="lcd-v">{barTotal ? barIdx + 1 : '–'}<small>/{barTotal || '–'}</small></span></div>
-          <div className="lcd-cell wide"><span className="lcd-k">時間</span>
-            <span className="lcd-v">{fmtPrecise(time)}{endSec != null && <small>/{fmtTime(endSec)}</small>}</span></div>
-          <div className="lcd-cell"><span className="lcd-k">速度</span>
-            <span className="lcd-v"><NoteGlyph value={1} size={13} />{tempo ? Math.round(tempo) : '–'}</span></div>
-          <div className="lcd-cell"><span className="lcd-k">拍號</span><span className="lcd-v">{meter ? `${meter[0]}/${meter[1]}` : '–'}</span></div>
-          {isRef ? (
-            <div className="lcd-cell note"><I.lock size={13} /><span>{referencePlaybackBlocked ? '參考譜僅供預覽' : '參考譜唯讀，可用合成音試聽'}</span></div>
-          ) : (
-            <div className="lcd-cell"><span className="lcd-k">調</span><span className="lcd-v">{summary?.key?.name ?? '–'}</span></div>
-          )}
+        <div className="pos" aria-live="off">
+          <span className="pos-bar" title="小節">{barTotal ? barIdx + 1 : '–'}<small>/{barTotal || '–'}</small></span>
+          <span className="pos-time" title="時間">{fmtPrecise(time)}</span>
+          <span title="速度"><NoteGlyph value={1} size={12} />{tempo ? Math.round(tempo) : '–'}</span>
+          <span title="拍號">{meter ? `${meter[0]}/${meter[1]}` : '–'}</span>
+          {isRef
+            ? <span className="pos-note" title={referencePlaybackBlocked ? '參考譜僅供預覽' : '參考譜唯讀，可用合成音試聽'}><I.lock size={12} /></span>
+            : <span title="調">{summary?.key?.name ?? '–'}</span>}
           {range && firstRangeBar != null && lastRangeBar != null && (
-            <div className="lcd-cell range">
-              <span className="lcd-k">範圍</span>
-              <span className="lcd-v">{!rangeFollowsScore ? `${firstRangeBar + 1} → ${lastRangeBar + 1}`
-                : firstRangeBar === lastRangeBar ? firstRangeBar + 1 : `${firstRangeBar + 1}–${lastRangeBar + 1}`}</span>
-              <button className="lcd-x" onClick={clearRange} aria-label="清除範圍" title="清除範圍"><I.close size={12} /></button>
-            </div>
+            <span className="pos-range" title="播放範圍">
+              <I.loop size={12} />{!rangeFollowsScore ? `${firstRangeBar + 1} → ${lastRangeBar + 1}`
+                : firstRangeBar === lastRangeBar ? firstRangeBar + 1 : `${firstRangeBar + 1}–${lastRangeBar + 1}`}
+              <button className="pos-x" onClick={clearRange} aria-label="清除範圍" title="清除範圍"><I.close size={11} /></button>
+            </span>
           )}
         </div>
 
         <div className="tgroup">
-          <label className="tfield" title="播放來源">
+          <label className="tfield bare" title="播放來源">
             <I.headphones />
             <select aria-label="播放來源" value={source} disabled={isRef || scoreOnly} onChange={(e) => changeSource(e.target.value)}>
               {!isRef && !scoreOnly && <option value="input">原曲</option>}
               {!isRef && !scoreOnly && stemNames.map((n) => <option key={n} value={n}>{sourceLabel(n)}</option>)}
-              <option value="synth">{referencePlaybackBlocked ? '參考譜僅供預覽' : playerReady ? '樂譜合成音' : '合成音載入中'}</option>
+              <option value="synth">{referencePlaybackBlocked ? '僅供預覽' : playerReady ? '合成音' : '合成音載入中'}</option>
             </select>
           </label>
-          <select className="tselect" aria-label="播放速度" title="播放速度" value={speed} onChange={(e) => changeSpeed(Number(e.target.value))}>
-            {SPEEDS.map((s) => <option key={s} value={s}>{Math.round(s * 100)}%</option>)}
+          <select className="tselect bare" aria-label="播放速度" title="播放速度" value={speed} onChange={(e) => changeSpeed(Number(e.target.value))}>
+            {(SPEEDS.includes(speed) ? SPEEDS : [...SPEEDS, speed].sort((a, b) => a - b))
+              .map((s) => <option key={s} value={s}>{Math.round(s * 100)}%</option>)}
           </select>
         </div>
 
         <span className="spacer" />
 
         {!isRef && !scoreOnly && (
-          <div className="tgroup">
-            <span className={`lowcount ${shownLows.length ? '' : 'none'}`} title="低信心音（橘色）"><I.warn />{shownLows.length}</span>
+          <div className="tgroup lows">
             <button className="tbtn" disabled={!shownLows.length} onClick={() => jumpLow(-1)} aria-label="上一個低信心音" title="上一個低信心音"><I.left /></button>
+            <span className={`lowcount ${shownLows.length ? '' : 'none'}`} title="低信心音（橘色），用左右箭頭逐一檢查"><I.warn />{shownLows.length}</span>
             <button className="tbtn" disabled={!shownLows.length} onClick={() => jumpLow(1)} aria-label="下一個低信心音" title="下一個低信心音"><I.right /></button>
           </div>
         )}
-        <div className="tgroup">
-          {loadedUrl === scoreUrl && staffOptions.length > 0 && <div className="seg" role="group" aria-label="譜表">
-            {staffOptions.map((mode) => (
-              <button key={mode} className={displayedStaff === mode ? 'on' : ''} aria-pressed={displayedStaff === mode}
-                title={mode === 'numbered' ? '以數字顯示單旋律譜' : undefined}
-                onClick={() => applyDisplay(mode, zoom)}>{STAFF[mode].label}</button>
-            ))}
-          </div>}
-          <div className="zoom">
-            <button className="tbtn" onClick={() => zoomStep(-1)} disabled={zoom <= ZOOMS[0]} aria-label="縮小" title="縮小"><I.zoomOut /></button>
-            <span className="mono">{Math.round(zoom * 100)}%</span>
-            <button className="tbtn" onClick={() => zoomStep(1)} disabled={zoom >= ZOOMS[ZOOMS.length - 1]} aria-label="放大" title="放大"><I.zoomIn /></button>
-          </div>
+        <div className="tgroup popwrap" onMouseLeave={() => setViewMenu(false)}>
+          <button className={`tbtn ${viewMenu ? 'on' : ''}`} onClick={() => setViewMenu((v) => !v)} aria-expanded={viewMenu}
+            aria-label="顯示" title="顯示：譜表與縮放"><I.eye /></button>
+          {viewMenu && (
+            <div className="pop" role="dialog" aria-label="顯示">
+              {loadedUrl === scoreUrl && staffOptions.length > 0 && <div className="pop-list" role="group" aria-label="譜表">
+                {staffOptions.map((mode) => (
+                  <button key={mode} className={displayedStaff === mode ? 'on' : ''} aria-pressed={displayedStaff === mode}
+                    title={mode === 'numbered' ? '以數字顯示單旋律譜' : undefined}
+                    onClick={() => applyDisplay(mode, zoom)}>{displayedStaff === mode ? <I.check /> : <span className="pop-ic" />}{STAFF[mode].label}</button>
+                ))}
+              </div>}
+              <div className="zoom">
+                <button className="tbtn" onClick={() => zoomStep(-1)} disabled={zoom <= ZOOMS[0]} aria-label="縮小" title="縮小"><I.zoomOut /></button>
+                <span className="mono">{Math.round(zoom * 100)}%</span>
+                <button className="tbtn" onClick={() => zoomStep(1)} disabled={zoom >= ZOOMS[ZOOMS.length - 1]} aria-label="放大" title="放大"><I.zoomIn /></button>
+              </div>
+            </div>
+          )}
         </div>
-        <div className="tgroup">
-          <button className={`tbtn text ${panel === 'edit' ? 'on' : ''}`} aria-pressed={panel === 'edit'} disabled={isRef}
+        <span className="tsep" />
+        <div className="tgroup tools">
+          <button className={`tbtn ${panel === 'edit' ? 'on' : ''}`} aria-pressed={panel === 'edit'} disabled={isRef}
             onClick={() => togglePanel('edit')} title="改音：逐音編輯" aria-label="改音">
             <I.edit />{corrDirty > 0 && <span className="count">{corrDirty}</span>}
           </button>
-          <button className={`tbtn text ${panel === 'region' ? 'on' : ''}`} aria-pressed={panel === 'region'} disabled={isRef}
+          <button className={`tbtn ${panel === 'region' ? 'on' : ''}`} aria-pressed={panel === 'region'} disabled={isRef}
             onClick={() => togglePanel('region')} title="選區：校正一段小節" aria-label="選區"><I.layers /></button>
-          {!scoreOnly && <button className={`tbtn text ${panel === 'align' ? 'on' : ''}`} aria-pressed={panel === 'align'} disabled={isRef}
+          {!scoreOnly && <button className={`tbtn ${panel === 'align' ? 'on' : ''}`} aria-pressed={panel === 'align'} disabled={isRef}
             onClick={() => togglePanel('align')} title={isRef ? '參考譜不與錄音同步' : '對齊：樂譜與錄音'} aria-label="對齊">
             <I.align />{(dirty || saved?.stale || alignError) && <span className={`dot ${alignError || saved?.stale ? 'bad' : ''}`} />}
           </button>}
-          <button className={`tbtn text ${panel === 'mix' ? 'on' : ''}`} aria-pressed={panel === 'mix'}
-            onClick={() => togglePanel('mix')} title="混音：各軌音量" aria-label="混音"><I.headphones /></button>
-          <button className={`tbtn text ${panel === 'export' ? 'on' : ''}`} aria-pressed={panel === 'export'}
-            onClick={() => togglePanel('export')} title="分譜與下載" aria-label="分譜"><I.download /></button>
+          <button className={`tbtn ${panel === 'mix' ? 'on' : ''}`} aria-pressed={panel === 'mix'}
+            onClick={() => togglePanel('mix')} title="混音：各軌音量" aria-label="混音"><I.sliders /></button>
+          <button className={`tbtn ${panel === 'practice' ? 'on' : ''}`} aria-pressed={panel === 'practice'}
+            onClick={() => togglePanel('practice')} title="練習：預備拍、速度訓練、調音器" aria-label="練習"><I.practice /></button>
+          <button className={`tbtn ${panel === 'export' ? 'on' : ''}`} aria-pressed={panel === 'export'}
+            onClick={() => togglePanel('export')} title="匯出與分譜" aria-label="匯出"><I.download /></button>
         </div>
       </div>
 
@@ -1271,66 +1322,57 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           } else setPlaying(false);
         }} />}
 
-      <div className={`ws-body ${panel ? 'has-insp' : ''}`}>
-        <aside className="rail" aria-label="樂譜與軌道">
-          <div className="rail-h">樂譜</div>
-          <button className={`rail-row ${view === 'tx' ? 'sel' : ''}`} aria-pressed={view === 'tx'} onClick={() => switchView('tx')}>
-            <I.score /><span className="rr-main"><span className="rr-name">{scoreOnly ? '匯入樂譜' : '轉譜結果'}</span><span className="rr-meta">{scoreOnly ? project.meta.filename : transcriptionFile && exportFilename(project.meta.name, transcriptionFile)}</span></span>
-          </button>
-          {project.meta.original && <a className="rail-row" href={api.fileUrl(pid, encPath(project.meta.original))}
-            download={project.meta.filename}><I.download />下載原始檔</a>}
-          {fixedPath && (
-            <button className={`rail-row ${view === 'fixed' ? 'sel' : ''}`} aria-pressed={view === 'fixed'} onClick={() => switchView('fixed')}>
-              <I.corrected />
-              <span className="rr-main"><span className="rr-name">修正版</span>
-                <span className={`rr-meta ${fixedStale ? 'warn' : ''}`}>{fixedStale ? '譜面待更新' : '已儲存的修改'}</span></span>
+      <div className={`ws-body ${panel ? "has-insp" : ""} ${railOpen ? "" : "no-rail"}`}>
+        <aside className="rail" aria-label="樂譜與軌道" hidden={!railOpen}>
+          <div className="popwrap rail-src" onMouseLeave={() => setSourceMenu(false)}>
+            <button className="rail-pick" onClick={() => setSourceMenu((v) => !v)} aria-expanded={sourceMenu} title="切換樂譜版本">
+              {isRef ? <I.book /> : view === 'fixed' ? <I.corrected /> : <I.score />}
+              <span className="rr-name">{isRef ? '參考譜' : view === 'fixed' ? '修正版' : scoreOnly ? '匯入樂譜' : '轉譜結果'}</span>
+              {view === 'fixed' && fixedStale && <I.warn size={12} className="warn" />}
+              <I.chevronDown size={12} />
             </button>
-          )}
-          {reference ? (
-            <button className={`rail-row ${isRef ? 'sel' : ''}`} aria-pressed={isRef} onClick={() => switchView('ref')} title={reference.filename}>
-              <I.book />
-              <span className="rr-main"><span className="rr-name">參考譜</span><span className="rr-meta">{reference.filename}</span></span>
-              <I.lock size={12} className="rr-end" />
-            </button>
-          ) : (
-            <button className="rail-row add" disabled={attaching} onClick={() => refInput.current?.click()}>
-              <I.plus /><span className="rr-main"><span className="rr-name">{attaching ? '上傳中…' : '附加參考譜'}</span>
-                <span className="rr-meta">Guitar Pro、MusicXML</span></span>
-            </button>
-          )}
-          {isRef && reference && (
-            <>
-              <button className="rail-row add" disabled={attaching} onClick={() => refInput.current?.click()}>
-                <I.refresh />更換參考譜
-              </button>
-              <button className="rail-row add" disabled={attaching} onClick={() => void removeReference()}>
-                <I.trash />移除參考譜
-              </button>
-            </>
-          )}
-          {(isRef || !reference) && <button className="rail-row add" onClick={onImportScore}><I.file />從 PDF 加入參考譜</button>}
+            {sourceMenu && (
+              <div className="pop" role="menu" aria-label="樂譜版本">
+                <div className="pop-list">
+                  <button role="menuitem" className={view === 'tx' ? 'on' : ''} onClick={() => { switchView('tx'); setSourceMenu(false); }}>
+                    <I.score />{scoreOnly ? '匯入樂譜' : '轉譜結果'}</button>
+                  {fixedPath && <button role="menuitem" className={view === 'fixed' ? 'on' : ''} onClick={() => { switchView('fixed'); setSourceMenu(false); }}
+                    title={fixedStale ? '譜面待更新' : '已儲存的修改'}><I.corrected />修正版</button>}
+                  {reference && <button role="menuitem" className={isRef ? 'on' : ''} onClick={() => { switchView('ref'); setSourceMenu(false); }}
+                    title={reference.filename}><I.book />參考譜</button>}
+                </div>
+                <div className="pop-list sub">
+                  <button role="menuitem" disabled={attaching} onClick={() => { refInput.current?.click(); setSourceMenu(false); }}
+                    title="Guitar Pro、MusicXML">{reference ? <I.refresh /> : <I.plus />}{attaching ? '上傳中…' : reference ? '更換參考譜' : '附加參考譜'}</button>
+                  <button role="menuitem" onClick={() => { onImportScore(); setSourceMenu(false); }}><I.file />從 PDF 加入參考譜</button>
+                  {reference && <button role="menuitem" disabled={attaching} onClick={() => { void removeReference(); setSourceMenu(false); }}><I.trash />移除參考譜</button>}
+                  {project.meta.original && <a role="menuitem" href={api.fileUrl(pid, encPath(project.meta.original))}
+                    download={project.meta.filename}><I.download />下載原始檔</a>}
+                </div>
+              </div>
+            )}
+          </div>
           <input ref={refInput} type="file" accept={REFERENCE_FORMATS.join(',')} aria-label="附加參考譜" hidden
             onChange={(e) => void attach(e.target.files?.[0])} />
           {attachError && <div className="msg bad rail-msg" role="alert"><I.error />{attachError}</div>}
 
-          <div className="rail-h">軌道</div>
-          <button className={`rail-row ${visible === null ? 'sel' : ''}`} aria-pressed={visible === null} onClick={() => show(null)}>
-            <I.layers /><span className="rr-main"><span className="rr-name">全部軌道</span><span className="rr-meta">{tracks.length} 軌</span></span>
+          <button className={`rail-row ${visible === null ? 'sel' : ''}`} aria-pressed={visible === null} onClick={() => show(null)}
+            title={`全部軌道（${tracks.length} 軌）`}>
+            <I.layers /><span className="rr-name">全部軌道</span>
           </button>
           {tracks.map((t) => {
             const sel = visible?.length === 1 && visible[0] === t.index;
             const low = trackLow(t.name);
             return (
               <button key={t.index} className={`rail-row ${sel ? 'sel' : ''} ${visible && visible.length > 1 && visible.includes(t.index) ? 'part' : ''}`}
-                aria-pressed={sel} onClick={() => show([t.index])} title={t.name}>
+                aria-pressed={sel} onClick={() => show([t.index])} title={`${t.name}・${trackMeta(t)}`}>
                 {familyIcon(t.family)}
-                <span className="rr-main"><span className="rr-name">{t.name}</span><span className="rr-meta">{trackMeta(t)}</span></span>
+                <span className="rr-name">{tracks.filter((o) => o.family === t.family).length > 1 ? t.name : familyLabel(t.family) || t.name}</span>
                 {low != null && <span className="rr-low" title="低信心音比例">{low}%</span>}
               </button>
             );
           })}
         </aside>
-
         <div className="stage">
           {!panel && reviewNotice}
           {loadError && <div className="msg bad stage-msg" role="alert"><I.error />{loadError}</div>}
@@ -1487,6 +1529,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               })}
             </section>
           </div>}
+          <div className="insp-body" hidden={panel !== 'practice'}>
+            <PracticePanel countIn={countIn} onCountIn={setCountIn} playing={playing} hasRange={!!range} loop={loop}
+              time={time} speed={speed} onSpeed={changeSpeed} onLoop={setLoop} />
+          </div>
           <div className="insp-body" hidden={panel !== 'export'}>
             <div className="al">
               <label className="al">

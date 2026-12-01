@@ -522,3 +522,61 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .stage-busy { display: inline-flex; align-items: center; gap: 6px; }
 .insp-title { margin: 0; align-self: center; padding: 0 14px; font-size: 13px; font-weight: 600; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .heartbeat i, .bone, .sk-staff { animation: none; } }
+
+/* ---- Compact review header (one row) ---- */
+.transport { flex-wrap: nowrap; height: 44px; padding: 0 8px; gap: 10px; overflow: hidden; }
+.transport .tgroup { flex-shrink: 0; }
+.tbtn.play { width: 32px; height: 32px; border-radius: 50%; }
+.tsep { width: 1px; height: 20px; background: var(--line-2); flex-shrink: 0; }
+.pos { display: flex; align-items: baseline; gap: 14px; min-width: 0; overflow: hidden; white-space: nowrap;
+  font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pos > span { display: inline-flex; align-items: center; gap: 3px; }
+.pos-bar { font-size: 15px; font-weight: 700; color: var(--ink); }
+.pos-bar small { font-size: 11px; font-weight: 400; color: var(--faint); margin-left: 1px; }
+.pos-time { color: var(--ink); min-width: 62px; }
+.pos-note svg { color: var(--faint); }
+.pos-range { color: var(--accent); font-weight: 600; }
+.pos-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-left: 2px;
+  border: 0; border-radius: 3px; background: none; color: var(--faint); cursor: pointer; }
+.pos-x:hover { background: var(--hover); color: var(--ink); }
+.tfield.bare, .tselect.bare { border-color: transparent; background: transparent; }
+.tfield.bare:hover, .tselect.bare:hover { background: var(--hover); }
+.tselect.bare { height: 28px; padding: 0 4px; color: var(--muted); }
+.lows .lowcount { padding: 0 2px; }
+.tools .tbtn { width: 30px; padding: 0; }
+.popwrap { position: relative; }
+.pop { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; min-width: 180px; padding: 6px;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); }
+.pop-list { display: flex; flex-direction: column; }
+.pop-list + .pop-list, .pop-list + .zoom { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.pop-list > button, .pop-list > a { font: inherit; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px;
+  border: 0; border-radius: 5px; background: none; color: var(--ink); text-align: left; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.pop-list > button:hover:not(:disabled), .pop-list > a:hover { background: var(--hover); }
+.pop-list > button.on { color: var(--accent); }
+.pop-list > button:disabled { opacity: 0.45; cursor: default; }
+.pop-list > button svg, .pop-list > a svg { color: var(--muted); flex-shrink: 0; }
+.pop-list > button.on svg { color: var(--accent); }
+.pop-list.sub > button, .pop-list.sub > a { color: var(--muted); font-size: 12.5px; }
+.pop-ic { width: 16px; flex-shrink: 0; }
+.pop .zoom { justify-content: space-between; }
+
+/* ---- Thin timeline ---- */
+.timeline { height: 40px; }
+
+/* ---- Compact rail ---- */
+.ws-body { grid-template-columns: 176px minmax(0, 1fr); }
+.ws-body.has-insp { grid-template-columns: 176px minmax(0, 1fr) 340px; }
+.ws-body.no-rail { grid-template-columns: minmax(0, 1fr); }
+.ws-body.no-rail.has-insp { grid-template-columns: minmax(0, 1fr) 340px; }
+.rail { padding: 6px 0 12px; gap: 1px; }
+.rail-src { padding: 0 8px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.rail-src .pop { left: 8px; right: auto; min-width: 220px; }
+.rail-pick { font: inherit; display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px;
+  border: 0; border-radius: 6px; background: none; color: var(--ink); cursor: pointer; text-align: left; }
+.rail-pick:hover { background: var(--hover); }
+.rail-pick .rr-name { flex: 1; font-weight: 600; }
+.rail-pick svg { color: var(--muted); flex-shrink: 0; }
+.rail-pick svg.warn { color: var(--warn); }
+.rail-row { padding: 0 14px; height: 32px; gap: 10px; }
+.rail-row .rr-name { flex: 1; min-width: 0; }
+.rr-low { font-size: 11px; font-weight: 500; }

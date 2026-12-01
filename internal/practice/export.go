@@ -14,8 +14,8 @@ import (
 	"strings"
 )
 
-var ErrOptions = errors.New("invalid accompaniment options")
-var ErrNoStems = errors.New("project has no separated audio")
+var ErrOptions = errors.New("伴奏設定無效")
+var ErrNoStems = errors.New("這個專案還沒有分軌音訊")
 
 type Options struct {
 	Omit      []string `json:"omit"`
@@ -34,17 +34,17 @@ type Result struct {
 
 func Export(ctx context.Context, project, output, appRoot string, options Options) (Result, error) {
 	if options.Format != "wav" && options.Format != "mp3" {
-		return Result{}, fmt.Errorf("%w: format must be wav or mp3", ErrOptions)
+		return Result{}, fmt.Errorf("%w：格式只能是 WAV 或 MP3", ErrOptions)
 	}
 	speed := 1.0
 	if options.Speed != nil {
 		speed = *options.Speed
 	}
 	if math.IsNaN(speed) || speed < 0.5 || speed > 1 {
-		return Result{}, fmt.Errorf("%w: speed must be between 0.5 and 1", ErrOptions)
+		return Result{}, fmt.Errorf("%w：速度必須介於 50%% 到 100%%", ErrOptions)
 	}
 	if options.Semitones < -12 || options.Semitones > 12 {
-		return Result{}, fmt.Errorf("%w: transposition must be between -12 and 12 semitones", ErrOptions)
+		return Result{}, fmt.Errorf("%w：移調必須介於 -12 到 +12 半音", ErrOptions)
 	}
 	stemsDir := filepath.Join(project, "run", "stems")
 	stems, err := projectStems(stemsDir)
@@ -53,12 +53,12 @@ func Export(ctx context.Context, project, output, appRoot string, options Option
 	}
 	for _, stem := range options.Omit {
 		if !slices.Contains(stems, stem) {
-			return Result{}, fmt.Errorf("%w: stem %q is unavailable", ErrOptions, stem)
+			return Result{}, fmt.Errorf("%w：沒有 %q 分軌", ErrOptions, stem)
 		}
 	}
 	stems = slices.DeleteFunc(stems, func(stem string) bool { return slices.Contains(options.Omit, stem) })
 	if len(stems) == 0 {
-		return Result{}, fmt.Errorf("%w: keep at least one stem", ErrOptions)
+		return Result{}, fmt.Errorf("%w：至少要保留一個分軌", ErrOptions)
 	}
 	ffmpeg, err := findFFmpeg(appRoot)
 	if err != nil {

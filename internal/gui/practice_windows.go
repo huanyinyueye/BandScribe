@@ -54,7 +54,7 @@ func (server *Server) exportBackingTrack(r *http.Request) (any, error) {
 	case errors.Is(err, practice.ErrNoStems):
 		return nil, apiError(http.StatusConflict, "這個專案還沒有分軌音訊，請先完成轉譜")
 	case errors.Is(err, practice.ErrOptions):
-		return nil, apiError(http.StatusBadRequest, "伴奏設定無效："+err.Error())
+		return nil, apiError(http.StatusBadRequest, err.Error())
 	case err != nil:
 		return nil, err
 	}

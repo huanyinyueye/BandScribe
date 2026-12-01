@@ -19,6 +19,7 @@ type Options struct {
 	MoveWeight       float64
 	StringJumpWeight float64
 	PauseReset       float64
+	ExactOnsets      bool
 }
 
 func DefaultOptions() Options {
@@ -114,7 +115,7 @@ func reduceChord(notes []transcription.Note, tuning Tuning, options Options) ([]
 	kept := make([]transcription.Note, 0, len(notes))
 	var dropped []transcription.Note
 	for _, note := range byPitch {
-		if len(kept) == 0 || kept[len(kept)-1].Pitch != note.Pitch {
+		if options.ExactOnsets || len(kept) == 0 || kept[len(kept)-1].Pitch != note.Pitch {
 			kept = append(kept, note)
 		} else if previous := &kept[len(kept)-1]; note.Confidence > previous.Confidence {
 			dropped = append(dropped, *previous)
@@ -160,9 +161,13 @@ func Assign(notes []transcription.Note, tuning Tuning, options Options) Result {
 	transcription.Sort(ordered)
 	result := Result{Notes: make([]transcription.Note, 0, len(notes)), Unplaced: []transcription.Note{}}
 	var chords []chord
+	onsetTolerance := 0.03
+	if options.ExactOnsets {
+		onsetTolerance = 0
+	}
 	for start, end := 0, 0; start < len(ordered); start = end {
 		end = start + 1
-		for end < len(ordered) && ordered[end].Onset-ordered[start].Onset <= 0.03 {
+		for end < len(ordered) && ordered[end].Onset-ordered[start].Onset <= onsetTolerance {
 			end++
 		}
 		kept, fingerings, dropped := reduceChord(ordered[start:end], tuning, options)

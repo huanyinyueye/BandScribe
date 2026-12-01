@@ -58,20 +58,23 @@ func (b Bar) LengthQ() rat.Q { return b.BeatQ().Mul(rat.Int(int64(b.Numerator)))
 func (b Bar) EndQ() rat.Q    { return b.StartQ.Add(b.LengthQ()) }
 
 type Note struct {
-	Bar      int
-	PosQ     rat.Q
-	DurQ     rat.Q
-	Pitch    int
-	Velocity int
-	Conf     float64
-	LowConf  bool
-	Sources  []string
-	String   *int // 1 = highest string
-	Fret     *int
-	Flags    []string
-	Onset    float64
-	Offset   float64
-	Voice    int
+	Bar                 int
+	PosQ                rat.Q
+	DurQ                rat.Q
+	Pitch               int
+	Velocity            int
+	Conf                float64
+	LowConf             bool
+	Sources             []string
+	String              *int // 1 = highest string
+	Fret                *int
+	Flags               []string
+	Onset               float64
+	Offset              float64
+	Voice               int
+	Lyric               *Lyric
+	Techniques          []Technique
+	TechniqueCandidates []TechniqueCandidate
 }
 
 func (n Note) VoiceNumber() int {
@@ -127,6 +130,8 @@ type Track struct {
 	Notes       []Note
 	Grid        map[[2]int]int // (bar, beat) -> subdivisions per beat
 	Info        map[string]any
+	Capo        int
+	Chords      []Chord
 }
 
 // TuningName is info["tuning_name"], or "" when absent.
@@ -184,20 +189,23 @@ type rawBar struct {
 }
 
 type rawNote struct {
-	Bar      int      `json:"bar"`
-	PosQ     string   `json:"pos_q"`
-	DurQ     string   `json:"dur_q"`
-	Pitch    int      `json:"pitch"`
-	Velocity int      `json:"velocity"`
-	Conf     float64  `json:"conf"`
-	LowConf  bool     `json:"low_conf"`
-	Sources  []string `json:"sources"`
-	String   *int     `json:"string"`
-	Fret     *int     `json:"fret"`
-	Flags    []string `json:"flags"`
-	Onset    float64  `json:"onset"`
-	Offset   float64  `json:"offset"`
-	Voice    int      `json:"voice,omitempty"`
+	Bar                 int                  `json:"bar"`
+	PosQ                string               `json:"pos_q"`
+	DurQ                string               `json:"dur_q"`
+	Pitch               int                  `json:"pitch"`
+	Velocity            int                  `json:"velocity"`
+	Conf                float64              `json:"conf"`
+	LowConf             bool                 `json:"low_conf"`
+	Sources             []string             `json:"sources"`
+	String              *int                 `json:"string"`
+	Fret                *int                 `json:"fret"`
+	Flags               []string             `json:"flags"`
+	Onset               float64              `json:"onset"`
+	Offset              float64              `json:"offset"`
+	Voice               int                  `json:"voice,omitempty"`
+	Lyric               *Lyric               `json:"lyric,omitempty"`
+	Techniques          []Technique          `json:"techniques,omitempty"`
+	TechniqueCandidates []TechniqueCandidate `json:"technique_candidates,omitempty"`
 }
 
 type rawTrack struct {
@@ -211,6 +219,8 @@ type rawTrack struct {
 	Info        map[string]any `json:"info"`
 	Grid        [][3]int       `json:"grid"`
 	Notes       []rawNote      `json:"notes"`
+	Capo        int            `json:"capo,omitempty"`
+	Chords      []Chord        `json:"chords,omitempty"`
 }
 
 type rawScore struct {
@@ -259,7 +269,15 @@ func Parse(data []byte) (*Score, error) {
 		}
 		tr := Track{ID: t.ID, Name: t.Name, Family: t.Family, Kind: t.Kind,
 			MidiProgram: t.MidiProgram, TuningKey: t.TuningKey, Tuning: t.Tuning,
-			Grid: map[[2]int]int{}, Info: t.Info}
+			Grid: map[[2]int]int{}, Info: t.Info, Capo: t.Capo, Chords: t.Chords}
+		if tr.Capo < 0 || tr.Capo > 24 || (tr.Capo != 0 && tr.Kind != "tab") {
+			return nil, fmt.Errorf("track %s: invalid capo %d", tr.ID, tr.Capo)
+		}
+		for _, chord := range tr.Chords {
+			if err := chord.Validate(tr, s.Bars); err != nil {
+				return nil, fmt.Errorf("track %s: %w", tr.ID, err)
+			}
+		}
 		if tr.Info == nil {
 			tr.Info = map[string]any{}
 		}
@@ -281,8 +299,20 @@ func Parse(data []byte) (*Score, error) {
 			if n.Voice < 0 || n.Voice > 2 {
 				return nil, fmt.Errorf("track %s note %d: voice %d out of range", t.ID, i, n.Voice)
 			}
+			if n.Lyric != nil {
+				if err := n.Lyric.Validate(); err != nil {
+					return nil, fmt.Errorf("track %s note %d: %w", t.ID, i, err)
+				}
+			}
+			if err := ValidateTechniques(n.Techniques); err != nil {
+				return nil, fmt.Errorf("track %s note %d: %w", t.ID, i, err)
+			}
+			if err := ValidateTechniqueCandidates(n.TechniqueCandidates); err != nil {
+				return nil, fmt.Errorf("track %s note %d: %w", t.ID, i, err)
+			}
 			tr.Notes = append(tr.Notes, Note{n.Bar, pos, dur, n.Pitch, n.Velocity, n.Conf,
-				n.LowConf, n.Sources, n.String, n.Fret, n.Flags, n.Onset, n.Offset, n.Voice})
+				n.LowConf, n.Sources, n.String, n.Fret, n.Flags, n.Onset, n.Offset, n.Voice,
+				n.Lyric, n.Techniques, n.TechniqueCandidates})
 		}
 		s.Tracks = append(s.Tracks, tr)
 	}
@@ -312,11 +342,13 @@ func (s Score) MarshalJSON() ([]byte, error) {
 			return slices.Compare(first[:], second[:])
 		})
 		raw := rawTrack{track.ID, track.Name, track.Family, track.Kind, track.MidiProgram,
-			track.TuningKey, array(track.Tuning), object(track.Info), grid, make([]rawNote, 0, len(track.Notes))}
+			track.TuningKey, array(track.Tuning), object(track.Info), grid, make([]rawNote, 0, len(track.Notes)),
+			track.Capo, track.Chords}
 		for _, note := range track.Notes {
 			raw.Notes = append(raw.Notes, rawNote{note.Bar, note.PosQ.String(), note.DurQ.String(), note.Pitch,
 				note.Velocity, pyfmt.Round(note.Conf, 4), note.LowConf, array(note.Sources), note.String,
-				note.Fret, array(note.Flags), pyfmt.Round(note.Onset, 4), pyfmt.Round(note.Offset, 4), note.Voice})
+				note.Fret, array(note.Flags), pyfmt.Round(note.Onset, 4), pyfmt.Round(note.Offset, 4), note.Voice,
+				note.Lyric, note.Techniques, note.TechniqueCandidates})
 		}
 		data.Tracks = append(data.Tracks, raw)
 	}

@@ -60,6 +60,13 @@ type run struct {
 }
 
 func (rt *Runtime) Run(ctx context.Context, source, out string, config Config, progress Progress) (string, error) {
+	if config.InstrumentSettings != nil {
+		var err error
+		config, err = config.WithInstrumentSettings(*config.InstrumentSettings)
+		if err != nil {
+			return "", err
+		}
+	}
 	if err := config.Validate(); err != nil {
 		return "", err
 	}
@@ -183,6 +190,7 @@ func (run *run) execute(source string) error {
 	if err != nil {
 		return err
 	}
+	run.config.applyInstrumentArrangement(result)
 	return run.finishScore(result, input)
 }
 

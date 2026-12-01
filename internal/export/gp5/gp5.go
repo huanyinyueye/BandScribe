@@ -438,11 +438,15 @@ func (w *writer) emptyVoice() {
 
 func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report, previous map[*score.Note]position) error {
 	var flags byte
+	tap := !lb.Rest && beatTap(lb)
 	if lb.Dots != 0 {
 		flags |= 0x01
 	}
 	if lb.Text != "" {
 		flags |= 0x04
+	}
+	if tap {
+		flags |= 0x08
 	}
 	if mix {
 		flags |= 0x10
@@ -469,6 +473,9 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report,
 	}
 	if lb.Text != "" {
 		w.intByteSizeString(lb.Text)
+	}
+	if tap {
+		w.raw([]byte{0x20, 0, 1})
 	}
 	if mix {
 		w.raw(bytes.Repeat([]byte{0xff}, 23)) // instrument, RSE instrument, volume..tremolo unchanged
@@ -509,13 +516,17 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report,
 		vel := min(127, max(15, p.note.Velocity))
 		flags := byte(0x20)
 		marks := lb.Articulations(p.note)
+		effects := effectsFor(lb, p.note)
 		switch marks.Accent {
 		case score.AccentNormal:
 			flags |= 0x40
 		case score.AccentMarcato:
 			flags |= 0x02
 		}
-		if marks.Staccato {
+		if effects.ghost {
+			flags |= 0x04
+		}
+		if effects.primary != 0 || effects.secondary != 0 {
 			flags |= 0x08
 		}
 		if vel != defaultVelocity {
@@ -525,6 +536,8 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report,
 		tied := lb.IsTied(p.note)
 		if tied {
 			typ = 2
+		} else if effects.dead {
+			typ = 3
 		}
 		w.raw([]byte{flags, typ})
 		if vel != defaultVelocity {
@@ -538,8 +551,8 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report,
 			return err
 		}
 		w.raw([]byte{0})
-		if marks.Staccato {
-			w.raw([]byte{0, 0x01})
+		if flags&0x08 != 0 {
+			w.writeNoteEffects(effects, p.note.Pitch)
 		}
 	}
 	w.raw([]byte{0, 0})

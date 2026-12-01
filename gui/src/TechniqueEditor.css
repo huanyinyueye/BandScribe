@@ -1,0 +1,30 @@
+.technique-editor {
+  padding: 0.5rem 0;
+}
+
+.technique-editor summary {
+  cursor: pointer;
+}
+
+.technique-editor fieldset {
+  border: 0;
+  padding: 0.5rem 0 0;
+  margin: 0;
+}
+
+.technique-editor .technique-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0.5rem;
+}
+
+.technique-editor label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.technique-editor input[type="number"] {
+  inline-size: 5rem;
+}

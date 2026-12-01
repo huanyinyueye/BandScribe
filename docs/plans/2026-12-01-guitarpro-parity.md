@@ -191,10 +191,10 @@ Claude 在另一個 worktree 平行工作：`D:\Music\BandScribe\.cache\worktree
 | 批 | 狀態 | commit | E2E 紀錄 | 備註 |
 | --- | --- | --- | --- | --- |
 | 1 時間結構 | 修訂與雙曲驗收通過，段落模型待驗 | 本提交 | [時間結構驗收](../e2e/2026-12-02-score-timing/result.md) | `GET /api/projects/{project}/review/score[/history\|/sections]`；`POST …/review/score/{edit,undo,export}`；`bandscribe-cli score query\|sections\|edit\|undo\|history\|export <project-dir>` |
-| 2 奏法 | 未開始 | | | |
-| 3 移調、和弦、歌詞 | 未開始 | | | |
+| 2 奏法 | Codex 用量用完時未完成；資料模型、匯出、編輯操作已寫；模型偵測評估 P/R 0%，不自動寫譜 | 檢查點 | [奏法模型評估](../e2e/2026-12-02-technique-model-evaluation/result.md) | 2026-12-02 00:4x 由 Claude 接手（分支 claude/guitarpro-ui） |
+| 3 移調、和弦、歌詞 | 操作已寫（transpose-song、set-tuning、set-chord、apply-chords、set-lyric、paste-lyrics），未驗證 | 檢查點 | | 由 Claude 接手 |
 | 4 PDF | 未開始 | | | |
-| 5 播放與練習 | 未開始 | | | |
+| 5 播放與練習 | 伴奏輸出與 SoundFont 下載後端已寫，未接路由；瀏覽器端由 Claude 完成 | 檢查點 | | 由 Claude 接手 |
 | 6 AI native CLI | 未開始 | | | |
-| 7 團譜各樂器與設定 | 未開始 | | | |
+| 7 團譜各樂器與設定 | instrumentsettings 與轉譜設定接線已寫，未接路由與設定頁 | 檢查點 | | 由 Claude 接手 |
 | 8 GP 細項補齊 | 未開始 | | | |

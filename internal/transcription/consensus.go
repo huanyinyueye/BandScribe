@@ -11,6 +11,11 @@ const (
 	primaryOnly   = 0.45
 	secondaryOnly = 0.35
 	singleBackend = 0.8
+	// ADTOF is the second drum opinion and its peak activation is already a calibrated
+	// probability: on a synthetic Sonivox render of a 1816-hit song, ADTOF-only hits with
+	// activation >= 0.5 were 92% correct, yet 0.35x pushed every one of them under the 0.5
+	// low-confidence line (docs/e2e/2026-12-02-drums/result.md). Keep the activation as is.
+	drumSecondaryOnly = 1.0
 )
 
 type ConsensusStats struct {
@@ -146,7 +151,11 @@ func combine(primary, secondary []Note, pairs []Pair, dropUnconfirmed, drums boo
 	}
 	if !dropUnconfirmed {
 		out = appendUnmatched(out, primary, usedPrimary, primaryOnly)
-		out = appendUnmatched(out, secondary, usedSecondary, secondaryOnly)
+		scale := secondaryOnly
+		if drums {
+			scale = drumSecondaryOnly
+		}
+		out = appendUnmatched(out, secondary, usedSecondary, scale)
 	}
 	Sort(out)
 	return out, ConsensusStats{

@@ -580,3 +580,17 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .rail-row { padding: 0 14px; height: 32px; gap: 10px; }
 .rail-row .rr-name { flex: 1; min-width: 0; }
 .rr-low { font-size: 11px; font-weight: 500; }
+
+/* ---- Narrow windows: the drawer floats over the score, the rail steps aside ---- */
+@media (max-width: 1100px) {
+  .ws-body { position: relative; }
+  .ws-body.has-insp { grid-template-columns: 176px minmax(0, 1fr); }
+  .ws-body.no-rail.has-insp { grid-template-columns: minmax(0, 1fr); }
+  .ws-body.has-insp > .insp { position: absolute; top: 0; right: 0; bottom: 0; width: min(340px, 92%); z-index: 20;
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.35); }
+}
+@media (max-width: 900px) {
+  .ws-body, .ws-body.has-insp { grid-template-columns: minmax(0, 1fr); }
+  .ws-body > .rail { display: none; }
+  .pos > span:nth-child(n + 3):not(.pos-range) { display: none; }
+}

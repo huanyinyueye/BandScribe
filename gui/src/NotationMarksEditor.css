@@ -1,0 +1,57 @@
+.notation-marks fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.notation-marks .nm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink);
+}
+
+.notation-marks .nm-gap {
+  inline-size: 8px;
+}
+
+.notation-marks select,
+.notation-marks input[type="text"],
+.notation-marks input[type="number"] {
+  font: inherit;
+  font-size: 13px;
+  height: 26px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.notation-marks input[type="number"] {
+  inline-size: 4.5rem;
+}
+
+.notation-marks input[type="text"] {
+  flex: 1;
+  min-inline-size: 8rem;
+}
+
+.notation-marks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.dyn-glyph {
+  font-family: "Times New Roman", Georgia, serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}

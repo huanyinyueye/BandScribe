@@ -92,8 +92,13 @@ func (rt *Runtime) Close() {
 	rt.dsp.Close()
 }
 
+// Config is the profile's defaults with the user's saved instrument settings applied.
 func (rt *Runtime) Config(profile string) (Config, error) {
-	return LoadConfig(filepath.Join(rt.assets, "defaults.yaml"), profile)
+	config, err := LoadConfig(filepath.Join(rt.assets, "defaults.yaml"), profile)
+	if err != nil {
+		return config, err
+	}
+	return config.withSavedInstrumentSettings()
 }
 
 func (rt *Runtime) DefaultProfile() string {

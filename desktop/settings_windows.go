@@ -80,6 +80,9 @@ func (app *desktopApp) settingsView(c *ui.Context) {
 				options = append(options, selectOption{item.Key, item.Name})
 			}
 		}
+		if len(cfg.CustomStrings[tuning.instrument]) > 0 {
+			options = append(options, selectOption{"custom", "自訂（樂器設定）"})
+		}
 		ui.Text(c, label)
 		choice(c, label, *tuning.key, options, disabled, func(value string) { *tuning.key = value }).MaxWidth(390)
 	}

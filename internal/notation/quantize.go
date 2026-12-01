@@ -78,7 +78,7 @@ func snap(bars []score.Bar, position location, grid map[[2]int]int) rat.Q {
 	return bar.StartQ.Add(rat.Int(int64(position.beat)).Add(rat.New(ticks, int64(steps))).Mul(bar.BeatQ()))
 }
 
-func chooseGrids(bars []score.Bar, locations []location) map[[2]int]int {
+func chooseGrids(bars []score.Bar, locations []location, gridsFor func(int) []subdivision) map[[2]int]int {
 	cells := make(map[[2]int][]float64)
 	for _, position := range locations {
 		cell := position.cell()
@@ -130,11 +130,18 @@ func sumShifts(shifts []float64) float64 {
 
 func Quantize(notes []transcription.Note, bars []score.Bar, tempo analysis.TempoMap,
 	drums bool, lowConfidence float64) ([]score.Note, map[[2]int]int, QuantizeStats) {
+	return QuantizeWith(notes, bars, tempo, drums, lowConfidence, Preference{})
+}
+
+// QuantizeWith is Quantize restricted to the grids a per-instrument
+// preference allows.
+func QuantizeWith(notes []transcription.Note, bars []score.Bar, tempo analysis.TempoMap,
+	drums bool, lowConfidence float64, preference Preference) ([]score.Note, map[[2]int]int, QuantizeStats) {
 	locations := make([]location, len(notes))
 	for index, note := range notes {
 		locations[index] = locate(bars, tempo.TimeToBeat(note.Onset))
 	}
-	grid := chooseGrids(bars, locations)
+	grid := chooseGrids(bars, locations, preference.grids)
 	out := make([]score.Note, 0, len(notes))
 	stats := QuantizeStats{NotesIn: len(notes)}
 	if len(notes) == 0 {

@@ -147,7 +147,11 @@ func (config Config) Validate() error {
 		}
 	}
 	for _, tuning := range []struct{ key, family string }{{config.GuitarTuning, "guitar"}, {config.BassTuning, "bass"}} {
-		if tuning.key != "auto" {
+		if tuning.key == "custom" {
+			if len(config.CustomStrings[tuning.family]) == 0 {
+				return fmt.Errorf("%s: custom tuning needs strings from the instrument settings", tuning.family)
+			}
+		} else if tuning.key != "auto" {
 			if _, err := tab.Lookup(tuning.key, tuning.family); err != nil {
 				return err
 			}

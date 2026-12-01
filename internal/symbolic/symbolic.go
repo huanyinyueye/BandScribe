@@ -25,6 +25,11 @@ type Config struct {
 	BassTuning         string             `json:"bass_tuning"`
 	MaxSpan            int                `json:"max_span"`
 	GuitarDP           map[string]float64 `json:"guitar_dp"`
+	// Per-family preferences from the instrument settings. CustomStrings is
+	// read when a family's tuning key is "custom" (MIDI, highest first).
+	CustomStrings map[string][]int               `json:"custom_strings,omitempty"`
+	Capo          map[string]int                 `json:"capo,omitempty"`
+	Quantization  map[string]notation.Preference `json:"quantization,omitempty"`
 }
 
 type Input struct {
@@ -185,6 +190,7 @@ type tabDetails struct {
 	Weights       any       `json:"dp_weights"`
 	Unplaced      int       `json:"unplaced"`
 	Strings       []int     `json:"strings"`
+	Capo          int       `json:"capo,omitempty"`
 }
 
 func (result *Result) assignTab(cfg Config) (map[string]tabDetails, error) {
@@ -204,6 +210,11 @@ func (result *Result) assignTab(cfg Config) (map[string]tabDetails, error) {
 			tuning = suggestion.Tuning
 			details.Reason = &suggestion.Reason
 			details.AmbiguousWith = &suggestion.AmbiguousWith
+		} else if setting.key == "custom" {
+			tuning = tab.Tuning{Key: "custom", Name: "Custom", Instrument: setting.family, Strings: slices.Clone(cfg.CustomStrings[setting.family])}
+			if len(tuning.Strings) == 0 {
+				return nil, fmt.Errorf("%s: custom tuning has no strings", setting.family)
+			}
 		} else {
 			var err error
 			tuning, err = tab.Lookup(setting.key, setting.family)
@@ -213,6 +224,17 @@ func (result *Result) assignTab(cfg Config) (map[string]tabDetails, error) {
 		}
 		options := tab.DefaultOptions()
 		options.MaxSpan = cfg.MaxSpan
+		openStrings := tuning.Strings
+		if capo := cfg.Capo[setting.family]; capo > 0 {
+			// Frets count from the capo, as in Guitar Pro: assign against the
+			// sounding strings with the neck shortened by the capo.
+			tuning.Strings = make([]int, len(openStrings))
+			for index, pitch := range openStrings {
+				tuning.Strings[index] = pitch + capo
+			}
+			options.MaxFret -= capo
+			details.Capo = capo
+		}
 		if setting.family == "guitar" && len(cfg.GuitarDP) > 0 {
 			details.Weights = cfg.GuitarDP
 			weights := map[string]*float64{
@@ -233,7 +255,7 @@ func (result *Result) assignTab(cfg Config) (map[string]tabDetails, error) {
 			result.Attribution.Remove(note, fmt.Sprintf("unplayable in %s (no string/fret position)", tuning.Name))
 		}
 		result.Notes[setting.family] = append([]transcription.Note{}, assigned.Notes...)
-		details.Tuning, details.Name, details.Strings = tuning.Key, tuning.Name, tuning.Strings
+		details.Tuning, details.Name, details.Strings = tuning.Key, tuning.Name, openStrings
 		details.Unplaced = len(assigned.Unplaced)
 		info[setting.family] = details
 	}
@@ -296,11 +318,12 @@ func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) err
 		if len(notes) == 0 {
 			continue
 		}
-		quantized, grid, stats := notation.Quantize(notes, bars, tempo, definition.kind == "drums", input.Config.LowConfidence)
+		quantized, grid, stats := notation.QuantizeWith(notes, bars, tempo, definition.kind == "drums", input.Config.LowConfidence,
+			input.Config.Quantization[definition.family])
 		track := score.Track{ID: definition.family, Family: definition.family, Name: definition.name,
 			Kind: definition.kind, MidiProgram: definition.program, Notes: quantized, Grid: grid, Info: map[string]any{}}
 		if info, exists := tabInfo[definition.family]; exists {
-			track.TuningKey, track.Tuning = &info.Tuning, info.Strings
+			track.TuningKey, track.Tuning, track.Capo = &info.Tuning, info.Strings, info.Capo
 			track.Info["tuning_name"] = info.Name
 		}
 		built.Tracks = append(built.Tracks, track)

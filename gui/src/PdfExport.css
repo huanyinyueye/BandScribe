@@ -1,0 +1,3 @@
+.pdf-export { padding-top: 10px; border-top: 1px solid var(--line); }
+.pdf-export .seg { align-self: flex-start; }
+.pdf-export .al-state { display: inline-flex; align-items: center; gap: 6px; }

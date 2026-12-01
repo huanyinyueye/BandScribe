@@ -4,8 +4,10 @@ package instrumentsettings
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -47,6 +49,12 @@ func Defaults() Settings {
 	out := Settings{Version: 1, Instruments: make([]Instrument, 0, len(families))}
 	for _, family := range families {
 		item := Instrument{Family: family, Enabled: true, Notation: "staff", LowConfidence: 0.5, Quantization: Quantization{Grid: "auto", Triplets: "auto"}}
+		item.Techniques = map[string]Technique{}
+		for _, name := range TechniqueNames(family) {
+			// Detection stays off by default: detected techniques are only ever
+			// review suggestions, and the current detector is not accurate yet.
+			item.Techniques[name] = Technique{Enabled: false, Confidence: 0.8}
+		}
 		switch family {
 		case "guitar":
 			item.Tuning, item.Notation = "auto", "tab"
@@ -54,6 +62,10 @@ func Defaults() Settings {
 			item.Tuning, item.Notation = "auto", "tab"
 		case "drums":
 			item.Notation = "drums"
+			item.DrumMap = map[string]int{}
+			for _, voice := range DrumVoices {
+				item.DrumMap[strconv.Itoa(voice.Pitch)] = voice.Pitch
+			}
 		case "piano":
 			item.Notation = "grand_staff"
 			split := 60
@@ -64,8 +76,14 @@ func Defaults() Settings {
 	return out
 }
 
+// PathEnv overrides the settings file location (tests, portable installs and agents).
+const PathEnv = "BANDSCRIBE_INSTRUMENT_SETTINGS"
+
 // DefaultPath returns the per-user settings location; callers decide when to load it.
 func DefaultPath() (string, error) {
+	if path := os.Getenv(PathEnv); path != "" {
+		return filepath.Abs(path)
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -79,8 +97,30 @@ func Load(path string) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
+	return Decode(bytes.NewReader(data))
+}
+
+// LoadOrDefaults returns the saved document, or the defaults when none is saved.
+func LoadOrDefaults(path string) (Settings, bool, error) {
+	s, err := Load(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Defaults(), false, nil
+	}
+	return s, err == nil, err
+}
+
+// Reset removes the saved document so every reader falls back to the defaults.
+func Reset(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Decode parses one complete, valid document, as Load does for a file.
+func Decode(r io.Reader) (Settings, error) {
 	var s Settings
-	dec := json.NewDecoder(bytes.NewReader(data))
+	dec := json.NewDecoder(r)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&s); err != nil {
 		return Settings{}, fmt.Errorf("decode instrument settings: %w", err)
@@ -154,8 +194,8 @@ func (s Settings) Validate() error {
 				}
 			}
 			if item.Tuning == "custom" {
-				if len(item.Strings) < 4 || len(item.Strings) > 8 || (item.Family == "bass" && len(item.Strings) > 6) {
-					return fmt.Errorf("%s: invalid string count", item.Family)
+				if counts := StringCounts(item.Family); !slices.Contains(counts, len(item.Strings)) {
+					return fmt.Errorf("%s: custom tuning needs %d to %d strings", item.Family, counts[0], counts[len(counts)-1])
 				}
 				for i, p := range item.Strings {
 					if p < 0 || p > 127 || (i > 0 && p >= item.Strings[i-1]) {
@@ -181,7 +221,7 @@ func (s Settings) Validate() error {
 			}
 		}
 		for name, technique := range item.Techniques {
-			if name == "" || math.IsNaN(technique.Confidence) || math.IsInf(technique.Confidence, 0) || technique.Confidence < 0 || technique.Confidence > 1 {
+			if !slices.Contains(TechniqueNames(item.Family), name) || math.IsNaN(technique.Confidence) || math.IsInf(technique.Confidence, 0) || technique.Confidence < 0 || technique.Confidence > 1 {
 				return fmt.Errorf("%s: invalid technique %q", item.Family, name)
 			}
 		}

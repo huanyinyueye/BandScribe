@@ -33,13 +33,8 @@ func RegionTranscribers(family string) []string {
 
 func (rt *Runtime) TranscribeRegion(ctx context.Context, stemPath string, config Config, family string, start, end float64) ([]transcription.Note, error) {
 	if config.InstrumentSettings != nil {
-		var err error
-		config, err = config.WithInstrumentSettings(*config.InstrumentSettings)
-		if err != nil {
+		if err := config.InstrumentSettings.Validate(); err != nil {
 			return nil, err
-		}
-		if !slices.Contains(config.Instruments, family) {
-			return nil, fmt.Errorf("%w: instrument %q is disabled", ErrInvalidRegion, family)
 		}
 	}
 	if err := ctx.Err(); err != nil {

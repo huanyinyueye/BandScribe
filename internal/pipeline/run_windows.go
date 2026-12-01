@@ -60,10 +60,10 @@ type run struct {
 }
 
 func (rt *Runtime) Run(ctx context.Context, source, out string, config Config, progress Progress) (string, error) {
+	// The settings were applied when the config was built (Runtime.Config);
+	// re-applying them here would undo this run's own overrides.
 	if config.InstrumentSettings != nil {
-		var err error
-		config, err = config.WithInstrumentSettings(*config.InstrumentSettings)
-		if err != nil {
+		if err := config.InstrumentSettings.Validate(); err != nil {
 			return "", err
 		}
 	}

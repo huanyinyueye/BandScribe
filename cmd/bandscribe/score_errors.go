@@ -21,6 +21,7 @@ const (
 	exitNoUndo    = 6
 	exitNoChanges = 7
 	exitNotFound  = 8
+	exitExport    = 9
 )
 
 type cliError struct {

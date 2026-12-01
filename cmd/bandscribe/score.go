@@ -282,7 +282,7 @@ func exportScore(project string, input scoreCommandInput) (any, error) {
 	if input.Output == "" {
 		relative, err := scoreops.WriteReviewExport(project, version, format)
 		if err != nil {
-			return nil, err
+			return nil, exportFailure(err)
 		}
 		path = filepath.Join(project, filepath.FromSlash(relative))
 	} else {
@@ -293,7 +293,7 @@ func exportScore(project string, input scoreCommandInput) (any, error) {
 			return nil, err
 		}
 		if version, err = scoreops.Export(project, version, format, path); err != nil {
-			return nil, err
+			return nil, exportFailure(err)
 		}
 	}
 	info, err := os.Stat(path)
@@ -302,6 +302,15 @@ func exportScore(project string, input scoreCommandInput) (any, error) {
 	}
 	return map[string]any{"score_hash": version.Hash, "revision": version.Revision, "format": format,
 		"path": path, "bytes": info.Size()}, nil
+}
+
+// exportFailure gives writer and read-back verification failures their own
+// code so an agent can tell them from I/O problems.
+func exportFailure(err error) error {
+	if code, _ := classify(err); code == "internal" {
+		return &cliError{code: "export_failed", exit: exitExport, err: err}
+	}
+	return err
 }
 
 // renderScore draws a bar range to PNG (tablature numbers and piano roll,

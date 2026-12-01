@@ -1,0 +1,22 @@
+.tempo-map-fields {
+  padding-top: 8px;
+}
+
+.tempo-map-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tempo-map-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.tempo-map-affected {
+  overflow-wrap: anywhere;
+}

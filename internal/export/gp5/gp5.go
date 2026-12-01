@@ -128,12 +128,19 @@ func tempos(bars []score.Bar) ([]int, error) {
 			remaining = duration
 		}
 		x := math.RoundToEven(60 * length / remaining)
+		if b.WrittenTempo {
+			x = math.RoundToEven(b.BPM)
+			written = target - duration
+		}
 		if math.IsNaN(x) || math.IsInf(x, 0) || math.Abs(x) > math.MaxInt32 {
 			return nil, fmt.Errorf("bar %d: tempo out of range", b.Index)
 		}
 		bpm := max(1, int(x))
 		out = append(out, bpm)
 		written += 60 * length / float64(bpm)
+		if b.WrittenTempo {
+			target = written
+		}
 	}
 	return out, nil
 }
@@ -289,9 +296,6 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 			flags |= 0x08
 		}
 		if b.Endings != 0 {
-			if flags&0x03 != 0 {
-				return nil, fmt.Errorf("bar %d: GP5 alternate ending with a time signature header cannot round-trip through alphaTab; export .gp instead", i+1)
-			}
 			flags |= 0x10
 		}
 		w.raw([]byte{flags})
@@ -315,16 +319,10 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 		if flags&0x40 != 0 {
 			w.raw([]byte{0, 0})
 		}
-		if b.Endings != 0 {
-			w.raw([]byte{byte(b.Endings)})
-		}
 		if flags&0x03 != 0 {
 			w.raw([]byte{2, 2, 2, 2})
 		}
-		if b.Endings == 0 {
-			w.raw([]byte{0})
-		}
-		w.raw([]byte{0}) // no triplet feel
+		w.raw([]byte{byte(b.Endings), 0})
 	}
 
 	for k, tr := range tracks {

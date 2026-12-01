@@ -16,21 +16,23 @@ const SchemaVersion = 1
 const EditedTiming = "edited_timing"
 
 type Bar struct {
-	Index       int
-	Numerator   int
-	Denominator int
-	StartBeat   int
-	StartQ      rat.Q
-	BPM         float64
-	StartTime   float64
-	EndTime     float64
-	Section     *string
-	Confident   bool
-	BeatTimes   []float64
-	Key         *KeySignature
-	RepeatStart bool
-	RepeatCount int
-	Endings     EndingMask
+	Index        int
+	Numerator    int
+	Denominator  int
+	StartBeat    int
+	StartQ       rat.Q
+	BPM          float64
+	StartTime    float64
+	EndTime      float64
+	Section      *string
+	Confident    bool
+	Confidence   *float64
+	BeatTimes    []float64
+	Key          *KeySignature
+	RepeatStart  bool
+	RepeatCount  int
+	Endings      EndingMask
+	WrittenTempo bool
 }
 
 type KeySignature struct {
@@ -162,21 +164,23 @@ func (s Score) KeyMode() string {
 }
 
 type rawBar struct {
-	Index       int           `json:"index"`
-	Numerator   int           `json:"numerator"`
-	Denominator int           `json:"denominator"`
-	StartBeat   int           `json:"start_beat"`
-	StartQ      string        `json:"start_q"`
-	BPM         float64       `json:"bpm"`
-	StartTime   float64       `json:"start_time"`
-	EndTime     float64       `json:"end_time"`
-	Section     *string       `json:"section"`
-	Confident   *bool         `json:"confident"`
-	BeatTimes   []float64     `json:"beat_times"`
-	Key         *KeySignature `json:"key,omitempty"`
-	RepeatStart bool          `json:"repeat_start,omitempty"`
-	RepeatCount int           `json:"repeat_count,omitempty"`
-	Endings     EndingMask    `json:"alternate_endings,omitempty"`
+	Index        int           `json:"index"`
+	Numerator    int           `json:"numerator"`
+	Denominator  int           `json:"denominator"`
+	StartBeat    int           `json:"start_beat"`
+	StartQ       string        `json:"start_q"`
+	BPM          float64       `json:"bpm"`
+	StartTime    float64       `json:"start_time"`
+	EndTime      float64       `json:"end_time"`
+	Section      *string       `json:"section"`
+	Confident    *bool         `json:"confident"`
+	Confidence   *float64      `json:"confidence,omitempty"`
+	BeatTimes    []float64     `json:"beat_times"`
+	Key          *KeySignature `json:"key,omitempty"`
+	RepeatStart  bool          `json:"repeat_start,omitempty"`
+	RepeatCount  int           `json:"repeat_count,omitempty"`
+	Endings      EndingMask    `json:"alternate_endings,omitempty"`
+	WrittenTempo bool          `json:"written_tempo,omitempty"`
 }
 
 type rawNote struct {
@@ -234,7 +238,7 @@ func Parse(data []byte) (*Score, error) {
 		s.Meta = map[string]any{}
 	}
 	for _, b := range r.Bars {
-		q, err := rat.Parse(b.StartQ)
+		bar, err := b.toBar()
 		if err != nil {
 			return nil, fmt.Errorf("bar %d start_q: %w", b.Index, err)
 		}
@@ -247,12 +251,7 @@ func Parse(data []byte) (*Score, error) {
 		if b.RepeatCount < 0 || int64(b.RepeatCount) > (1<<53)-1 {
 			return nil, fmt.Errorf("bar %d: invalid repeat count %d", b.Index, b.RepeatCount)
 		}
-		confident := true
-		if b.Confident != nil {
-			confident = *b.Confident
-		}
-		s.Bars = append(s.Bars, Bar{b.Index, b.Numerator, b.Denominator, b.StartBeat, q, b.BPM,
-			b.StartTime, b.EndTime, b.Section, confident, b.BeatTimes, b.Key, b.RepeatStart, b.RepeatCount, b.Endings})
+		s.Bars = append(s.Bars, bar)
 	}
 	for _, t := range r.Tracks {
 		if !kinds[t.Kind] {
@@ -302,13 +301,7 @@ func (s Score) MarshalJSON() ([]byte, error) {
 	data := rawScore{SchemaVersion: new(SchemaVersion), Title: s.Title, Key: s.Key,
 		Meta: object(s.Meta), Bars: make([]rawBar, 0, len(s.Bars)), Tracks: make([]rawTrack, 0, len(s.Tracks))}
 	for _, bar := range s.Bars {
-		beatTimes := make([]float64, len(bar.BeatTimes))
-		for index, beat := range bar.BeatTimes {
-			beatTimes[index] = pyfmt.Round(beat, 4)
-		}
-		data.Bars = append(data.Bars, rawBar{bar.Index, bar.Numerator, bar.Denominator, bar.StartBeat,
-			bar.StartQ.String(), bar.BPM, bar.StartTime, bar.EndTime, bar.Section, new(bar.Confident), beatTimes, bar.Key,
-			bar.RepeatStart, bar.RepeatCount, bar.Endings})
+		data.Bars = append(data.Bars, bar.raw())
 	}
 	for _, track := range s.Tracks {
 		grid := make([][3]int, 0, len(track.Grid))
@@ -328,6 +321,48 @@ func (s Score) MarshalJSON() ([]byte, error) {
 		data.Tracks = append(data.Tracks, raw)
 	}
 	return json.Marshal(data)
+}
+
+func (bar Bar) MarshalJSON() ([]byte, error) {
+	return json.Marshal(bar.raw())
+}
+
+func (bar *Bar) UnmarshalJSON(data []byte) error {
+	var raw rawBar
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	decoded, err := raw.toBar()
+	if err != nil {
+		return err
+	}
+	*bar = decoded
+	return nil
+}
+
+func (raw rawBar) toBar() (Bar, error) {
+	position, err := rat.Parse(raw.StartQ)
+	if err != nil {
+		return Bar{}, err
+	}
+	return Bar{
+		Index: raw.Index, Numerator: raw.Numerator, Denominator: raw.Denominator,
+		StartBeat: raw.StartBeat, StartQ: position, BPM: raw.BPM,
+		StartTime: raw.StartTime, EndTime: raw.EndTime, Section: raw.Section,
+		Confident: raw.Confident == nil || *raw.Confident, Confidence: raw.Confidence,
+		BeatTimes: raw.BeatTimes, Key: raw.Key, RepeatStart: raw.RepeatStart,
+		RepeatCount: raw.RepeatCount, Endings: raw.Endings, WrittenTempo: raw.WrittenTempo,
+	}, nil
+}
+
+func (bar Bar) raw() rawBar {
+	beatTimes := make([]float64, len(bar.BeatTimes))
+	for index, beat := range bar.BeatTimes {
+		beatTimes[index] = pyfmt.Round(beat, 4)
+	}
+	return rawBar{bar.Index, bar.Numerator, bar.Denominator, bar.StartBeat,
+		bar.StartQ.String(), bar.BPM, bar.StartTime, bar.EndTime, bar.Section, new(bar.Confident), bar.Confidence, beatTimes, bar.Key,
+		bar.RepeatStart, bar.RepeatCount, bar.Endings, bar.WrittenTempo}
 }
 
 func object(values map[string]any) map[string]any {

@@ -24,13 +24,18 @@ func main() {
 
 func command(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		fmt.Println("Usage: bandscribe transcribe <audio> [options]")
+		fmt.Println("Usage: bandscribe-cli transcribe <audio> [options]")
+		fmt.Println("       bandscribe-cli score <query|sections|edit|undo|history|export> <project-dir> [options]")
 		return nil
+	}
+	if args[0] == "score" {
+		return scoreCommand(args[1:])
 	}
 	if args[0] != "transcribe" {
 		return fmt.Errorf("unknown command %q", args[0])
 	}
 	flags := flag.NewFlagSet("transcribe", flag.ContinueOnError)
+	jsonOutput := flags.Bool("json", false, "write the manifest as JSON")
 	out := flags.String("out", "", "output directory")
 	root := flags.String("root", pipeline.AppRoot(), "runtime directory")
 	profile := flags.String("profile", "quality", "quality, balanced, or lightweight")
@@ -89,11 +94,23 @@ func command(ctx context.Context, args []string) error {
 	result, err := rt.Run(ctx, source, *out, config, func(stage string, fraction float64, message string) {
 		tenth := int(fraction * 10)
 		if stage != last || tenth != lastTenth {
-			fmt.Printf("[%-10s] %4.0f%% %s\n", stage, fraction*100, message)
+			output := os.Stdout
+			if *jsonOutput {
+				output = os.Stderr
+			}
+			fmt.Fprintf(output, "[%-10s] %4.0f%% %s\n", stage, fraction*100, message)
 			last, lastTenth = stage, tenth
 		}
 	})
 	if err != nil {
+		return err
+	}
+	if *jsonOutput {
+		data, err := os.ReadFile(filepath.Join(result, "manifest.json"))
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(os.Stdout, string(data))
 		return err
 	}
 	return printResult(result)

@@ -13,6 +13,7 @@ type MeterBar struct {
 	Numerator   int     `json:"numerator"`
 	Denominator int     `json:"denominator"`
 	Confident   bool    `json:"confident"`
+	Confidence  float64 `json:"confidence"`
 }
 
 type MeterChange struct {
@@ -70,29 +71,47 @@ func AnalyzeMeter(beats, downbeats []float64, tolerance float64) Meter {
 	if len(beats) > 1 {
 		lastInterval = lastBeat - beats[len(beats)-2]
 	}
-	for index, start := range indices {
-		end, endTime := len(beats), lastBeat+lastInterval
-		if index+1 < len(indices) {
-			end = indices[index+1]
-			endTime = beats[end]
-		}
-		denominator := 4
-		window := beats[max(0, start-6):min(len(beats), end+7)]
-		if len(window) > 1 && 60/median(intervals(window)) >= 200 {
-			denominator = 8
-		}
-		result.Bars = append(result.Bars, MeterBar{index, beats[start], endTime, start, end - start,
-			denominator, true})
-		bar := result.Bars[index]
-		if count := len(result.Changes); count == 0 ||
-			result.Changes[count-1].Numerator != bar.Numerator ||
-			result.Changes[count-1].Denominator != bar.Denominator {
-			result.Changes = append(result.Changes, MeterChange{index, bar.Numerator, bar.Denominator})
+	counts := map[int]int{}
+	for index := 1; index < len(indices); index++ {
+		gap := indices[index] - indices[index-1]
+		if gap >= 2 && gap <= 7 {
+			counts[gap]++
 		}
 	}
-	for index := 1; index+1 < len(result.Bars); index++ {
-		left, middle, right := result.Bars[index-1], &result.Bars[index], result.Bars[index+1]
-		middle.Confident = left.Numerator != right.Numerator || left.Numerator == middle.Numerator
+	dominant := 4
+	for _, candidate := range []int{3, 2, 5, 6, 7} {
+		if counts[candidate] > counts[dominant] {
+			dominant = candidate
+		}
+	}
+	numerator := dominant
+	for start := indices[0]; start < len(beats); {
+		index := sort.SearchInts(indices, start)
+		hasDownbeat := index < len(indices) && indices[index] == start
+		if hasDownbeat && index+3 < len(indices) {
+			gap := indices[index+1] - start
+			if gap >= 2 && gap <= 7 && (gap%numerator != 0 || gap == dominant) &&
+				indices[index+2]-indices[index+1] == gap && indices[index+3]-indices[index+2] == gap {
+				numerator = gap
+			}
+		}
+		if count := len(result.Changes); count == 0 || result.Changes[count-1].Numerator != numerator {
+			result.Changes = append(result.Changes, MeterChange{len(result.Bars), numerator, 4})
+		}
+		end := start + numerator
+		endTime := lastBeat + float64(end-len(beats)+1)*lastInterval
+		if end < len(beats) {
+			endTime = beats[end]
+		}
+		confidence := 0.45
+		if hasDownbeat {
+			confidence = 0.8
+		}
+		result.Bars = append(result.Bars, MeterBar{
+			Index: len(result.Bars), StartTime: beats[start], EndTime: endTime, StartBeat: start,
+			Numerator: numerator, Denominator: 4, Confident: hasDownbeat, Confidence: confidence,
+		})
+		start = end
 	}
 	return result
 }

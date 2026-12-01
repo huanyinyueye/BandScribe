@@ -13,6 +13,8 @@ import { readReference } from './reference';
 import { RegionReview } from './RegionReview';
 import { ReviewTrackForm } from './ReviewTrackForm';
 import { reviewApi } from './reviewApi';
+import TempoMapEditor from './TempoMapEditor';
+import RevisionExports from './RevisionExports';
 import type { NewReviewTrack, Review } from './reviewApi';
 import { REFERENCE_FORMATS } from './ScoreConverter';
 import { downloadScorePart, exportFilename, exportScorePart, PartFormat } from './scorePartExport';
@@ -365,7 +367,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   mapRef.current = map;
   const transcriptionFile = scoreFile(project.exports);
   const scoreVersion = project.score_version ?? '';
-  const bars = project.score?.bars ?? [];
+  const bars = (view === 'fixed' ? review?.bars : undefined) ?? project.score?.bars ?? [];
   const duration = project.waveform?.duration ?? bars.at(-1)?.end_time ?? 0;
   const ext = project.meta.filename.slice(project.meta.filename.lastIndexOf('.')).toLowerCase();
   const audioSrc = source === 'synth' ? undefined
@@ -1402,6 +1404,11 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               {corrDirty > 0 && <p className="al-state">先儲存或還原「改音」的草稿，再修改選區或軌道。</p>}
               {!review && !reviewError && <p className="al-state" role="status">載入修訂譜…</p>}
               {review && <>
+                <TempoMapEditor projectId={pid} version={review} bars={review.bars}
+                  trackId={editorTrack ?? undefined}
+                  selection={rangeBars ? { first: rangeBars[0], last: rangeBars[1] } : undefined}
+                  disabled={corrDirty > 0} onBusy={setReviewBusy}
+                  onChanged={async () => { await refreshEditedScore(undefined, true); }} />
                 <RegionReview projectId={pid} review={review}
                   blocked={corrDirty > 0 || reviewBusy} trackId={editorTrack} setTrackId={setCorrTrack} newTrackId={newTrackId}
                   range={rangeBars} playhead={barIdx} barCount={barTotal} stems={stemNames} scoreOnly={scoreOnly}
@@ -1575,6 +1582,8 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               {xmlVersion && <button className="btn block" disabled={!scoreReady || exporting} onClick={() => void exportPart('musicxml', true)}>
                 <I.download />下載整份 MusicXML
               </button>}
+              {!isRef && review && <RevisionExports projectId={pid} version={review}
+                disabled={reviewBusy || corrDirty > 0 || exporting} />}
               {!isRef && !scoreOnly && <ContributionExport key={`${pid}:${review?.score_hash}:${review?.revision}`}
                 projectId={pid} version={review} disabled={corrDirty > 0 || !review?.revision} />}
             </div>

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"bandscribe/internal/score"
+	"bandscribe/internal/scoreops"
 	"bandscribe/internal/tab"
 )
 
@@ -57,6 +58,7 @@ func reviewView(dir string, record editedScore, hash string) object {
 	exportInfo, exportErr := os.Stat(filepath.Join(correctionDir, "corrected.gp"))
 	exportCurrent := scoreErr == nil && exportErr == nil && !exportInfo.ModTime().Before(scoreInfo.ModTime())
 	return object{"score_hash": hash, "revision": record.Revision, "tracks": tracks,
+		"bars": record.Score.Bars, "can_undo": record.UndoRevision > 0,
 		"instruments": reviewInstruments, "tunings": tab.Tunings(), "export_current": exportCurrent}
 }
 
@@ -150,14 +152,12 @@ func (server *Server) addReviewTrack(r *http.Request) (any, error) {
 		return nil, apiError(http.StatusBadRequest, "這份譜的樂器軌已達上限。")
 	}
 	record.Score.Tracks = append(record.Score.Tracks, track)
-	record.Revision++
-	path := filepath.Join(dir, "corrections", hash, "score.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
+	saved, err := scoreops.Save(dir, scoreops.Version{Hash: hash, Revision: record.Revision}, record.Score, "add-track")
+	if err != nil {
+		return nil, scoreOperationError(err)
 	}
-	if err := saveJSON(path, record); err != nil {
-		return nil, err
-	}
+	record.Revision = saved.Revision
+	record.UndoRevision = saved.Revision
 	result := reviewView(dir, record, hash)
 	result["track_id"] = track.ID
 	return result, nil

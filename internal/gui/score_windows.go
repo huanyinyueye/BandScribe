@@ -2,8 +2,6 @@ package gui
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math"
@@ -16,11 +14,11 @@ import (
 	"strconv"
 	"strings"
 
-	"bandscribe/internal/export/gp"
 	"bandscribe/internal/export/musicxml"
 	"bandscribe/internal/layout"
 	"bandscribe/internal/rat"
 	"bandscribe/internal/score"
+	"bandscribe/internal/scoreops"
 )
 
 type trackSummary struct {
@@ -66,15 +64,8 @@ func scoreSummary(path string) (object, error) {
 }
 
 func originalScore(dir string) ([]byte, string, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "run", "score.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, "", apiError(http.StatusNotFound, "project has no score")
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	hash := sha256.Sum256(data)
-	return data, hex.EncodeToString(hash[:]), nil
+	data, hash, err := scoreops.Original(dir)
+	return data, hash, scoreOperationError(err)
 }
 
 type anchor struct {
@@ -171,29 +162,11 @@ func (server *Server) putAlignment(r *http.Request) (any, error) {
 	return request, saveJSON(path, request)
 }
 
-type editedScore struct {
-	Revision int          `json:"revision"`
-	Score    *score.Score `json:"score"`
-}
+type editedScore = scoreops.Record
 
 func corrections(dir string) (editedScore, string, error) {
-	data, hash, err := originalScore(dir)
-	if err != nil {
-		return editedScore{}, "", err
-	}
-	var stored struct {
-		Revision int             `json:"revision"`
-		Score    json.RawMessage `json:"score"`
-	}
-	saved, err := readJSON(filepath.Join(dir, "corrections", hash, "score.json"), &stored)
-	if err != nil {
-		return editedScore{}, "", err
-	}
-	if saved {
-		data = stored.Score
-	}
-	sheet, err := score.Parse(data)
-	return editedScore{stored.Revision, sheet}, hash, err
+	record, hash, err := scoreops.Load(dir)
+	return record, hash, scoreOperationError(err)
 }
 
 func correctionTrack(sheet *score.Score, r *http.Request) (*score.Track, int, error) {
@@ -431,12 +404,11 @@ func (server *Server) putCorrections(r *http.Request) (any, error) {
 	if err := layout.CheckEditedTiming(track, record.Score.Bars, layout.TrackVoices(track, record.Score.Bars)); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, "corrections", hash, "score.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
+	result, err := scoreops.Save(dir, scoreops.Version{Hash: hash, Revision: record.Revision}, record.Score, "edit-notes")
+	if errors.Is(err, scoreops.ErrNoChanges) {
+		return correctionView(track, bar, hash, record.Revision), nil
 	}
-	record.Revision++
-	return correctionView(track, bar, hash, record.Revision), saveJSON(path, record)
+	return correctionView(track, bar, hash, result.Revision), scoreOperationError(err)
 }
 
 func correctionPitch(track *score.Track, change noteEdit, original *score.Note) (int, error) {
@@ -518,24 +490,8 @@ func (server *Server) exportCorrections(r *http.Request) (any, error) {
 	if record.Revision == 0 || server.jobs.active(id) != nil {
 		return nil, apiError(http.StatusConflict, "save corrections before exporting")
 	}
-	relative := "corrections/" + hash + "/corrected.gp"
-	target := filepath.Join(dir, relative)
-	temp, err := os.CreateTemp(filepath.Dir(target), ".corrected-*.gp")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(temp.Name())
-	if err := temp.Close(); err != nil {
-		return nil, err
-	}
-	report, err := gp.Write(record.Score, temp.Name())
-	if err != nil {
-		return nil, err
-	}
-	if !report.Verified {
-		return nil, apiError(http.StatusInternalServerError, "corrected score failed read-back verification")
-	}
-	return object{"path": relative}, os.Rename(temp.Name(), target)
+	path, err := scoreops.WriteReviewExport(dir, scoreops.Version{Hash: hash, Revision: record.Revision}, "gp")
+	return object{"path": path}, scoreOperationError(err)
 }
 
 func (server *Server) exportReviewMusicXML(w http.ResponseWriter, r *http.Request) {

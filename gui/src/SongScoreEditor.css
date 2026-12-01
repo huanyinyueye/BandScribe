@@ -1,0 +1,25 @@
+.song-score-fields {
+  border: 0;
+  padding: 8px 0 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.song-score-form {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.song-score-form > button {
+  justify-self: start;
+}
+
+.song-chord-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"bandscribe/internal/instrumentsettings"
 	"bandscribe/internal/symbolic"
 	"bandscribe/internal/tab"
 	"gopkg.in/yaml.v3"
@@ -14,17 +15,18 @@ import (
 
 type Config struct {
 	symbolic.Config
-	Profile            string             `json:"profile"`
-	Primary            string             `json:"separator_primary"`
-	Secondary          *string            `json:"separator_secondary"`
-	BlendWeights       map[string]float64 `json:"blend_weights"`
-	MixVote            *string            `json:"mix_vote"`
-	PitchEnsemble      PitchEnsemble      `json:"pitch_ensemble"`
-	PowerChordFamilies []string           `json:"power_chord_families"`
-	BeatModel          string             `json:"beat_model"`
-	Exports            []string           `json:"exports"`
-	ReuseCache         bool               `json:"reuse_cache"`
-	StemOverrides      map[string]string  `json:"stem_overrides"`
+	Profile            string                       `json:"profile"`
+	Primary            string                       `json:"separator_primary"`
+	Secondary          *string                      `json:"separator_secondary"`
+	BlendWeights       map[string]float64           `json:"blend_weights"`
+	MixVote            *string                      `json:"mix_vote"`
+	PitchEnsemble      PitchEnsemble                `json:"pitch_ensemble"`
+	PowerChordFamilies []string                     `json:"power_chord_families"`
+	BeatModel          string                       `json:"beat_model"`
+	Exports            []string                     `json:"exports"`
+	ReuseCache         bool                         `json:"reuse_cache"`
+	StemOverrides      map[string]string            `json:"stem_overrides"`
+	InstrumentSettings *instrumentsettings.Settings `json:"instrument_settings,omitempty"`
 }
 
 type PitchEnsemble struct {

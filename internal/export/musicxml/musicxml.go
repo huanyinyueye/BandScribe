@@ -220,6 +220,7 @@ func build(s *score.Score) (*x.Element, error) {
 			}
 			continue
 		}
+		sp.Sub("score-instrument", nil, "id", id+"-I1").Sub("instrument-name", x.Str(t.Name)) // readers bind midi-instrument to it
 		mi := sp.Sub("midi-instrument", nil, "id", id+"-I1")
 		ch := min(16, i)
 		if i >= 10 {

@@ -82,7 +82,10 @@ func (server *Server) list(*http.Request) (any, error) {
 				meta["status"] = status
 			}
 		}
-		if meta["kind"] != "score" && meta["status"] != "done" && server.jobs.active(info.Name()) == nil {
+		job := server.jobs.active(info.Name())
+		if job != nil && (job.Status == "queued" || job.Status == "running") {
+			meta["status"] = job.Status
+		} else if meta["kind"] != "score" && meta["status"] != "done" && job == nil {
 			if exports, err := runExports(filepath.Join(dir, "run")); err == nil {
 				if state, _ := batchResult(dir, manifest, exports); state == "reuse" {
 					meta["status"] = "done"
@@ -433,8 +436,38 @@ func (server *Server) serveProjectFile(w http.ResponseWriter, r *http.Request) {
 			filename = filepath.Base(reference.Filename)
 		}
 	}
+	if strings.HasPrefix(path, "run/exports/") || strings.HasPrefix(path, "corrections/") {
+		var meta struct {
+			Name string `json:"name"`
+		}
+		if data, err := project.ReadFile("project.json"); err == nil && json.Unmarshal(data, &meta) == nil {
+			filename = ExportFilename(meta.Name, filename)
+		}
+	}
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
+}
+
+// ExportFilename names a pipeline output after the project instead of the
+// fixed input/corrected stems the run directory uses. Other names pass through.
+func ExportFilename(project, file string) string {
+	ext := filepath.Ext(file)
+	name := strings.Map(func(r rune) rune {
+		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '_'
+		}
+		return r
+	}, strings.TrimSpace(project))
+	if name == "" {
+		return file
+	}
+	switch strings.TrimSuffix(file, ext) {
+	case "input":
+		return name + ext
+	case "corrected":
+		return name + "（修正版）" + ext
+	}
+	return file
 }
 
 func (server *Server) openFolder(r *http.Request) (any, error) {

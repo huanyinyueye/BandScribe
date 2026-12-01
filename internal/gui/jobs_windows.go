@@ -54,7 +54,27 @@ type job struct {
 	started time.Time
 	ended   time.Time
 	change  chan struct{}
+	// base is the progress etaSkip into the run, which the estimate counts
+	// from; eta is the last smoothed estimate, made at etaAt.
+	base  *progressMark
+	eta   float64
+	etaAt time.Time
 }
+
+type progressMark struct {
+	at      time.Time
+	overall float64
+}
+
+const (
+	// etaSkip leaves out the first seconds of a run, where reused stems
+	// jump the bar to 37% at once and elapsed/overall would promise minutes
+	// that the remaining stages never give back.
+	etaSkip = 10 * time.Second
+	// etaSettle is how many seconds a new raw estimate takes to replace the
+	// previous one: backends report progress only between whole stems.
+	etaSettle = 30.0
+)
 
 func (item *job) update() {
 	item.view.Version++
@@ -71,13 +91,32 @@ func (item *job) snapshot() *jobView {
 		}
 		elapsed := ended.Sub(item.started).Seconds()
 		viewport.Elapsed = pyfmt.Round(elapsed, 1)
-		if viewport.Status == "running" && viewport.Overall > 0.03 {
-			viewport.ETA = new(pyfmt.Round(max(0, elapsed/viewport.Overall-elapsed), 0))
+		if viewport.Status == "running" {
+			if eta, ok := item.estimate(time.Now(), viewport.Overall); ok {
+				viewport.ETA = new(pyfmt.Round(eta, 0))
+			}
 		}
 	}
 	viewport.StageFraction = pyfmt.Round(viewport.StageFraction, 4)
 	viewport.Overall = pyfmt.Round(viewport.Overall, 4)
 	return &viewport
+}
+
+// estimate returns the seconds left at the average rate since base, eased
+// toward the previous estimate. Before progress moves past base it keeps
+// the previous estimate. The caller holds the queue mutex.
+func (item *job) estimate(now time.Time, overall float64) (float64, bool) {
+	if item.base == nil || overall <= item.base.overall {
+		return item.eta, !item.etaAt.IsZero()
+	}
+	eta := (1 - overall) * now.Sub(item.base.at).Seconds() / (overall - item.base.overall)
+	if !item.etaAt.IsZero() {
+		step := now.Sub(item.etaAt).Seconds()
+		previous := max(0, item.eta-step)
+		eta = previous + (eta-previous)*min(1, step/etaSettle)
+	}
+	item.eta, item.etaAt = eta, now
+	return eta, true
 }
 
 func terminal(status string) bool {
@@ -169,6 +208,9 @@ func (queue *jobQueue) run(rt *pipeline.Runtime, edits *sync.Mutex, item *job) {
 					break
 				}
 				weight += stageWeights[name]
+			}
+			if now := time.Now(); item.base == nil && now.Sub(item.started) >= etaSkip {
+				item.base = &progressMark{now, item.view.Overall}
 			}
 			item.update()
 		})

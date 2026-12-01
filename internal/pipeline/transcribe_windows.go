@@ -41,7 +41,23 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 		seen[id] = true
 		return duplicate
 	})
-	for index, id := range backends {
+	// MuScriptor takes about 95% of this stage on an RTX 4070 (2026-12-01,
+	// a 4:33 song: 385 s against a few seconds for the ONNX models), so an
+	// equal share per backend left the progress bar still for minutes.
+	cost := func(id string) float64 {
+		if id == audiocpp.MuScriptor {
+			return 20
+		}
+		return 1
+	}
+	var total, before float64
+	for _, id := range backends {
+		total += cost(id)
+	}
+	for _, id := range backends {
+		share := cost(id) / total
+		start := before
+		before += share
 		if err := run.ctx.Err(); err != nil {
 			return input, err
 		}
@@ -61,7 +77,7 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 			continue
 		}
 		progress := func(fraction float64, message string) {
-			run.report((float64(index)+fraction)/float64(len(backends)), message)
+			run.report(start+fraction*share, message)
 		}
 		progress(0, "transcribing with "+id)
 		started := time.Now()

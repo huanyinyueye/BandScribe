@@ -235,9 +235,9 @@ func (server *Server) info(*http.Request) (any, error) {
 }
 
 func (server *Server) doctor(*http.Request) (any, error) {
-	checks := []object{{"name": "Go + C++ runtime", "status": "ok", "summary": pipeline.Version}}
+	checks := []object{{"name": "BandScribe 執行元件", "status": "ok", "summary": pipeline.Version}}
 	for _, device := range server.runtime.Devices() {
-		checks = append(checks, object{"name": fmt.Sprintf("audio.cpp (%s)", device.Backend),
+		checks = append(checks, object{"name": fmt.Sprintf("推論裝置（%s）", strings.ToUpper(device.Backend)),
 			"status": "ok", "summary": device.Name})
 	}
 	overall := "ok"
@@ -247,16 +247,16 @@ func (server *Server) doctor(*http.Request) (any, error) {
 	if err == nil {
 		err = windows.GetDiskFreeSpaceEx(pathPtr, &available, nil, nil)
 	}
-	disk := object{"name": "disk", "status": "ok", "details": object{"path": path}}
+	disk := object{"name": "磁碟空間", "status": "ok", "details": object{"path": path}}
 	if err != nil {
-		disk["status"], disk["summary"] = "warn", fmt.Sprintf("cannot read free space at %s: %v", path, err)
+		disk["status"], disk["summary"] = "warn", fmt.Sprintf("無法讀取 %s 的可用空間：%v", path, err)
 	} else {
 		free := float64(available) / (1 << 30)
-		disk["summary"] = fmt.Sprintf("%.1f GB free at %s", free, path)
+		disk["summary"] = fmt.Sprintf("可用 %.1f GB（%s）", free, path)
 		disk["details"].(object)["free_gb"] = free
 		if available < 20<<30 {
 			disk["status"] = "warn"
-			disk["hint"] = "model weights and stem caches need roughly 20 GB"
+			disk["hint"] = "模型權重與分軌快取約需 20 GB"
 		}
 	}
 	if disk["status"] == "warn" {

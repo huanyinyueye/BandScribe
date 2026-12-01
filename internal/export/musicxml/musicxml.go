@@ -137,8 +137,11 @@ func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chor
 	writeTechniquePlayback(el, techniques)
 }
 
-func writeVoice(measure *x.Element, track *score.Track, beats []layout.Beat, voice, octaveShift int, partID string, links techniqueLinks) {
+func writeVoice(measure *x.Element, track *score.Track, beats []layout.Beat, voice, octaveShift int, partID string, links techniqueLinks, chords []score.Chord) {
+	position := rat.Int(0)
 	for _, beat := range beats {
+		writeHarmoniesAt(measure, chords, position)
+		position = position.Add(beat.LengthQ)
 		if beat.Text != "" {
 			direction := measure.Sub("direction", nil, "placement", "above")
 			direction.Sub("direction-type", nil).Sub("words", x.Str(beat.Text))
@@ -311,8 +314,9 @@ func build(s *score.Score) (*x.Element, error) {
 				d := measure.Sub("direction", nil, "placement", "above")
 				d.Sub("direction-type", nil).Sub("rehearsal", x.Str(*bar.Section))
 			}
-			writeHarmonies(measure, t.Chords, bar.Index)
-			writeVoice(measure, t, voices[0], 1, octaveShift, partID, links)
+			inline, shifted := splitHarmonies(t.Chords, bar.Index, voices[0])
+			writeHarmonies(measure, shifted, bar.Index)
+			writeVoice(measure, t, voices[0], 1, octaveShift, partID, links, inline)
 			if len(voices[1]) > 0 {
 				cursor := 0
 				for _, beat := range voices[0] {
@@ -321,7 +325,7 @@ func build(s *score.Score) (*x.Element, error) {
 				if cursor > 0 {
 					measure.Sub("backup", nil).Sub("duration", itoa(cursor))
 				}
-				writeVoice(measure, t, voices[1], 2, octaveShift, partID, links)
+				writeVoice(measure, t, voices[1], 2, octaveShift, partID, links, nil)
 			}
 			endEnding := bar.Endings != 0 && (bi+1 == len(bars) || bars[bi+1].Endings != bar.Endings || bar.RepeatCount > 0)
 			if bar.RepeatCount > 0 || endEnding {

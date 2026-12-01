@@ -135,50 +135,74 @@ func (app *desktopApp) view(c *ui.Context) {
 	})
 }
 
-// rail is the icon navigation in three groups: start something new, the
-// open project, and the app itself. Names show on hover.
+// / rail is the icon navigation: home (new audio, batches and score imports all
+// start there), the open project as one entry that follows its state
+// (settings → progress → review), its stems and export, and the app at the
+// bottom. Names show on hover.
 func (app *desktopApp) rail(c *ui.Context) {
-	ui.Column(c).Width(76).Padding(14, 0).Gap(2).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Width(60).Padding(12, 0).Gap(2).AlignItems(ui.Center).Children(func() {
 		version := "BandScribe"
 		if app.info.Version != "" {
 			version += " v" + app.info.Version
 		}
-		ui.Row(c).Size(40, 40).Margin(0, 0, 12, 0).AlignItems(ui.Center).Justify(ui.Center).Tooltip(version).Children(func() {
-			ui.Icon(c, icons["logo"]).Size(24, 24).TextColor(colorAccent)
+		ui.Row(c).Size(40, 40).Margin(0, 0, 10, 0).AlignItems(ui.Center).Justify(ui.Center).Tooltip(version).Children(func() {
+			ui.Icon(c, icons["logo"]).Size(22, 22).TextColor(colorAccent)
 		})
 		app.railItem(c, "import", true)
-		app.railItem(c, "queue", app.api != nil)
-		app.railItem(c, "convert", app.api != nil)
-		railDivider(c)
-		audio := app.project != nil && app.project.Meta.Kind != "score"
-		app.railItem(c, "settings", audio)
-		app.railItem(c, "progress", audio)
-		if app.project.reviewUnavailable() == "" {
-			app.railItem(c, "score", app.project.canReview() && !app.busy && !app.jobPending())
+		if app.project != nil {
+			railDivider(c)
+			app.railItem(c, app.projectPage(), true)
+			audio := app.project.Meta.Kind != "score"
+			if audio && app.project.hasResult() {
+				app.railItem(c, "stems", !app.busy && !app.job.active())
+			}
+			if app.project.hasResult() {
+				app.railItem(c, "export", true)
+			}
 		}
-		app.railItem(c, "stems", audio && app.project.hasResult() && !app.busy && !app.job.active())
-		app.railItem(c, "export", app.project.hasResult())
 		ui.Box(c).Grow(1)
 		app.railItem(c, "models", app.api != nil)
 		app.railItem(c, "about", app.api != nil)
 	})
 }
 
+// projectPage is where the project entry leads: progress while a job runs,
+// the review once there is a score, otherwise the transcription settings.
+func (app *desktopApp) projectPage() string {
+	switch {
+	case app.tab == "settings" || app.tab == "progress" || app.tab == "score" || app.tab == "preview":
+		if app.tab == "score" && app.jobPending() {
+			return "progress"
+		}
+		if app.tab == "preview" {
+			return "score"
+		}
+		return app.tab
+	case app.job.active() || app.jobPending():
+		return "progress"
+	case app.project.canReview():
+		return "score"
+	case app.project.Meta.Kind == "score":
+		return "convert"
+	}
+	return "settings"
+}
+
 func railDivider(c *ui.Context) {
-	ui.Box(c).Size(28, 1).Margin(8, 0).Background(colorLine)
+	ui.Box(c).Size(24, 1).Margin(8, 0).Background(colorLine)
 }
 
 func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 	theme := c.Theme()
 	tip := pageNames[page]
-	selected := app.tab == page || (page == "import" && app.tab == "preview")
+	selected := app.tab == page || (page == "import" && (app.tab == "queue" || app.tab == "convert" && app.project == nil))
 	busy := false
 	switch page {
 	case "progress":
 		if app.job.active() {
 			tip, busy = fmt.Sprintf("%s %.0f%%", tip, 100*app.job.Overall), true
 		}
-	case "queue":
+	case "import":
 		count := 0
 		for _, entry := range app.queue {
 			if !entry.finished() {
@@ -186,18 +210,18 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 			}
 		}
 		if count > 0 {
-			tip, busy = fmt.Sprintf("%s（剩 %d 首）", tip, count), true
+			tip, busy = fmt.Sprintf("%s（批次剩 %d 首）", tip, count), true
 		}
 	}
-	ui.Row(c.Key("rail-" + page)).Width(76).Height(44).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("rail-" + page)).Width(60).Height(42).AlignItems(ui.Center).Children(func() {
 		bar := ui.Color{}
 		if selected {
 			bar = colorAccent
 		}
-		ui.Box(c).Size(3, 20).Radius(2).Background(bar)
+		ui.Box(c).Size(3, 18).Radius(2).Background(bar)
 		// Not Selected(): its accent fill hides an accent icon. The page in
 		// view shows as a tint and the bar beside it.
-		button := ui.ButtonBase(c).Size(44, 40).Margin(0, 0, 0, 13).Radius(8).Label(tip).Tooltip(tip).
+		button := ui.ButtonBase(c).Size(40, 38).Margin(0, 0, 0, 7).Radius(8).Label(tip).Tooltip(tip).
 			Disabled(!enabled)
 		if selected {
 			button.Description("目前頁面")
@@ -214,15 +238,14 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 			button.Background(colorHover)
 		}
 		button.Children(func() {
-			ui.Icon(c, icons[page]).Size(22, 22).TextColor(color)
+			ui.Icon(c, icons[page]).Size(20, 20).TextColor(color)
 			if busy {
-				ui.Box(c).Absolute().Top(6).Right(7).Size(7, 7).Radius(4).Background(colorAccent)
+				ui.Box(c).Absolute().Top(5).Right(6).Size(7, 7).Radius(4).Background(colorAccent)
 			}
 		})
 		button.OnClick(func() { app.navigate(page) })
 	})
 }
-
 func (app *desktopApp) panelView(c *ui.Context) {
 	if app.panelReady {
 		if app.tab == "preview" {

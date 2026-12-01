@@ -191,10 +191,10 @@ Claude 在另一個 worktree 平行工作：`D:\Music\BandScribe\.cache\worktree
 | 批 | 狀態 | commit | E2E 紀錄 | 備註 |
 | --- | --- | --- | --- | --- |
 | 1 時間結構 | 修訂與雙曲驗收通過，段落模型待驗 | 本提交 | [時間結構驗收](../e2e/2026-12-02-score-timing/result.md) | `GET /api/projects/{project}/review/score[/history\|/sections]`；`POST …/review/score/{edit,undo,export}`；`bandscribe-cli score query\|sections\|edit\|undo\|history\|export <project-dir>` |
-| 2 奏法 | Codex 用量用完時未完成；資料模型、匯出、編輯操作已寫；模型偵測評估 P/R 0%，不自動寫譜 | 檢查點 | [奏法模型評估](../e2e/2026-12-02-technique-model-evaluation/result.md) | 2026-12-02 00:4x 由 Claude 接手（分支 claude/guitarpro-ui） |
-| 3 移調、和弦、歌詞 | 操作已寫（transpose-song、set-tuning、set-chord、apply-chords、set-lyric、paste-lyrics），未驗證 | 檢查點 | | 由 Claude 接手 |
-| 4 PDF | 未開始 | | | |
-| 5 播放與練習 | 伴奏輸出與 SoundFont 下載後端已寫，未接路由；瀏覽器端由 Claude 完成 | 檢查點 | | 由 Claude 接手 |
-| 6 AI native CLI | 未開始 | | | |
-| 7 團譜各樂器與設定 | instrumentsettings 與轉譜設定接線已寫，未接路由與設定頁 | 檢查點 | | 由 Claude 接手 |
-| 8 GP 細項補齊 | 未開始 | | | |
+| 2 奏法 | 資料模型、編輯、GP/GP5/MusicXML 匯出完成；模型偵測評估 P/R 0%，只列建議不寫譜 | parity/song-ui | [song-ui](../e2e/2026-12-02-song-ui/result.md)、[模型評估](../e2e/2026-12-02-technique-model-evaluation/result.md) | `set_techniques`；審譜「奏法與記號」面板 |
+| 3 移調、和弦、歌詞 | 完成，移調保留原弦指型 | parity/song-ui＋整合 | [song-ui](../e2e/2026-12-02-song-ui/result.md)、[整合](../e2e/2026-12-02-parity-integration/result.md) | `transpose-song`、`set-tuning`、`apply-chords`、`paste-lyrics`；`bandscribe-cli song` |
+| 4 PDF | 完成（WebView 直接產 PDF，CLI 走系統 Edge 無頭模式） | parity/pdf | [pdf](../e2e/2026-12-02-pdf/result.md) | `bandscribe-cli pdf`；匯出面板 |
+| 5 播放與練習 | 完成：預備拍、速度訓練、調音器、伴奏輸出、GeneralUser GS 音色 | claude/guitarpro-ui＋parity/practice | [練習面板](../e2e/2026-12-02-compact-ux/result.md)、[伴奏](../e2e/2026-12-02-practice/result.md) | `bandscribe-cli practice export\|stems\|soundfont` |
+| 6 AI native CLI | 完成；`score render` 為純 Go 診斷圖 | parity/cli | [cli](../e2e/2026-12-02-cli/result.md) | `score summary\|low-confidence\|techniques\|song\|chords\|ops\|render`、`projects`；docs/CLI.md、docs/agent-skill.md |
+| 7 團譜各樂器與設定 | 設定、鍵盤大譜表、移調樂器、鼓譜與鼓信心改善完成；填充段偵測未做 | parity/settings、keys、drums | [設定](../e2e/2026-12-02-settings/result.md)、[鍵盤](../e2e/2026-12-02-keys/result.md)、[鼓](../e2e/2026-12-02-drums/result.md) | `bandscribe-cli config\|keys\|drums`；原生「樂器設定」頁 |
+| 8 GP 細項補齊 | 清單完成；力度、漸強弱、延長、倚音、保持音、文字、反覆跳躍記號、漸快漸慢、指法完成 | parity/gp-checklist | [清單](2026-12-02-gp-checklist.md)、[驗收](../e2e/2026-12-02-gp-checklist/result.md) | 審譜「奏法與記號」面板 |

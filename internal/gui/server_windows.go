@@ -55,6 +55,7 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	server.jobs.start(rt, &server.edits)
 	router := http.NewServeMux()
 	router.HandleFunc("GET /api/info", jsonHandler(server.info))
+	server.registerInstrumentSettingsRoutes(router)
 	router.HandleFunc("GET /api/doctor", jsonHandler(server.doctor))
 	router.HandleFunc("GET /api/models/setup", jsonHandler(server.modelSetup))
 	router.HandleFunc("POST /api/models/setup/{model}", jsonHandler(server.prepareModel))

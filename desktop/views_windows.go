@@ -16,7 +16,7 @@ import (
 var pageNames = map[string]string{
 	"import": "音檔轉譜", "queue": "批次轉譜", "convert": "匯入樂譜",
 	"settings": "轉譜設定", "progress": "處理進度", "score": "審譜", "stems": "分軌",
-	"preview": "原音與參考譜", "export": "匯出", "models": "音訊模型", "about": "關於",
+	"preview": "原音與參考譜", "export": "匯出", "models": "音訊模型", "instruments": "樂器設定", "about": "關於",
 }
 
 var statusNames = map[string]string{
@@ -71,10 +71,11 @@ func duration(seconds float64) string {
 // pageHints replace a page's paragraph of explanation with an info icon
 // next to its title.
 var pageHints = map[string]string{
-	"import": "從樂團錄音分離音軌、辨識音符，輸出 Guitar Pro、MIDI 或 MusicXML。也可將 MP3、WAV 或 FLAC 拖進視窗；第一次轉譜會自動下載所需模型。",
-	"queue":  "一次加入多份音檔，依序處理。已有可用樂譜時，會保留並沿用既有結果。",
-	"export": "預設音訊模型僅供非商業使用。匯出前請比對原音並校對譜面。",
-	"models": "第一次轉譜會自動下載並準備所需模型，也可在這裡先準備。",
+	"import":      "從樂團錄音分離音軌、辨識音符，輸出 Guitar Pro、MIDI 或 MusicXML。也可將 MP3、WAV 或 FLAC 拖進視窗；第一次轉譜會自動下載所需模型。",
+	"queue":       "一次加入多份音檔，依序處理。已有可用樂譜時，會保留並沿用既有結果。",
+	"export":      "預設音訊模型僅供非商業使用。匯出前請比對原音並校對譜面。",
+	"models":      "第一次轉譜會自動下載並準備所需模型，也可在這裡先準備。",
+	"instruments": "各樂器的弦數、調弦、量化與奏法提示門檻。轉譜與命令列都會套用這裡的預設值。",
 }
 
 // projectPages are the pages about the open project, which show its name
@@ -126,6 +127,8 @@ func (app *desktopApp) view(c *ui.Context) {
 						app.exportView(c)
 					case "models":
 						app.modelsView(c)
+					case "instruments":
+						app.instrumentsView(c)
 					case "about":
 						app.aboutView(c)
 					}
@@ -161,6 +164,7 @@ func (app *desktopApp) rail(c *ui.Context) {
 			}
 		}
 		ui.Box(c).Grow(1)
+		app.railItem(c, "instruments", app.api != nil)
 		app.railItem(c, "models", app.api != nil)
 		app.railItem(c, "about", app.api != nil)
 	})

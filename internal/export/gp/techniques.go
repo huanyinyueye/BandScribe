@@ -1,6 +1,7 @@
 package gp
 
 import (
+	"slices"
 	"strconv"
 
 	"bandscribe/internal/score"
@@ -79,7 +80,12 @@ func sourceNote(n *gNote) *score.Note {
 
 func writeNoteTechniques(el, props *node, n *gNote) {
 	if sent := sourceNote(n); sent != nil && len(sent.Techniques) > 0 {
-		gpTechniques(el, props, sent.Techniques, n.fret)
+		marks := sent.Techniques
+		if n.drum != nil {
+			// writeDrumNote already writes a drum ghost; a second AntiAccent breaks the file.
+			marks = slices.DeleteFunc(slices.Clone(marks), func(t score.Technique) bool { return t.Kind == score.GhostNote })
+		}
+		gpTechniques(el, props, marks, n.fret)
 	}
 }
 

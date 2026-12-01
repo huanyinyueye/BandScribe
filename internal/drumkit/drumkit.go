@@ -10,6 +10,8 @@ package drumkit
 import (
 	"slices"
 
+	"bandscribe/internal/layout"
+	"bandscribe/internal/rat"
 	"bandscribe/internal/score"
 )
 
@@ -149,17 +151,64 @@ func SetMarks(note *score.Note, marks Marks) {
 
 // Voiced returns the drum track with hands in voice 1 and feet in voice 2. Other tracks, and
 // drums imported from a reference score (which carry their own voices), come back unchanged.
-func Voiced(track *score.Track) *score.Track {
+//
+// A drum hit has no length of its own, so each one is written up to the next hit of its voice,
+// cut to a note value its beat's grid can show. Without this a hit snapped forward from a
+// triplet beat onto a straight beat kept its 1/3 length and overfilled the bar.
+func Voiced(track *score.Track, bars []score.Bar) *score.Track {
 	if track.Kind != "drums" || track.Info["imported_drums"] == true {
 		return track
 	}
 	out := *track
 	out.Notes = slices.Clone(track.Notes)
+	starts := make([]rat.Q, len(out.Notes))
+	order := make([]int, len(out.Notes))
 	for index := range out.Notes {
 		note := &out.Notes[index]
 		note.Voice = 1
 		if piece, ok := ByPitch(note.Pitch); ok {
 			note.Voice = piece.Voice()
+		}
+		order[index] = index
+		if note.Bar >= 0 && note.Bar < len(bars) {
+			starts[index] = bars[note.Bar].StartQ.Add(note.PosQ)
+		}
+	}
+	if len(bars) == 0 {
+		return &out
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return starts[a].Cmp(starts[b]) })
+	end := bars[len(bars)-1].EndQ()
+	for _, voice := range []int{1, 2} {
+		following, group := end, end // the next later hit of this voice, and the current hit time
+		for position := len(order) - 1; position >= 0; position-- {
+			index := order[position]
+			note := &out.Notes[index]
+			if note.Voice != voice || note.Bar < 0 || note.Bar >= len(bars) {
+				continue
+			}
+			start := starts[index]
+			if start.Less(group) {
+				following, group = group, start
+			}
+			if start.Less(following) {
+				bar := bars[note.Bar]
+				cell := note.PosQ.Div(bar.BeatQ()).Floor()
+				cellEnd := bar.StartQ.Add(rat.Int(cell + 1).Mul(bar.BeatQ()))
+				grid, ok := track.Grid[[2]int{bar.Index, int(cell)}]
+				if !ok {
+					grid = layout.DefaultGrid(bar.Denominator)
+				}
+				unit := rat.New(1, 8) // the straight-beat resolution of internal/layout
+				if grid == 3 || grid == 6 {
+					unit = bar.BeatQ().Div(rat.Int(int64(grid)))
+				}
+				length := rat.Min(rat.Min(note.DurQ, following.Sub(start)), cellEnd.Sub(start))
+				if snapped := rat.Int(length.Div(unit).Floor()).Mul(unit); snapped.N > 0 {
+					length = snapped
+				}
+				note.DurQ = length
+			}
 		}
 	}
 	return &out

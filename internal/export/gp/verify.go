@@ -464,6 +464,10 @@ func expectedNotes(t *gTrack) []noteSignature {
 						tie = 1
 					}
 					e := noteSignature{bi, float64(n.Pitch), nil, nil, tie, voiceIndex + 1, gpAccentFlags(b.Articulations(n))}
+					if t.sent.Kind == "drums" {
+						out = append(out, expectedDrumNotes(e, b, n)...)
+						continue
+					}
 					if tab {
 						if n.String != nil {
 							e[2] = float64(*n.String)

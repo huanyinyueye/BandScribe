@@ -485,6 +485,7 @@ var noteValues = map[int]string{1: "Whole", 2: "Half", 4: "Quarter", 8: "Eighth"
 func (w *writer) beat(parent *node, b *gBeat, rhythms *node) {
 	n := parent.add("Beat").setAttr("id", strconv.Itoa(b.id))
 	n.add("Dynamic").setText("F")
+	writeDrumBeat(n, b)
 	if b.text != "" {
 		n.add("FreeText").setCData(b.text)
 	}
@@ -570,6 +571,7 @@ func (w *writer) note(parent *node, n *gNote) error {
 			art = strconv.Itoa(index)
 		}
 	}
+	writeDrumNote(el, n)
 	el.add("InstrumentArticulation").setText(art)
 	return nil
 }

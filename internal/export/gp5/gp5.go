@@ -175,7 +175,7 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 	var tracks []track
 	channel := 0
 	for k := range s.Tracks {
-		t := &s.Tracks[k]
+		t := drumTrack(&s.Tracks[k], s.Bars)
 		tr := track{src: t, index: k, name: t.Name, tuning: staffTuning}
 		switch t.Kind {
 		case "tab":
@@ -517,6 +517,7 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report,
 		flags := byte(0x20)
 		marks := lb.Articulations(p.note)
 		effects := effectsFor(lb, p.note)
+		drumEffects(tr, lb, p.note, &effects)
 		switch marks.Accent {
 		case score.AccentNormal:
 			flags |= 0x40

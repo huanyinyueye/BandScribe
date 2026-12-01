@@ -23,7 +23,7 @@ func addFlamGrace(voice *gVoice, beat *gBeat, id *ids) {
 	if len(flams) == 0 {
 		return
 	}
-	grace := &gBeat{id: id.beat, voice: voice, duration: 32, tupNum: -1, tupDen: -1, grace: true,
+	grace := &gBeat{id: id.beat, voice: voice, duration: 32, tupNum: -1, tupDen: -1, flam: true,
 		strLookup: map[float64]*gNote{}, valLookup: map[float64]*gNote{}}
 	id.beat++
 	for _, flam := range flams {
@@ -40,7 +40,7 @@ func addFlamGrace(voice *gVoice, beat *gBeat, id *ids) {
 
 // writeDrumBeat marks a flam's grace beat.
 func writeDrumBeat(el *node, beat *gBeat) {
-	if beat.grace {
+	if beat.flam {
 		el.add("GraceNotes").setText("BeforeBeat")
 	}
 }

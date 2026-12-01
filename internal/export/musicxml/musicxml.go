@@ -130,8 +130,9 @@ func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chor
 	writeTechniquePlayback(el, techniques)
 }
 
-func writeVoice(measure *x.Element, track *score.Track, beats []layout.Beat, voice, octaveShift int, partID string, links techniqueLinks, chords []score.Chord) {
+func writeVoice(measure *x.Element, track *score.Track, beats []layout.Beat, voice, octaveShift int, partID string, links techniqueLinks, chords []score.Chord, marks *notationState) {
 	position := rat.Int(0)
+	marks.startVoice()
 	for _, beat := range beats {
 		writeHarmoniesAt(measure, chords, position)
 		position = position.Add(beat.LengthQ)
@@ -139,18 +140,19 @@ func writeVoice(measure *x.Element, track *score.Track, beats []layout.Beat, voi
 			direction := measure.Sub("direction", nil, "placement", "above")
 			direction.Sub("direction-type", nil).Sub("words", x.Str(beat.Text))
 		}
+		start := marks.before(measure, beat, voice, octaveShift, partID)
 		if beat.Rest {
 			el := measure.Sub("note", nil)
 			el.Sub("rest", nil)
 			el.Sub("duration", itoa(duration(beat)))
 			el.Sub("voice", itoa(voice))
 			rhythm(el, beat)
-			continue
 		}
 		writeFlams(measure, track, beat, voice, partID)
 		for i, n := range beat.Notes {
 			note(measure, track, beat, n, i > 0, voice, octaveShift, partID, links)
 		}
+		marks.after(measure, start, beat, voice)
 	}
 }
 
@@ -203,6 +205,7 @@ func build(s *score.Score) (*x.Element, error) {
 			}
 			continue
 		}
+		sp.Sub("score-instrument", nil, "id", id+"-I1").Sub("instrument-name", x.Str(t.Name)) // readers bind midi-instrument to it
 		mi := sp.Sub("midi-instrument", nil, "id", id+"-I1")
 		ch := min(16, i)
 		if i >= 10 {
@@ -234,9 +237,11 @@ func build(s *score.Score) (*x.Element, error) {
 		haveSig := false
 		var lastBPM, lastSoundBPM float64
 		haveBPM, haveSound := false, false
+		marks := newNotation(t)
 		for bi, bar := range bars {
 			voices := lay[bi]
 			measure := part.Sub("measure", nil, "number", strconv.Itoa(bar.Index+1))
+			marks.startBar(bar, measure)
 			sig := [2]int{bar.Numerator, bar.Denominator}
 			writeTime := bar.Index == 0 || !haveSig || sig != lastSig
 			barKey := bar.Key
@@ -308,9 +313,12 @@ func build(s *score.Score) (*x.Element, error) {
 				d := measure.Sub("direction", nil, "placement", "above")
 				d.Sub("direction-type", nil).Sub("rehearsal", x.Str(*bar.Section))
 			}
+			if i == 1 {
+				writeBarMarks(measure, bar)
+			}
 			inline, shifted := splitHarmonies(t.Chords, bar.Index, voices[0])
 			writeHarmonies(measure, shifted, bar.Index)
-			writeVoice(measure, t, voices[0], 1, octaveShift, partID, links, inline)
+			writeVoice(measure, t, voices[0], 1, octaveShift, partID, links, inline, marks)
 			if len(voices[1]) > 0 {
 				cursor := 0
 				for _, beat := range voices[0] {
@@ -319,7 +327,7 @@ func build(s *score.Score) (*x.Element, error) {
 				if cursor > 0 {
 					measure.Sub("backup", nil).Sub("duration", itoa(cursor))
 				}
-				writeVoice(measure, t, voices[1], 2, octaveShift, partID, links, nil)
+				writeVoice(measure, t, voices[1], 2, octaveShift, partID, links, nil, marks)
 			}
 			endEnding := bar.Endings != 0 && (bi+1 == len(bars) || bars[bi+1].Endings != bar.Endings || bar.RepeatCount > 0)
 			if bar.RepeatCount > 0 || endEnding {
@@ -339,6 +347,7 @@ func build(s *score.Score) (*x.Element, error) {
 				}
 			}
 		}
+		marks.finish()
 	}
 	return root, nil
 }

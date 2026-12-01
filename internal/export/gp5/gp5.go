@@ -54,6 +54,7 @@ type track struct {
 	channel    int
 	effect     int
 	instrument int
+	velocities map[*score.Note]int // from written dynamics
 }
 
 // positions places each note on a distinct string, reserving strings for continuing ties first.
@@ -177,7 +178,7 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 	channel := 0
 	for k := range s.Tracks {
 		t := drumTrack(&s.Tracks[k], s.Bars)
-		tr := track{src: t, index: k, name: t.Name, tuning: staffTuning}
+		tr := track{src: t, index: k, name: t.Name, tuning: staffTuning, velocities: markedVelocities(t)}
 		switch t.Kind {
 		case "tab":
 			tr.tuning = t.Tuning
@@ -264,9 +265,7 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 		w.i32(int64(inst))
 		w.raw([]byte{13, 8, 0, 0, 0, 0, 0, 0}) // volume 104, balance 64, effects off
 	}
-	for range 19 {
-		w.raw([]byte{0xff, 0xff}) // musical directions
-	}
+	w.directions(s.Bars)
 	w.i32(0) // master reverb
 	w.i32(int64(len(s.Bars)))
 	w.i32(int64(len(tracks)))
@@ -415,13 +414,14 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report,
 	var flags byte
 	tap := !lb.Rest && beatTap(lb)
 	wide := !lb.Rest && beatWideVibrato(lb)
+	text := beatText(lb)
 	if lb.Dots != 0 {
 		flags |= 0x01
 	}
 	if chord != nil {
 		flags |= 0x02
 	}
-	if lb.Text != "" {
+	if text != "" {
 		flags |= 0x04
 	}
 	if tap || wide {
@@ -453,8 +453,8 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report,
 	if chord != nil {
 		w.writeChord(chord, len(tr.tuning))
 	}
-	if lb.Text != "" {
-		w.intByteSizeString(lb.Text)
+	if text != "" {
+		w.intByteSizeString(text)
 	}
 	if tap || wide {
 		var effects byte
@@ -505,11 +505,17 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report,
 	}
 	w.raw([]byte{byte(strings)})
 	for _, p := range placed {
-		vel := min(127, max(15, p.note.Velocity))
+		vel := tr.velocity(p.note)
 		flags := byte(0x20)
 		marks := lb.Articulations(p.note)
 		effects := effectsFor(lb, p.note)
 		drumEffects(tr, lb, p.note, &effects)
+		if effects.grace = graceEffect(tr, lb, p); effects.grace != nil {
+			effects.primary |= 0x10
+		}
+		if hasFingering(lb, p.note) {
+			flags |= 0x80
+		}
 		switch marks.Accent {
 		case score.AccentNormal:
 			flags |= 0x40
@@ -542,6 +548,9 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report,
 		}
 		if err := w.i8(value); err != nil {
 			return err
+		}
+		if flags&0x80 != 0 {
+			w.fingering(p.note)
 		}
 		w.raw([]byte{0})
 		if flags&0x08 != 0 {

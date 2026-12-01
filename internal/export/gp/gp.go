@@ -34,10 +34,12 @@ func Write(s *score.Score, path string) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
+	marks := prepareNotation(g, s)
 	root, err := writeGPIF(g)
 	if err != nil {
 		return nil, err
 	}
+	marks.decorate(root, g)
 	gpif := serialize(root)
 	if _, err := readGPIF(gpif); err != nil { // export_gp.mjs reads the bytes back at once
 		return nil, fmt.Errorf("export_gp failed: %w", err)

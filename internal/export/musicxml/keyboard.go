@@ -51,7 +51,7 @@ func children(parent *x.Element, tag string) []*x.Element {
 	return out
 }
 
-func child(parent *x.Element, tag string) *x.Element {
+func findChild(parent *x.Element, tag string) *x.Element {
 	for _, c := range parent.Children {
 		if c.Tag == tag {
 			return c
@@ -94,7 +94,7 @@ func finishKeyboard(root *x.Element, prepared keyboardScore) error {
 			transposePart(parts[partID(index)], shift)
 		}
 	}
-	partList := child(root, "part-list")
+	partList := findChild(root, "part-list")
 	for _, right := range prepared.grand {
 		rightPart, leftPart := parts[partID(right)], parts[partID(right+1)]
 		mergeStaves(rightPart, leftPart)
@@ -131,7 +131,7 @@ func transposePart(part *x.Element, shift int) {
 	for _, measure := range children(part, "measure") {
 		for _, attributes := range children(measure, "attributes") {
 			for _, key := range children(attributes, "key") {
-				if fifths := child(key, "fifths"); fifths != nil && fifths.Text != nil {
+				if fifths := findChild(key, "fifths"); fifths != nil && fifths.Text != nil {
 					value, _ := strconv.Atoi(*fifths.Text)
 					fifths.Text = x.Str(strconv.Itoa(writtenFifths(value, shift)))
 				}
@@ -142,7 +142,7 @@ func transposePart(part *x.Element, shift int) {
 	if len(measures) == 0 {
 		return
 	}
-	attributes := child(measures[0], "attributes")
+	attributes := findChild(measures[0], "attributes")
 	if attributes == nil {
 		return
 	}
@@ -175,7 +175,7 @@ func diatonicSteps(chromatic int) int {
 func measureCursor(measure *x.Element) int {
 	cursor := 0
 	for _, c := range measure.Children {
-		duration := child(c, "duration")
+		duration := findChild(c, "duration")
 		if duration == nil || duration.Text == nil {
 			continue
 		}
@@ -183,7 +183,7 @@ func measureCursor(measure *x.Element) int {
 		switch {
 		case c.Tag == "backup":
 			cursor -= value
-		case c.Tag == "forward", c.Tag == "note" && child(c, "chord") == nil:
+		case c.Tag == "forward", c.Tag == "note" && findChild(c, "chord") == nil:
 			cursor += value
 		}
 	}
@@ -203,7 +203,7 @@ func mergeStaves(right, left *x.Element) {
 			}
 		}
 		if index == 0 {
-			if attributes := child(measure, "attributes"); attributes != nil {
+			if attributes := findChild(measure, "attributes"); attributes != nil {
 				insertBefore(attributes, named("staves", "2"), "part-symbol", "instruments", "clef")
 				clefs := children(attributes, "clef")
 				if len(clefs) > 0 {
@@ -227,7 +227,7 @@ func mergeStaves(right, left *x.Element) {
 		for _, c := range leftMeasures[index].Children {
 			switch c.Tag {
 			case "note":
-				if voice := child(c, "voice"); voice != nil && voice.Text != nil {
+				if voice := findChild(c, "voice"); voice != nil && voice.Text != nil {
 					number, _ := strconv.Atoi(*voice.Text)
 					voice.Text = x.Str(strconv.Itoa(number + 4))
 				}

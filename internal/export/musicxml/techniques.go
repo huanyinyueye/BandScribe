@@ -148,6 +148,9 @@ func writeTechniqueNotations(notations *x.Element, marks []score.Technique, star
 	case score.AccentMarcato:
 		marksElement.Sub("strong-accent", nil)
 	}
+	if articulations.Tenuto {
+		marksElement.Sub("tenuto", nil)
+	}
 	for _, mark := range marks {
 		switch mark.Kind {
 		case score.SlideInBelow:

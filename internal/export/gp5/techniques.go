@@ -25,7 +25,7 @@ type noteEffects struct {
 	bend               []score.BendPoint
 	slides             byte
 	harmonic           score.TechniqueKind
-	grace              []byte
+	grace              []byte // GP5 grace-note record, see graceEffect
 }
 
 func effectsFor(beat *layout.Beat, note *score.Note) noteEffects {

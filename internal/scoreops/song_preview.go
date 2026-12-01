@@ -30,7 +30,7 @@ func barNotes(track *score.Track, bar int) []NoteTarget {
 		if note.Bar != bar {
 			continue
 		}
-		target := noteTarget(index, note)
+		target := toNoteTarget(index, note)
 		target.Candidates = note.TechniqueCandidates
 		notes = append(notes, target)
 	}
@@ -157,7 +157,7 @@ func compareTrack(before, after *score.Track) TrackPreview {
 			if changed && len(change.Samples) < previewSamples {
 				change.Samples = append(change.Samples, NoteSample{
 					NoteIndex: index, Bar: second.Bar,
-					Before: noteTarget(index, first), After: noteTarget(index, second),
+					Before: toNoteTarget(index, first), After: toNoteTarget(index, second),
 				})
 			}
 		}
@@ -189,7 +189,7 @@ func compareTrack(before, after *score.Track) TrackPreview {
 	return change
 }
 
-func noteTarget(index int, note score.Note) NoteTarget {
+func toNoteTarget(index int, note score.Note) NoteTarget {
 	return NoteTarget{
 		NoteIndex: index, PosQ: note.PosQ.String(), DurQ: note.DurQ.String(), Voice: note.VoiceNumber(),
 		Pitch: note.Pitch, String: note.String, Fret: note.Fret, LowConf: note.LowConf, Lyric: note.Lyric,

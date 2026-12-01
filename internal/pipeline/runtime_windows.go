@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -13,7 +14,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const Version = "0.1.0"
+const Version = "0.2.0"
+
+var DesktopProfiles = [...]string{"lightweight", "balanced", "quality"}
 
 func AppRoot() string {
 	if executable, err := os.Executable(); err == nil {
@@ -93,12 +96,100 @@ func (rt *Runtime) Config(profile string) (Config, error) {
 	return LoadConfig(filepath.Join(rt.assets, "defaults.yaml"), profile)
 }
 
+func (rt *Runtime) DefaultProfile() string {
+	if rt.ModelDevice().Backend == "cuda" {
+		return "balanced"
+	}
+	return "lightweight"
+}
+
+func (rt *Runtime) ModelDevice() audiocpp.Device {
+	return rt.audioCPP.PreferredDevice()
+}
+
 func (rt *Runtime) Devices() []audiocpp.Device {
 	return rt.audioCPP.Devices
 }
 
 func (rt *Runtime) ModelEntries() map[string]models.Entry {
 	return rt.registry.Models
+}
+
+type SetupModel struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Bytes         int64  `json:"bytes"`
+	DownloadBytes int64  `json:"download_bytes"`
+	Cached        bool   `json:"cached"`
+	Gated         bool   `json:"gated"`
+}
+
+func (rt *Runtime) ModelCache() string {
+	return rt.registry.Cache
+}
+
+func (rt *Runtime) SetupModels(profile string) ([]SetupModel, error) {
+	cfg, err := rt.Config(profile)
+	if err != nil {
+		return nil, err
+	}
+	ids := []string{cfg.BeatModel, cfg.Primary}
+	if cfg.Secondary != nil {
+		ids = append(ids, *cfg.Secondary)
+	}
+	ids = append(ids, cfg.PitchedBackends...)
+	ids = append(ids, cfg.DrumBackends...)
+	if cfg.MixVote != nil {
+		ids = append(ids, *cfg.MixVote)
+	}
+	var result []SetupModel
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		entry, exists := rt.registry.Models[id]
+		if !exists || len(entry.Files) == 0 {
+			return nil, fmt.Errorf("missing model files for %q", id)
+		}
+		model := SetupModel{ID: id, Name: entry.Name, Gated: entry.Gated, Cached: true}
+		for _, file := range entry.Files {
+			model.Bytes += file.Size
+			info, err := os.Stat(filepath.Join(rt.registry.Cache, id, file.Name))
+			if err != nil || !info.Mode().IsRegular() || (file.Size > 0 && info.Size() != file.Size) {
+				model.Cached = false
+				model.DownloadBytes += file.Size
+			}
+		}
+		result = append(result, model)
+	}
+	return result, nil
+}
+
+func (rt *Runtime) PrepareSetupModel(ctx context.Context, id string) error {
+	select {
+	case rt.busy <- struct{}{}:
+		defer func() { <-rt.busy }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	var err error
+	switch id {
+	case "beat_this":
+		_, _, err = rt.registry.PrepareBeatThis(ctx, rt.assets)
+	case "bs_roformer_sw", "mvsep_mega53":
+		_, _, err = rt.registry.PrepareRoformer(ctx, rt.assets, id)
+	case "subroformer":
+		_, _, _, err = rt.registry.PrepareSubRoformer(ctx, rt.assets)
+	case "scnet_xl_ihf":
+		_, _, err = rt.registry.PrepareSCNet(ctx, rt.assets)
+	case "htdemucs_6s":
+		_, _, err = rt.registry.PrepareHTDemucs(ctx, rt.assets)
+	default:
+		_, err = rt.registry.Ensure(ctx, id)
+	}
+	return err
 }
 
 func (rt *Runtime) RawDefaults() (map[string]any, error) {

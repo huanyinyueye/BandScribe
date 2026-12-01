@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,6 +98,19 @@ func (run *run) export(sheet *score.Score) error {
 	}
 	base := filepath.Join(dir, safeName(sheet.Title))
 	formats := run.config.Exports
+	var failures []error
+	written := false
+	record := func(id string, report any, err error) {
+		if err == nil {
+			written = true
+			run.manifest.Exports[id] = report
+			return
+		}
+		failures = append(failures, fmt.Errorf("%s: %w", id, err))
+		run.manifest.Exports[id] = map[string]string{"error": err.Error()}
+		message, _, _ := strings.Cut(err.Error(), "\n")
+		run.warn(id + " export failed: " + message)
+	}
 	fallback := false
 	if slices.Contains(formats, "gp") {
 		report, err := gp.Write(sheet, base+".gp")
@@ -105,7 +119,7 @@ func (run *run) export(sheet *score.Score) error {
 				strings.Join(report.Mismatches[:min(3, len(report.Mismatches))], "; "))
 		}
 		fallback = err != nil || !report.Verified
-		run.exportResult("gp", report, err)
+		record("gp", report, err)
 	}
 	run.report(0.4, "writing files")
 	if err := run.ctx.Err(); err != nil {
@@ -113,7 +127,7 @@ func (run *run) export(sheet *score.Score) error {
 	}
 	if fallback || slices.Contains(formats, "gp5") {
 		report, err := gp5.Write(sheet, base+".gp5")
-		run.exportResult("gp5", report, err)
+		record("gp5", report, err)
 	}
 	run.report(0.6, "writing files")
 	for _, format := range []struct {
@@ -125,19 +139,15 @@ func (run *run) export(sheet *score.Score) error {
 		}
 		if slices.Contains(formats, format.id) {
 			path := base + format.ext
-			run.exportResult(format.id, map[string]string{"path": path}, format.write(sheet, path))
+			record(format.id, map[string]string{"path": path}, format.write(sheet, path))
 		}
+	}
+	if err := run.ctx.Err(); err != nil {
+		return err
+	}
+	if !written && len(failures) != 0 {
+		return fmt.Errorf("all score exports failed: %w", errors.Join(failures...))
 	}
 	run.report(1, "files written")
 	return run.ctx.Err()
-}
-
-func (run *run) exportResult(id string, report any, err error) {
-	if err == nil {
-		run.manifest.Exports[id] = report
-		return
-	}
-	run.manifest.Exports[id] = map[string]string{"error": err.Error()}
-	message, _, _ := strings.Cut(err.Error(), "\n")
-	run.warn(id + " export failed: " + message)
 }

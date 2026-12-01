@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ import (
 
 var projectID = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
 var audioFormats = []string{".mp3", ".wav", ".flac"}
-var referenceFormats = []string{".gp", ".gp3", ".gp4", ".gp5", ".gpx"}
+var referenceFormats = []string{".gp", ".gp3", ".gp4", ".gp5", ".gpx", ".musicxml", ".mxl", ".xml"}
 
 func (server *Server) projectDir(id string) (string, error) {
 	if projectID.MatchString(id) {
@@ -71,11 +72,24 @@ func (server *Server) list(*http.Request) (any, error) {
 			continue
 		}
 		meta["status"] = "new"
+		if meta["kind"] == "score" {
+			meta["status"] = "done"
+		}
+		server.edits.Lock()
+		_ = restoreRun(dir)
 		if _, err := readJSON(filepath.Join(dir, "run", "manifest.json"), &manifest); err == nil {
 			if status, ok := manifest["status"].(string); ok {
 				meta["status"] = status
 			}
 		}
+		if meta["kind"] != "score" && meta["status"] != "done" && server.jobs.active(info.Name()) == nil {
+			if exports, err := runExports(filepath.Join(dir, "run")); err == nil {
+				if state, _ := batchResult(dir, manifest, exports); state == "reuse" {
+					meta["status"] = "done"
+				}
+			}
+		}
+		server.edits.Unlock()
 		items = append(items, meta)
 	}
 	return items, nil
@@ -133,7 +147,7 @@ func (server *Server) upload(r *http.Request) (any, error) {
 		return nil, apiError(http.StatusBadRequest, "cannot decode audio: "+err.Error())
 	}
 	info := object{"id": id, "name": strings.TrimSuffix(name, filepath.Ext(name)),
-		"filename": name, "created": timestamp(time.Now())}
+		"filename": name, "created": timestamp(time.Now()), "audio": audioDetails(signal)}
 	server.edits.Lock()
 	defer server.edits.Unlock()
 	dir, err := server.projectDir(id)
@@ -150,8 +164,15 @@ func (server *Server) upload(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	info["waveform"] = waveform(signal)
+	if r.URL.Query().Get("summary") != "1" {
+		info["waveform"] = waveform(signal)
+	}
 	return info, nil
+}
+
+func audioDetails(signal audio.Input) object {
+	return object{"duration": pyfmt.Round(signal.Duration(), 3),
+		"orig_sr": signal.OriginalRate, "orig_channels": signal.OriginalChannels}
 }
 
 func waveform(signal audio.Input) object {
@@ -174,9 +195,9 @@ func waveform(signal audio.Input) object {
 	for index := range low {
 		low[index], high[index] = pyfmt.Round(low[index], 4), pyfmt.Round(high[index], 4)
 	}
-	return object{"duration": pyfmt.Round(signal.Duration(), 3), "orig_sr": signal.OriginalRate,
-		"orig_channels": signal.OriginalChannels, "sha256": signal.SHA256, "min": low, "max": high,
-		"peak": pyfmt.Round(peak, 4)}
+	result := audioDetails(signal)
+	result["sha256"], result["min"], result["max"], result["peak"] = signal.SHA256, low, high, pyfmt.Round(peak, 4)
+	return result
 }
 
 func (server *Server) project(r *http.Request) (any, error) {
@@ -185,38 +206,77 @@ func (server *Server) project(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	source, err := inputFile(dir)
-	if err != nil {
+	var meta object
+	if _, err := readJSON(filepath.Join(dir, "project.json"), &meta); err != nil {
 		return nil, err
 	}
-	signal, err := server.runtime.Decode(r.Context(), source, false)
-	if err != nil {
+	out := object{"meta": meta, "waveform": nil}
+	summary := r.URL.Query().Get("summary") == "1"
+	if meta["kind"] != "score" && !summary {
+		source, err := inputFile(dir)
+		if err != nil {
+			return nil, err
+		}
+		signal, err := server.runtime.Decode(r.Context(), source, false)
+		if err != nil {
+			return nil, err
+		}
+		out["waveform"] = waveform(signal)
+	}
+	server.edits.Lock()
+	defer server.edits.Unlock()
+	if err := restoreRun(dir); err != nil {
 		return nil, err
 	}
-	out := object{"waveform": waveform(signal), "job": server.jobs.active(id)}
-	for field, path := range map[string]string{"meta": "project.json", "config": "config.json",
-		"manifest": "run/manifest.json", "analysis": "run/analysis.json", "stems": "run/stems/stems.json",
+	job := server.jobs.active(id)
+	out["job"] = job
+	for field, path := range map[string]string{"config": "config.json",
+		"analysis": "run/analysis.json", "stems": "run/stems/stems.json",
 		"qa": "run/qa.json", "attribution": "run/notes/attribution.json", "reference": "reference.json"} {
+		if summary && field != "config" && field != "analysis" {
+			continue
+		}
 		var data json.RawMessage
 		if _, err := readJSON(filepath.Join(dir, path), &data); err != nil {
 			return nil, err
 		}
 		out[field] = data
 	}
-	out["score"], err = scoreSummary(filepath.Join(dir, "run", "score.json"))
+	runDir := filepath.Join(dir, "run")
+	scorePath := filepath.Join(runDir, "score.json")
+	out["score"], err = scoreSummary(scorePath)
 	if err != nil {
 		return nil, err
 	}
-	exports := []string{}
-	files, err := os.ReadDir(filepath.Join(dir, "run", "exports"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if scoreInfo, statErr := os.Stat(scorePath); statErr == nil {
+		out["score_version"] = strconv.FormatInt(scoreInfo.ModTime().UnixNano(), 10)
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return nil, statErr
+	}
+	exports, err := runExports(runDir)
+	if err != nil {
 		return nil, err
 	}
-	for _, file := range files {
-		if file.Type().IsRegular() {
-			exports = append(exports, file.Name())
+	var manifest object
+	if _, err := readJSON(filepath.Join(runDir, "manifest.json"), &manifest); err != nil {
+		return nil, err
+	}
+	if meta["kind"] != "score" && job == nil {
+		status, _ := manifest["status"].(string)
+		state, err := batchResult(dir, manifest, exports)
+		if err != nil {
+			return nil, err
+		}
+		out["batch_result"] = state
+		if state == "reuse" && status != "done" {
+			if manifest == nil {
+				manifest = object{}
+			}
+			manifest["status"] = "done"
+			manifest["last_run_status"] = status
 		}
 	}
+	out["manifest"] = manifest
 	out["exports"] = exports
 	return out, nil
 }
@@ -249,7 +309,7 @@ func (server *Server) uploadReference(r *http.Request) (any, error) {
 	name := filepath.Base(part.FileName())
 	suffix := strings.ToLower(filepath.Ext(name))
 	if !slices.Contains(referenceFormats, suffix) {
-		return nil, apiError(http.StatusBadRequest, "use a Guitar Pro file (.gp, .gp3, .gp4, .gp5, .gpx)")
+		return nil, apiError(http.StatusBadRequest, "請選擇 Guitar Pro 或 MusicXML 樂譜。")
 	}
 	const limit = 50 << 20
 	data, err := io.ReadAll(io.LimitReader(part, limit+1))
@@ -342,13 +402,16 @@ func (server *Server) serveProjectFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, missing)
 		return
 	}
+	server.edits.Lock()
 	project, err := server.projects.OpenRoot(id)
 	if err != nil {
+		server.edits.Unlock()
 		writeError(w, missing)
 		return
 	}
 	defer project.Close()
 	file, err := project.Open(filepath.FromSlash(path))
+	server.edits.Unlock()
 	if err != nil {
 		writeError(w, missing)
 		return
@@ -359,7 +422,18 @@ func (server *Server) serveProjectFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, missing)
 		return
 	}
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()}))
+	filename := info.Name()
+	if strings.HasPrefix(path, "reference/") {
+		var reference struct {
+			Filename string `json:"filename"`
+			Path     string `json:"path"`
+		}
+		if data, err := project.ReadFile("reference.json"); err == nil &&
+			json.Unmarshal(data, &reference) == nil && reference.Path == path && reference.Filename != "" {
+			filename = filepath.Base(reference.Filename)
+		}
+	}
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 }
 

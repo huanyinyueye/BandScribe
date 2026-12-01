@@ -1,5 +1,4 @@
-// Package midi writes the BandScribe MIDI export (port of bandscribe/notation/export_midi.py),
-// byte-for-byte equal to what mido 1.3 wrote for the same score.
+// Package midi writes the BandScribe MIDI export.
 package midi
 
 import (
@@ -97,6 +96,18 @@ func clamp7(v int, what string) byte {
 
 // Bytes returns the MIDI file for the score.
 func Bytes(s *score.Score) []byte {
+	data, err := encode(s)
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
+func encode(s *score.Score) ([]byte, error) {
+	playback, err := playbackBars(s.Bars)
+	if err != nil {
+		return nil, err
+	}
 	var buf bytes.Buffer
 	buf.WriteString("MThd")
 	binary.Write(&buf, binary.BigEndian, uint32(6))
@@ -111,8 +122,11 @@ func Bytes(s *score.Score) []byte {
 	var lastSig [2]int
 	haveSig, haveBPM := false, false
 	lastBPM := 0.0
-	for _, b := range s.Bars {
-		t := ticks(b.StartQ)
+	occurrences := make([][]playedBar, len(s.Bars))
+	for _, played := range playback {
+		occurrences[played.index] = append(occurrences[played.index], played)
+		b := s.Bars[played.index]
+		t := ticks(played.start)
 		sig := [2]int{b.Numerator, b.Denominator}
 		if !haveSig || sig != lastSig {
 			events = append(events, event{t, 0, meta(0x58, []byte{clamp7(sig[0], "numerator"), log2(sig[1]), 24, 8}), 0})
@@ -135,7 +149,8 @@ func Bytes(s *score.Score) []byte {
 	})
 	writeTrack(&buf, append(head, events...))
 
-	channel := 0
+	channels := [...]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15}
+	melodicTracks := 0
 	for ti := range s.Tracks {
 		track := &s.Tracks[ti]
 		evs := []event{{0, -1, meta(0x03, latin1(track.Name)), 0}}
@@ -143,24 +158,32 @@ func Bytes(s *score.Score) []byte {
 		if track.Kind == "drums" {
 			ch = 9
 		} else {
-			if channel == 9 {
-				channel++
+			ch = channels[melodicTracks%len(channels)]
+			if port := melodicTracks / len(channels); port > 0 {
+				evs = append(evs, event{0, -1, meta(0x21, []byte{clamp7(port, "port")}), 0})
 			}
-			ch = channel % 16
-			channel++
+			melodicTracks++
 			st := byte(0xc0 | ch)
 			evs = append(evs, event{0, -1, []byte{st, clamp7(track.MidiProgram, "program")}, st})
 		}
 		var msgs []event
 		for _, n := range track.Notes {
-			at := s.Bars[n.Bar].StartQ.Add(n.PosQ)
-			start := ticks(at)
-			end := max(start+1, ticks(at.Add(n.DurQ)))
-			vel := min(127, max(1, n.Velocity))
-			on, off := byte(0x90|ch), byte(0x80|ch)
-			p := clamp7(n.Pitch, "pitch")
-			msgs = append(msgs, event{start, 1, []byte{on, p, byte(vel)}, on})
-			msgs = append(msgs, event{end, 0, []byte{off, p, 0}, off})
+			for _, played := range occurrences[n.Bar] {
+				at := played.start.Add(n.PosQ)
+				start := ticks(at)
+				end := max(start+1, ticks(at.Add(n.DurQ)))
+				if played.cutTick != 0 {
+					end = min(end, played.cutTick)
+					if end <= start {
+						continue
+					}
+				}
+				vel := min(127, max(1, n.Velocity))
+				on, off := byte(0x90|ch), byte(0x80|ch)
+				p := clamp7(n.Pitch, "pitch")
+				msgs = append(msgs, event{start, 1, []byte{on, p, byte(vel)}, on})
+				msgs = append(msgs, event{end, 0, []byte{off, p, 0}, off})
+			}
 		}
 		sort.SliceStable(msgs, func(i, j int) bool {
 			if msgs[i].tick != msgs[j].tick {
@@ -170,12 +193,16 @@ func Bytes(s *score.Score) []byte {
 		})
 		writeTrack(&buf, append(evs, msgs...))
 	}
-	return buf.Bytes()
+	return buf.Bytes(), nil
 }
 
 func Write(s *score.Score, path string) error {
+	data, err := encode(s)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, Bytes(s), 0o644)
+	return os.WriteFile(path, data, 0o644)
 }

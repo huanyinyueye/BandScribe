@@ -33,7 +33,7 @@ func command(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("transcribe", flag.ContinueOnError)
 	out := flags.String("out", "", "output directory")
 	root := flags.String("root", pipeline.AppRoot(), "runtime directory")
-	profile := flags.String("profile", "quality", "quality or balanced")
+	profile := flags.String("profile", "quality", "quality, balanced, or lightweight")
 	strict := flags.Bool("strict", false, "remove low-confidence notes")
 	guitar := flags.String("guitar-tuning", "", "guitar tuning key or auto")
 	bass := flags.String("bass-tuning", "", "bass tuning key or auto")

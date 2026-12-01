@@ -1,19 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, BarInfo, CorrectionBar, CorrectionNote, CorrectionSave, ScoreSummary } from './api';
+import { api, BarInfo, CorrectionBar, CorrectionNote, CorrectionSave, NoteAccent, ScoreSummary } from './api';
+import { ChordSuggestionPreview } from './ChordSuggestionPreview';
+import { supportsChordReview } from './chordSuggestions';
+import type { ChordNote, ChordSuggestion } from './chordSuggestions';
 import { DotGlyph, I, NoteGlyph, TripletGlyph } from './icons';
+import './Corrections.css';
 
 // All positions and durations are integer ticks, 960 per quarter note, relative to the bar start.
 const TPQ = 960;
 const WHOLE = TPQ * 4;
-type Draft = { string: number; fret: number; pos: number; dur: number };
+const MAX_FRET = 36;
+const EMPTY_TUNING: number[] = [];
+type Draft = {
+  string: number; fret: number; pitch: number; pos: number; dur: number; voice: number;
+  staccato: boolean; accent: NoteAccent;
+};
+type Cursor = { lane: number; pos: number };
 type Added = Draft & { id: number };
-type BarEdit = { changed: Record<number, Draft>; deleted: number[]; added: Added[] };
+type BarEdit = { changed: Record<number, Draft>; deleted: number[]; added: Added[]; baseline?: CorrectionBar };
 type Item = { key: string; index: number | null; addId: number | null; orig: Draft | null; v: Draft };
-export type EditorFocus = { track: string; bar: number; tick: number; seq: number };
+export type EditorFocus = { track: string; bar: number; tick: number; voice: number; seq: number };
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const pc = (p: number) => NAMES[((p % 12) + 12) % 12];
 const noteName = (p: number) => `${pc(p)}${Math.floor(p / 12) - 1}`;
+const DRUMS: [number, string][] = [
+  [36, '大鼓'], [38, '小鼓'], [42, '閉合踩鈸'], [44, '腳踩鈸'], [46, '開放踩鈸'],
+  [50, '高音通鼓'], [48, '中高音通鼓'], [47, '中音通鼓'], [45, '低音通鼓'], [43, '落地通鼓'],
+  [49, '碎音鈸'], [57, '第二碎音鈸'], [51, '叮叮鈸'], [53, '叮叮鈸鈸心'], [52, '中國鈸'],
+  [55, '水花鈸'], [35, '低音大鼓'], [37, '小鼓邊擊'], [56, '牛鈴'],
+];
+const drumNames = new Map(DRUMS);
+const drumName = (pitch: number) => drumNames.get(pitch) ?? `鼓件 ${pitch}`;
+const validPitch = (pitch: number) => Number.isInteger(pitch) && pitch >= 0 && pitch <= 127;
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 const ratio = (num: number, den: number) => {
   const g = gcd(Math.abs(num), den) || 1;
@@ -23,9 +42,33 @@ const toTicks = (q: number) => Math.round(q * TPQ);
 const keyOf = (track: string, bar: number) => `${track}/${bar}`;
 const parseKey = (k: string) => ({ track: k.slice(0, k.lastIndexOf('/')), bar: Number(k.slice(k.lastIndexOf('/') + 1)) });
 const msg = (e: any) => String(e?.message ?? e);
-const sameDraft = (a: Draft, b: Draft) => a.string === b.string && a.fret === b.fret && a.pos === b.pos && a.dur === b.dur;
+const sameDraft = (a: Draft, b: Draft) => a.string === b.string && Object.is(a.fret, b.fret) &&
+  Object.is(a.pitch, b.pitch) && a.pos === b.pos && a.dur === b.dur && a.voice === b.voice &&
+  a.staccato === b.staccato && a.accent === b.accent;
+const changed = (item: Item) => !item.orig || !sameDraft(item.orig, item.v);
 const isEmpty = (e: BarEdit | undefined) => !e || (!Object.keys(e.changed).length && !e.deleted.length && !e.added.length);
+const sameBar = (a: CorrectionBar, b: CorrectionBar) =>
+  a.score_hash === b.score_hash && a.kind === b.kind &&
+  JSON.stringify(a.tuning) === JSON.stringify(b.tuning) && JSON.stringify(a.notes) === JSON.stringify(b.notes);
 const EMPTY: BarEdit = { changed: {}, deleted: [], added: [] };
+
+function pitchOf(tuning: readonly number[], draft: Draft): number | null {
+  return draft.string >= 1 && draft.string <= tuning.length ? tuning[draft.string - 1] + draft.fret : null;
+}
+
+function draftProblem(isTab: boolean, tuning: readonly number[], draft: Draft, len: number, original?: Draft): string | null {
+  if (isTab && (!original || draft.string !== original.string || !Object.is(draft.fret, original.fret))) {
+    if (!Number.isInteger(draft.string) || draft.string < 1 || draft.string > tuning.length) return '請選擇弦';
+    if (!Number.isInteger(draft.fret) || draft.fret < 0 || draft.fret > MAX_FRET) return `格數需為 0–${MAX_FRET} 的整數`;
+    if (!validPitch(pitchOf(tuning, draft)!)) return '音高超出範圍';
+  }
+  if (!isTab && !validPitch(draft.pitch)) return '音高需為 0–127 的整數';
+  const keptTiming = original && draft.pos === original.pos && draft.dur === original.dur;
+  if (draft.dur <= 0 || draft.pos < 0 || draft.pos >= len || (!keptTiming && draft.pos + draft.dur > len)) {
+    return '音符超出這一小節';
+  }
+  return null;
+}
 
 const DUR_BASES: { ticks: number; glyph: number; label: string }[] = [
   { ticks: WHOLE, glyph: 4, label: '全音符' }, { ticks: WHOLE / 2, glyph: 2, label: '二分音符' },
@@ -45,18 +88,22 @@ function splitDur(dur: number): { base: number; mod: Mod } | null {
   return null;
 }
 
-const toDraft = (n: CorrectionNote): Draft => ({ string: n.string ?? 0, fret: n.fret ?? 0, pos: toTicks(n.pos_q), dur: toTicks(n.dur_q) });
+const toDraft = (n: CorrectionNote): Draft => ({
+  string: n.string ?? 0, fret: n.fret ?? NaN, pitch: n.pitch, pos: toTicks(n.pos_q), dur: toTicks(n.dur_q), voice: n.voice ?? 1,
+  staccato: n.staccato ?? false, accent: n.accent ?? '',
+});
 
 // Mini TAB geometry (SVG user units).
 const VW = 340, GUT = 26, PADR = 8, TOP = 20, SP = 20;
 const innerW = VW - GUT - PADR;
 
-export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackId, bar, setBar, bars,
-  playheadBar, focus, onListen, onDirty, onSaved, onExported }: {
+export function CorrectionPanel({ projectId, active, guitars: tracks, trackId, setTrackId, bar, setBar, bars,
+  playheadBar, focus, onListen, onDirty, onSaved, onExported, cacheEpoch }: {
   projectId: string; active: boolean; guitars: ScoreSummary['tracks'];
   trackId: string | null; setTrackId: (id: string) => void; bar: number; setBar: (b: number) => void;
   bars: BarInfo[]; playheadBar: number | null; focus: EditorFocus | null;
   onListen: (bar: number) => void; onDirty: (bars: number) => void; onSaved: () => void; onExported: (path: string) => void;
+  cacheEpoch?: number;
 }) {
   const [cache, setCache] = useState<Record<string, CorrectionBar>>({});
   const [edits, setEdits] = useState<Record<string, BarEdit>>({});
@@ -67,12 +114,15 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
   const [exported, setExported] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
-  const [cursor, setCursor] = useState<{ string: number; pos: number } | null>(null);
+  const [cursor, setCursor] = useState<Cursor | null>(null);
   const [grid, setGrid] = useState(240);
   const [lastDur, setLastDur] = useState(480);
   const nextId = useRef(1);
   const typed = useRef<{ key: string; value: number; at: number } | null>(null);
   const svg = useRef<SVGSVGElement>(null);
+  const requests = useRef(new Map<string, object>());
+  const draftSnapshot = useRef(edits);
+  draftSnapshot.current = edits;
 
   const key = trackId != null ? keyOf(trackId, bar) : null;
   const data = key ? cache[key] : undefined;
@@ -81,8 +131,14 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
   const info = bars[bar];
   const len = info ? (info.numerator * WHOLE) / info.denominator : 0;
   const beatUnit = info ? WHOLE / info.denominator : TPQ;
-  const tuning = data?.tuning ?? [];
+  const tuning = data?.tuning ?? EMPTY_TUNING;
   const nStrings = tuning.length;
+  const selectedTrack = tracks.find((track) => track.id === trackId);
+  const isTab = data?.kind === 'tab';
+  const canCorrectChords = supportsChordReview(selectedTrack);
+  const isDrums = data?.kind === 'drums';
+  const namePitch = isDrums ? drumName : noteName;
+  const defaultLane = isTab ? 1 : isDrums ? 36 : 60;
 
   useEffect(() => onDirty(dirtyKeys.length), [dirtyKeys.length]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -92,6 +148,14 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirtyKeys.length]);
   useEffect(() => { setSel(null); setCursor(null); typed.current = null; }, [key]);
+  useEffect(() => {
+    requests.current.clear();
+    setCache({});
+    setErrors({});
+    setPending({});
+    setExported(null);
+    setExportError(null);
+  }, [cacheEpoch, projectId]);
 
   const setErr = (k: string, e: string | null) => setErrors((all) => {
     const next = { ...all };
@@ -101,27 +165,33 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
 
   const load = useCallback((track: string, b: number) => {
     const k = keyOf(track, b);
+    if (requests.current.has(k)) return;
+    const token = {};
+    requests.current.set(k, token);
     setPending((p) => ({ ...p, [k]: true }));
     setErr(k, null);
     api.corrections(projectId, track, b)
       .then((r) => {
+        if (requests.current.get(k) !== token) return;
+        const draft = draftSnapshot.current[k];
+        if (draft?.baseline && !isEmpty(draft) && !sameBar(draft.baseline, r)) {
+          setCache((all) => { const next = { ...all }; delete next[k]; return next; });
+          setErr(k, '小節已變更。請先還原草稿，再重新載入。');
+          return;
+        }
         setCache((c) => ({ ...c, [k]: r }));
-        // Keep edits across reloads, but only for notes that still exist.
-        setEdits((all) => {
-          const e = all[k];
-          if (!e) return all;
-          const live = new Set(r.notes.map((n) => n.index));
-          const changed = Object.fromEntries(Object.entries(e.changed).filter(([i]) => live.has(Number(i))));
-          return { ...all, [k]: { changed, deleted: e.deleted.filter((i) => live.has(i)), added: e.added } };
-        });
       })
-      .catch((e) => setErr(k, `讀取失敗：${msg(e)}`))
-      .finally(() => setPending((p) => { const n = { ...p }; delete n[k]; return n; }));
+      .catch((e) => { if (requests.current.get(k) === token) setErr(k, `讀取失敗：${msg(e)}`); })
+      .finally(() => {
+        if (requests.current.get(k) !== token) return;
+        requests.current.delete(k);
+        setPending((p) => { const next = { ...p }; delete next[k]; return next; });
+      });
   }, [projectId]);
 
   useEffect(() => {
-    if (active && trackId != null && key && !cache[key] && !pending[key] && !errors[key]) load(trackId, bar);
-  }, [active, key]);  // eslint-disable-line react-hooks/exhaustive-deps
+    if (active && !saving && trackId != null && key && !data && !errors[key]) load(trackId, bar);
+  }, [active, saving, trackId, key, data, errors, load, bar, cacheEpoch]);
 
   const items: Item[] = useMemo(() => {
     if (!data) return [];
@@ -130,42 +200,56 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
       return { key: `n${n.index}`, index: n.index, addId: null, orig, v: edit.changed[n.index] ?? orig };
     });
     for (const a of edit.added) out.push({ key: `a${a.id}`, index: null, addId: a.id, orig: null, v: a });
-    return out.sort((a, b) => a.v.pos - b.v.pos || a.v.string - b.v.string);
-  }, [data, edit]);
+    return out.sort((a, b) => a.v.pos - b.v.pos || (isTab ? a.v.string - b.v.string : b.v.pitch - a.v.pitch));
+  }, [data, edit, isTab]);
 
   // Clicking a beat in the score selects its highest note here.
   useEffect(() => {
     if (!focus || !data || focus.track !== trackId || focus.bar !== bar) return;
-    const hit = items.filter((it) => Math.abs(it.v.pos - focus.tick) <= 5).sort((a, b) => a.v.string - b.v.string)[0];
+    const hit = items.find((it) => it.v.voice === focus.voice && Math.abs(it.v.pos - focus.tick) <= 5);
     setSel(hit?.key ?? null);
-    if (!hit) setCursor({ string: 1, pos: Math.max(0, Math.min(len - grid, Math.round(focus.tick / grid) * grid)) });
+    setCursor(hit ? null : { lane: defaultLane, pos: Math.max(0, Math.min(len - grid, Math.round(focus.tick / grid) * grid)) });
   }, [focus?.seq, data]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const current = items.find((it) => it.key === sel) ?? null;
-  const pitchOf = (d: Draft) => (d.string >= 1 && d.string <= nStrings ? tuning[d.string - 1] + d.fret : null);
+  const chordNotes = useMemo<ChordNote[]>(() => {
+    if (!canCorrectChords) return [];
+    const stored = new Map(data?.notes.map((note) => [note.index, note]));
+    return items.map(({ key, index, orig, v }) => {
+      const unchanged = orig !== null && sameDraft(orig, v);
+      const source = index === null ? undefined : stored.get(index);
+      const pitch = draftProblem(isTab, tuning, v, len) ? null : isTab ? pitchOf(tuning, v) : v.pitch;
+      return { ...v, key, untouched: unchanged && !source?.sources?.includes('human'),
+        pitch: isTab && unchanged && (source?.fret == null || source.pitch !== pitch) ? null : pitch };
+    });
+  }, [canCorrectChords, data, isTab, items, tuning, len]);
 
   const problems = useMemo(() => {
     const out = new Map<string, string>();
-    const seen = new Map<string, string>();
+    const seen = new Map<string, Item>();
     for (const it of items) {
-      const d = it.v, p = pitchOf(d);
-      const touched = !it.orig || !sameDraft(it.orig, d);
+      const d = it.v;
+      const touched = changed(it);
       if (touched) {
-        if (d.string < 1 || d.string > nStrings) out.set(it.key, '請選擇弦');
-        else if (!Number.isInteger(d.fret) || d.fret < 0 || d.fret > 36) out.set(it.key, '格數需為 0–36 的整數');
-        else if (p != null && p > 127) out.set(it.key, '音高超出範圍');
-        else if (d.dur <= 0 || d.pos < 0 || d.pos + d.dur > len) out.set(it.key, '音符超出這一小節');
+        const problem = draftProblem(isTab, tuning, d, len, it.orig ?? undefined);
+        if (problem) out.set(it.key, problem);
       }
-      const slot = `${d.string}@${d.pos}`;
-      if (seen.has(slot)) { out.set(it.key, '同一弦同一時間有兩個音'); out.set(seen.get(slot)!, '同一弦同一時間有兩個音'); }
-      seen.set(slot, it.key);
+      if (isTab ? d.string < 1 : !validPitch(d.pitch)) continue;
+      const slot = isTab ? `${d.string}@${d.pos}` : `${d.voice}/${d.pitch}@${d.pos}`;
+      const prior = seen.get(slot);
+      if (prior && (touched || changed(prior))) {
+        const problem = isTab ? '同一弦同一時間有兩個音' : isDrums ? '同一時間重複擊打同一鼓件' : '同一時間有重複音高';
+        if (!out.has(it.key)) out.set(it.key, problem);
+        if (!out.has(prior.key)) out.set(prior.key, problem);
+      }
+      if (!prior || touched) seen.set(slot, it);
     }
     return out;
-  }, [items, nStrings, len]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isTab, isDrums, items, tuning, len]);
 
   const putEdit = (fn: (e: BarEdit) => BarEdit) => {
-    if (!key) return;
-    setEdits((all) => ({ ...all, [key]: fn(all[key] ?? EMPTY) }));
+    if (!key || !data || saving || requests.current.has(key)) return;
+    setEdits((all) => ({ ...all, [key]: { ...fn(all[key] ?? EMPTY), baseline: data } }));
   };
   const update = (it: Item, patch: Partial<Draft>) => {
     const v = { ...it.v, ...patch };
@@ -177,6 +261,13 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
       return { ...e, changed };
     });
   };
+  const applyChordSuggestion = (suggestion: ChordSuggestion) => {
+    const item = items.find((it) => it.key === suggestion.key);
+    if (!item) return;
+    update(item, suggestion.tab ? { fret: suggestion.tab.toFret } : { pitch: suggestion.toPitch });
+    setSel(item.key);
+    setCursor(null);
+  };
   const remove = (it: Item) => {
     const order = items.findIndex((x) => x.key === it.key);
     putEdit((e) => {
@@ -187,25 +278,29 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
     });
     const next = items[order + 1] ?? items[order - 1];
     setSel(next && next.key !== it.key ? next.key : null);
-    setCursor({ string: it.v.string, pos: it.v.pos });
+    setCursor({ lane: isTab ? it.v.string || defaultLane : it.v.pitch, pos: it.v.pos });
   };
-  const add = (at: { string: number; pos: number }, fret = 0) => {
-    if (at.pos >= len) return;
+  const add = (at: Cursor, fret = 0) => {
+    if (!key || saving || requests.current.has(key) || at.pos >= len) return;
     const id = nextId.current++;
     const dur = Math.min(lastDur, len - at.pos);
-    putEdit((e) => ({ ...e, added: [...e.added, { id, string: at.string, fret, pos: at.pos, dur }] }));
+    const draft: Added = {
+      id, string: isTab ? at.lane : 0, fret, pitch: isTab ? 0 : at.lane, pos: at.pos, dur, voice: 1,
+      staccato: false, accent: '',
+    };
+    putEdit((e) => ({ ...e, added: [...e.added, draft] }));
     setSel(`a${id}`);
     setCursor(null);
   };
   // Moving to another string keeps the pitch: the usual fix for a wrong TAB position.
   const fretOn = (it: Item, s: number) => {
-    const p = pitchOf(it.v);
-    return p == null ? it.v.fret : p - tuning[s - 1];
+    const p = pitchOf(tuning, it.v);
+    return (p != null && Number.isFinite(p) ? p : it.v.pitch) - tuning[s - 1];
   };
   const moveString = (it: Item, s: number) => {
     if (s < 1 || s > nStrings) return;
     const f = fretOn(it, s);
-    if (f >= 0 && f <= 36) update(it, { string: s, fret: f });
+    if (f >= 0 && f <= MAX_FRET) update(it, { string: s, fret: f });
   };
   const nudge = (it: Item, dir: 1 | -1) => {
     const pos = Math.max(0, Math.min(len - it.v.dur, it.v.pos + dir * grid));
@@ -215,21 +310,22 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
     if (!key) return;
     setEdits((all) => { const next = { ...all }; delete next[key]; return next; });
     setSel(null);
+    setErr(key, null);
   };
 
   // GP-style keys: digits type the fret, arrows walk notes / move strings, Delete removes.
   useEffect(() => {
-    if (!active || !data) return;
+    if (!active || !data || saving || (key && pending[key])) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName) || t.closest('[role=slider]'))) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const at = current;
-      if (/^[0-9]$/.test(e.key)) {
+      if (isTab && /^[0-9]$/.test(e.key)) {
         e.preventDefault();
         const d = Number(e.key), now = performance.now(), prev = typed.current;
         if (at) {
-          const v = prev && prev.key === at.key && now - prev.at < 700 && prev.value * 10 + d <= 36 ? prev.value * 10 + d : d;
+          const v = prev && prev.key === at.key && now - prev.at < 700 && prev.value * 10 + d <= MAX_FRET ? prev.value * 10 + d : d;
           typed.current = { key: at.key, value: v, at: now };
           update(at, { fret: v });
         } else if (cursor) {
@@ -248,10 +344,11 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
           return;
         }
         case 'ArrowUp': case 'ArrowDown': {
-          if (!at) return;
+          if (!at || isDrums) return;
           e.preventDefault();
           const dir = e.key === 'ArrowUp' ? -1 : 1;
-          if (e.shiftKey) update(at, { fret: Math.max(0, Math.min(36, at.v.fret - dir)) });
+          if (!isTab) update(at, { pitch: Math.max(0, Math.min(127, at.v.pitch - dir)) });
+          else if (e.shiftKey) update(at, { fret: Math.max(0, Math.min(MAX_FRET, (at.v.fret || 0) - dir)) });
           else moveString(at, at.v.string + dir);
           return;
         }
@@ -259,7 +356,7 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
           if (at) { e.preventDefault(); remove(at); }
           return;
         case 'Enter':
-          if (!at && cursor) { e.preventDefault(); add(cursor); }
+          if (!at && cursor && !t?.closest('button, a')) { e.preventDefault(); add(cursor); }
           return;
         case 'Escape':
           setSel(null); setCursor(null);
@@ -270,7 +367,7 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
   });
 
   const save = async () => {
-    if (!data || !key || trackId == null) return;
+    if (!data || !key || trackId == null || saving || requests.current.size || problems.size || isEmpty(edits[key])) return;
     const k = key, e = edits[k] ?? EMPTY;
     const byIndex = new Map(data.notes.map((n) => [n.index, toDraft(n)]));
     const body: CorrectionSave = {
@@ -278,13 +375,22 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
       notes: Object.entries(e.changed).map(([i, d]) => {
         const o = byIndex.get(Number(i))!;
         return {
-          index: Number(i), string: d.string, fret: d.fret,
+          index: Number(i),
+          ...(isTab ? (d.string !== o.string || !Object.is(d.fret, o.fret) ? { string: d.string, fret: d.fret } : {})
+            : (d.pitch !== o.pitch ? { pitch: d.pitch } : {})),
           ...(d.pos !== o.pos ? { pos_q: ratio(d.pos, TPQ) } : {}),
           ...(d.dur !== o.dur ? { dur_q: ratio(d.dur, TPQ) } : {}),
+          ...(d.voice !== o.voice ? { voice: d.voice } : {}),
+          ...(d.staccato !== o.staccato ? { staccato: d.staccato } : {}),
+          ...(d.accent !== o.accent ? { accent: d.accent } : {}),
         };
       }),
       delete: e.deleted,
-      add: e.added.map((a) => ({ string: a.string, fret: a.fret, pos_q: ratio(a.pos, TPQ), dur_q: ratio(a.dur, TPQ) })),
+      add: e.added.map((a) => ({
+        ...(isTab ? { string: a.string, fret: a.fret } : { pitch: a.pitch }),
+        pos_q: ratio(a.pos, TPQ), dur_q: ratio(a.dur, TPQ), voice: a.voice,
+        staccato: a.staccato, accent: a.accent,
+      })),
     };
     setSaving(true);
     setErr(k, null);
@@ -297,7 +403,7 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
       setCache((c) => {
         const next: Record<string, CorrectionBar> = {};
         for (const [ck, v] of Object.entries(c)) {
-          if (v.score_hash !== r.score_hash) { next[ck] = v; continue; }
+          if (v.score_hash !== data.score_hash || v.revision !== data.revision) continue;
           next[ck] = { ...v, revision: r.revision,
             notes: delta && later(ck) ? v.notes.map((n) => ({ ...n, index: shift(n.index) })) : v.notes };
         }
@@ -308,10 +414,18 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
         const next: Record<string, BarEdit> = {};
         for (const [ek, v] of Object.entries(all)) {
           if (ek === k) continue;
+          const cached = cache[ek];
+          if (!cached || !v.baseline || !sameBar(v.baseline, cached) ||
+            cached.score_hash !== data.score_hash || cached.revision !== data.revision) {
+            next[ek] = v;
+            continue;
+          }
+          const baseline = { ...cached, revision: r.revision,
+            notes: delta && later(ek) ? cached.notes.map((n) => ({ ...n, index: shift(n.index) })) : cached.notes };
           next[ek] = delta && later(ek) ? {
             changed: Object.fromEntries(Object.entries(v.changed).map(([i, d]) => [shift(Number(i)), d])),
-            deleted: v.deleted.map(shift), added: v.added,
-          } : v;
+            deleted: v.deleted.map(shift), added: v.added, baseline,
+          } : { ...v, baseline };
         }
         return next;
       });
@@ -337,11 +451,11 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
   };
   const exportHref = exported ? api.fileUrl(projectId, exported.split('/').map(encodeURIComponent).join('/')) : null;
 
-  if (!guitars.length) return <div className="ne-empty">這份樂譜沒有可編輯的吉他 TAB 軌。</div>;
+  if (!tracks.length) return <div className="ne-empty">這份樂譜沒有可編輯的音軌。</div>;
 
   const err = key ? errors[key] : undefined;
   const loading = key ? !!pending[key] : false;
-  const trackName = (id: string) => guitars.find((t) => t.id === id)?.name ?? id;
+  const trackName = (id: string) => tracks.find((t) => t.id === id)?.name ?? id;
   const others = dirtyKeys.filter((k) => k !== key);
   const changes = Object.keys(edit.changed).length + edit.deleted.length + edit.added.length;
   const firstProblem = problems.size ? [...problems.values()][0] : null;
@@ -356,7 +470,7 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
     const string = Math.max(1, Math.min(nStrings, Math.round((vy - TOP) / SP) + 1));
     const raw = ((vx - GUT) / innerW) * len;
     const pos = Math.max(0, Math.min(len - grid, Math.floor((raw + grid * 0.35) / grid) * grid));
-    return { string, pos };
+    return { lane: string, pos };
   };
   const beatLines: number[] = [];
   for (let t = 0; t < len; t += beatUnit) beatLines.push(t);
@@ -369,17 +483,22 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
   };
   const durParts = current ? splitDur(current.v.dur) : null;
   const setDur = (base: number, mod: Mod) => current && update(current, { dur: Math.round(applyMod(base, mod)) });
-  const curPitch = current ? pitchOf(current.v) : null;
-  const origPitch = current?.orig ? pitchOf(current.orig) : null;
+  const curPitch = current ? (isTab && current.v.string ? pitchOf(tuning, current.v) : current.v.pitch) : null;
+  const origPitch = current?.orig?.pitch;
+  const cursorAt = cursor ?? { lane: defaultLane, pos: 0 };
+  const addDisabled = saving || loading || !len;
 
   return (
     <div className="ne" aria-label="改音">
-      <div className="ne-nav">
-        {guitars.length > 1 && (
-          <select aria-label="軌道" value={trackId ?? ''} onChange={(e) => setTrackId(e.target.value)}>
-            {guitars.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+      {tracks.length > 1 && (
+        <label className="ne-track">
+          <span>要修改的軌道</span>
+          <select aria-label="軌道" title={selectedTrack?.name} value={trackId ?? ''} onChange={(e) => setTrackId(e.target.value)}>
+            {tracks.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
-        )}
+        </label>
+      )}
+      <div className="ne-nav">
         <div className="ne-bar">
           <button className="tbtn" disabled={bar <= 0} onClick={() => setBar(bar - 1)} aria-label="上一小節" title="上一小節"><I.left /></button>
           <span className="ne-barnum"><b>{bar + 1}</b><span>/ {bars.length}</span></span>
@@ -389,16 +508,17 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
         <button className="tbtn" disabled={playheadBar == null || playheadBar === bar} title="跳到播放位置的小節"
           aria-label="跳到播放位置的小節" onClick={() => playheadBar != null && setBar(playheadBar)}><I.target /></button>
         <button className="tbtn" onClick={() => onListen(bar)} title="循環播放這一小節" aria-label="循環播放這一小節"><I.headphones /></button>
-        <button className="tbtn" disabled={loading || trackId == null} title="重新載入" aria-label="重新載入"
+        <button className="tbtn" disabled={saving || loading || trackId == null} title="重新載入" aria-label="重新載入"
           onClick={() => trackId != null && load(trackId, bar)}><I.refresh /></button>
       </div>
 
       {err && <div className="msg bad" role="alert"><I.error />{err}</div>}
       {loading && !data && <div className="ne-empty">讀取中…</div>}
+      {!data && changes > 0 && <button className="btn" disabled={loading || saving} onClick={revertBar}><I.undo />還原草稿</button>}
 
       {data && (
         <>
-          <svg ref={svg} className="ne-tab" viewBox={`0 0 ${VW} ${H}`} role="group" aria-label={`第 ${bar + 1} 小節 TAB`}
+          {isTab ? <svg ref={svg} className="ne-tab" viewBox={`0 0 ${VW} ${H}`} role="group" aria-label={`第 ${bar + 1} 小節 TAB`}
             onPointerDown={(e) => { if (nStrings && len) { setCursor(pointAt(e.clientX, e.clientY)); setSel(null); } }}
             onDoubleClick={(e) => { if (!(e.target as Element).closest('[data-note]') && nStrings && len) add(pointAt(e.clientX, e.clientY)); }}>
             <title>點音符編輯・雙擊空白新增・0–9 格・↑↓ 換弦・←→ 選音・Shift+方向 移動・Del 刪除</title>
@@ -420,7 +540,7 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
               <rect key={`d${it.key}`} className={`ne-dur ${it.key === sel ? 'sel' : ''}`} x={X(it.v.pos)} y={Y(it.v.string) - 1.5}
                 width={Math.max(2, X(it.v.pos + it.v.dur) - X(it.v.pos))} height={3} />
             ))}
-            {cursor && <rect className="ne-cursor" x={X(cursor.pos) + 0.5} y={Y(cursor.string) - 7} width={13} height={14} rx={2} />}
+            {cursor && <rect className="ne-cursor" x={X(cursor.pos) + 0.5} y={Y(cursor.lane) - 7} width={13} height={14} rx={2} />}
             {items.map((it) => {
               const s = Math.max(1, Math.min(nStrings, it.v.string)), label = it.v.string < 1 ? '?' : Number.isFinite(it.v.fret) ? String(it.v.fret) : '·';
               const w = label.length > 1 ? 18 : 13;
@@ -434,17 +554,79 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
                 </g>
               );
             })}
-          </svg>
+          </svg> : (
+            <div className="ne-beats" role="group" aria-label={`第 ${bar + 1} 小節音符預覽`}>
+              {beatLines.map((start, index) => (
+                <div className="ne-beat-row" key={start}>
+                  <button type="button" className="ne-beat-pick" aria-pressed={cursor?.pos === start}
+                    onClick={() => { setCursor({ lane: defaultLane, pos: start }); setSel(null); }}>
+                    第 {index + 1} 拍
+                  </button>
+                  <div className="ne-beat-notes">
+                    {items.filter(({ v }) => v.pos >= start && v.pos < start + beatUnit).map((it) => (
+                      <button type="button" className={`ne-event ${problems.has(it.key) ? 'bad' : ''}`} key={it.key}
+                        aria-pressed={it.key === sel} onClick={() => { setSel(it.key); setCursor(null); }}>
+                        <strong>{validPitch(it.v.pitch) ? namePitch(it.v.pitch) : '？'}</strong>
+                        <small>{posLabel(it.v.pos)} · {ratio(it.v.dur, WHOLE)} 音符{it.v.voice === 2 ? ' · 第 2 聲部' : ''}</small>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {current ? (
-            <div className="ne-fields">
+            <fieldset className="ne-fields ne-control-fields" disabled={saving || loading}>
               <div className="ne-row">
-                <span className="ne-k">音高</span>
-                <span className="ne-v mono">{curPitch != null ? noteName(curPitch) : '–'}</span>
-                {origPitch != null && curPitch !== origPitch && <span className="ne-was">原為 {noteName(origPitch)}</span>}
+                <span className="ne-k">{isDrums ? '鼓件' : '音高'}</span>
+                {isDrums ? (
+                  <select aria-label="鼓件" value={current.v.pitch} onChange={(e) => update(current, { pitch: Number(e.target.value) })}>
+                    {!drumNames.has(current.v.pitch) && <option value={current.v.pitch}>{drumName(current.v.pitch)}</option>}
+                    {DRUMS.map(([pitch, name]) => <option key={pitch} value={pitch}>{name}</option>)}
+                  </select>
+                ) : (
+                  <>
+                    <span className="ne-v mono">{curPitch != null && validPitch(curPitch) ? noteName(curPitch) : '–'}</span>
+                    {!isTab && (
+                      <div className="stepper">
+                        <button aria-label="降半音" disabled={!validPitch(current.v.pitch) || current.v.pitch === 0}
+                          onClick={() => update(current, { pitch: current.v.pitch - 1 })}><I.minus /></button>
+                        <input type="number" aria-label="MIDI 音高" min={0} max={127} step={1}
+                          aria-invalid={!validPitch(current.v.pitch)} value={Number.isFinite(current.v.pitch) ? current.v.pitch : ''}
+                          onChange={(e) => update(current, { pitch: e.target.value === '' ? NaN : Number(e.target.value) })} />
+                        <button aria-label="升半音" disabled={!validPitch(current.v.pitch) || current.v.pitch === 127}
+                          onClick={() => update(current, { pitch: current.v.pitch + 1 })}><I.plus /></button>
+                      </div>
+                    )}
+                  </>
+                )}
+                {origPitch != null && curPitch != null && validPitch(curPitch) && curPitch !== origPitch &&
+                  <span className="ne-was">原為 {namePitch(origPitch)}</span>}
                 <span className="spacer" />
                 <button className="tbtn" title="刪除音符（Delete）" aria-label="刪除音符" onClick={() => remove(current)}><I.trash /></button>
               </div>
+              <label className="ne-row">
+                <span className="ne-k">聲部</span>
+                <select aria-label="音符聲部" value={current.v.voice} onChange={(e) => update(current, { voice: Number(e.target.value) })}>
+                  <option value={1}>第 1 聲部</option>
+                  <option value={2}>第 2 聲部</option>
+                </select>
+              </label>
+              <div className="ne-row">
+                <span className="ne-k">奏法</span>
+                <label>
+                  <input type="checkbox" checked={current.v.staccato}
+                    onChange={(e) => update(current, { staccato: e.target.checked })} /> 斷音
+                </label>
+                <select aria-label="重音記號" value={current.v.accent}
+                  onChange={(e) => update(current, { accent: e.target.value as NoteAccent })}>
+                  <option value="">無重音記號</option>
+                  <option value="accent">重音 (&gt;)</option>
+                  <option value="marcato">強重音 (^)</option>
+                </select>
+              </div>
+              {isTab && <>
               <div className="ne-row">
                 <span className="ne-k">弦</span>
                 <div className="seg" role="group" aria-label="弦（保持音高）">
@@ -452,8 +634,8 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
                     const s = i + 1, f = fretOn(current, s);
                     return (
                       <button key={s} className={current.v.string === s ? 'on' : ''} aria-pressed={current.v.string === s}
-                        disabled={f < 0 || f > 36} onClick={() => moveString(current, s)}
-                        title={f >= 0 && f <= 36 ? `第 ${s} 弦（${pc(p)}）第 ${f} 格` : `第 ${s} 弦彈不到這個音`}>
+                        disabled={f < 0 || f > MAX_FRET} onClick={() => moveString(current, s)}
+                        title={f >= 0 && f <= MAX_FRET ? `第 ${s} 弦（${pc(p)}）第 ${f} 格` : `第 ${s} 弦彈不到這個音`}>
                         <b>{s}</b><small>{pc(p)}</small>
                       </button>
                     );
@@ -464,19 +646,20 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
                 <span className="ne-k">格</span>
                 <div className="stepper">
                   <button aria-label="降半音" disabled={current.v.fret <= 0} onClick={() => update(current, { fret: current.v.fret - 1 })}><I.minus /></button>
-                  <input type="number" aria-label="格" min={0} max={36} step={1}
-                    aria-invalid={problems.get(current.key) === '格數需為 0–36 的整數'}
+                  <input type="number" aria-label="格" min={0} max={MAX_FRET} step={1}
+                    aria-invalid={problems.get(current.key) === `格數需為 0–${MAX_FRET} 的整數`}
                     value={Number.isFinite(current.v.fret) ? current.v.fret : ''}
-                    onChange={(e) => update(current, { fret: e.target.value === '' ? NaN : Math.floor(Number(e.target.value)) })} />
-                  <button aria-label="升半音" disabled={current.v.fret >= 36} onClick={() => update(current, { fret: current.v.fret + 1 })}><I.plus /></button>
+                    onChange={(e) => update(current, { fret: e.target.value === '' ? NaN : Number(e.target.value) })} />
+                  <button aria-label="升半音" disabled={current.v.fret >= MAX_FRET} onClick={() => update(current, { fret: current.v.fret + 1 })}><I.plus /></button>
                 </div>
               </div>
+              </>}
               <div className="ne-row">
                 <span className="ne-k">位置</span>
                 <div className="stepper wide">
                   <button aria-label="往前" title="往前一格（Shift+←）" disabled={current.v.pos <= 0} onClick={() => nudge(current, -1)}><I.left /></button>
                   <span className="mono">{posLabel(current.v.pos)}</span>
-                  <button aria-label="往後" title="往後一格（Shift+→）" disabled={current.v.pos + current.v.dur + grid > len} onClick={() => nudge(current, 1)}><I.right /></button>
+                  <button aria-label="往後" title="往後一格（Shift+→）" disabled={current.v.pos + current.v.dur >= len} onClick={() => nudge(current, 1)}><I.right /></button>
                 </div>
                 <select aria-label="格線" value={grid} onChange={(e) => setGrid(Number(e.target.value))}>
                   {GRIDS.map((g) => <option key={g.ticks} value={g.ticks}>{g.label}</option>)}
@@ -500,24 +683,28 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
                 </div>
                 {!durParts && <span className="ne-was">{ratio(current.v.dur, WHOLE)}</span>}
               </div>
-            </div>
-          ) : cursor ? (
+            </fieldset>
+          ) : (
             <div className="ne-fields idle">
               <div className="ne-row">
-                <span className="ne-k">游標</span>
-                <span className="mono">第 {cursor.string} 弦・{posLabel(cursor.pos)}</span>
+                <span className="ne-k">位置</span>
+                <span className="mono">{isTab ? `第 ${cursorAt.lane} 弦 · ` : ''}{posLabel(cursorAt.pos)}</span>
                 <span className="spacer" />
-                <button className="btn" onClick={() => add(cursor)}><I.plus />新增音符</button>
+                <button className="btn" disabled={addDisabled} onClick={() => add(cursorAt)}><I.plus />新增音符</button>
               </div>
             </div>
-          ) : null}
+          )}
+
+          {canCorrectChords &&
+            <ChordSuggestionPreview key={key} notes={chordNotes} tab={isTab} maxGap={2 * TPQ} disabled={saving || loading}
+              posLabel={posLabel} noteName={noteName} onApply={applyChordSuggestion} />}
 
           <div className="ne-foot">
             <span className={`ne-status ${firstProblem ? 'bad' : changes ? 'dirty' : ''}`} role="status">
               {saving ? '儲存中…' : firstProblem ?? (changes ? `${changes} 處未儲存` : data.revision ? `已儲存・第 ${data.revision} 版` : '未修改')}
             </span>
-            <button className="btn" disabled={!changes || saving} onClick={revertBar}><I.undo />還原</button>
-            <button className="btn primary" disabled={!changes || saving || !!firstProblem || loading} onClick={save}><I.save />儲存小節</button>
+            <button className="btn" disabled={!changes || saving || loading} onClick={revertBar}><I.undo />還原</button>
+            <button className="btn primary" disabled={!changes || saving || !!firstProblem || Object.keys(pending).length > 0} onClick={save}><I.save />儲存小節</button>
           </div>
         </>
       )}
@@ -529,7 +716,7 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
             const p = parseKey(k);
             return (
               <button key={k} className="btn link" onClick={() => { setTrackId(p.track); setBar(p.bar); }}>
-                {guitars.length > 1 ? `${trackName(p.track)} ` : ''}{p.bar + 1}
+                {tracks.length > 1 ? `${trackName(p.track)} ` : ''}{p.bar + 1}
               </button>
             );
           })}
@@ -537,7 +724,7 @@ export function CorrectionPanel({ projectId, active, guitars, trackId, setTrackI
       )}
 
       <div className="ne-export">
-        <button className="btn" disabled={exporting || !data?.revision} onClick={doExport}
+        <button className="btn" disabled={exporting || saving || !data?.revision} onClick={doExport}
           title={data?.revision ? '把已儲存的修改寫成新的 .gp' : '先儲存至少一個小節'}>
           <I.corrected />{exporting ? '匯出中…' : '匯出修正版 .gp'}
         </button>

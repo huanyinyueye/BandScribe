@@ -32,8 +32,8 @@ type Entry struct {
 	VRAM       struct {
 		Note string `yaml:"note"`
 	} `yaml:"vram_gb"`
-	Files      []File   `yaml:"files"`
-	License    struct {
+	Files   []File `yaml:"files"`
+	License struct {
 		Code    *string `yaml:"code"`
 		Weights *string `yaml:"weights"`
 		Note    string  `yaml:"note"`
@@ -51,6 +51,8 @@ type Weight struct {
 	Path   string
 	SHA256 string
 }
+
+var errWeightMismatch = errors.New("model file does not match the registry")
 
 func ReadRegistry(path, cache string) (*Registry, error) {
 	data, err := os.ReadFile(path)
@@ -116,7 +118,7 @@ func ensure(ctx context.Context, dir string, spec File, gated bool) (Weight, err
 	if err == nil {
 		return Weight{Path: path, SHA256: hash}, nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errWeightMismatch) {
 		return Weight{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.URL, nil)
@@ -207,11 +209,11 @@ func verify(ctx context.Context, path string, spec File) (string, error) {
 
 func checkWeight(spec File, size int64, digest []byte) (string, error) {
 	if spec.Size > 0 && spec.Size != size {
-		return "", fmt.Errorf("expected %d bytes, got %d", spec.Size, size)
+		return "", fmt.Errorf("%w: expected %d bytes, got %d", errWeightMismatch, spec.Size, size)
 	}
 	actual := hex.EncodeToString(digest)
 	if !strings.EqualFold(actual, spec.SHA256) {
-		return "", fmt.Errorf("SHA-256 mismatch: expected %s, got %s", spec.SHA256, actual)
+		return "", fmt.Errorf("%w: SHA-256 expected %s, got %s", errWeightMismatch, spec.SHA256, actual)
 	}
 	return actual, nil
 }

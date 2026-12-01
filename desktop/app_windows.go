@@ -1,0 +1,453 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"bandscribe/internal/pipeline"
+	"github.com/egoist/mygo"
+)
+
+type desktopApp struct {
+	ctx      context.Context
+	work     sync.WaitGroup
+	window   *mygo.Window
+	api      *desktopAPI
+	info     desktopInfo
+	tab      string
+	err      string
+	busy     bool
+	ready    bool
+	advanced bool
+
+	project      *desktopProject
+	config       pipeline.Config
+	job          *desktopJob
+	stopJobWatch context.CancelFunc
+	reviews      map[string]projectReview
+	quick        *quickAnalysis
+	recent       []projectMeta
+	recentError  string
+	recentLimit  int
+	recentSeq    int
+
+	queue        []*workItem
+	queueActive  *workItem
+	queueProfile string
+
+	models        *setupInfo
+	modelProfile  string
+	modelLoading  bool
+	modelError    string
+	preparing     string
+	modelNotice   string
+	verified      map[string]bool
+	cancelPrepare context.CancelFunc
+	checks        *systemChecks
+	checksLoading bool
+	checksError   string
+
+	panel        *mygo.WebView
+	panelLoading bool
+	panelReady   bool
+	panelError   string
+	panelState   panelState
+	closing      bool
+	confirmed    bool
+	picking      bool
+}
+
+type projectReview struct {
+	version string
+	session int
+}
+
+func (app *desktopApp) background(task func()) {
+	app.work.Add(1)
+	go func() {
+		defer app.work.Done()
+		task()
+	}()
+}
+
+func (app *desktopApp) update(apply func()) {
+	if app.ctx.Err() != nil {
+		return
+	}
+	mygo.RunOnMain(func() {
+		if app.ctx.Err() == nil {
+			apply()
+			app.window.Invalidate()
+		}
+	})
+}
+
+func (app *desktopApp) initialize() {
+	app.busy = true
+	app.err = ""
+	app.background(func() {
+		api, err := startBackend(app.ctx)
+		var info desktopInfo
+		if err == nil {
+			info, err = apiJSON[desktopInfo](app.ctx, api, http.MethodGet, "/api/info", nil)
+		}
+		adopted := false
+		app.update(func() {
+			app.busy = false
+			if err != nil {
+				app.fail(err)
+				return
+			}
+			adopted = true
+			app.api, app.info = api, info
+			app.queueProfile, app.modelProfile = info.DefaultProfile, info.DefaultProfile
+			app.loadRecent()
+		})
+		if !adopted && api != nil {
+			api.close()
+		}
+	})
+}
+
+func (app *desktopApp) fail(err error) {
+	if err != nil {
+		app.err = err.Error()
+		log.Print(err)
+	}
+}
+
+func desktopTask[T any](app *desktopApp, task func() (T, error), apply func(T)) {
+	if app.api == nil || app.busy {
+		return
+	}
+	app.busy, app.err = true, ""
+	app.syncPanel()
+	app.background(func() {
+		value, err := task()
+		app.update(func() {
+			app.busy = false
+			if err != nil {
+				app.fail(err)
+			} else {
+				apply(value)
+			}
+			app.syncPanel()
+		})
+	})
+}
+
+func (app *desktopApp) loadRecent() {
+	app.recentSeq++
+	seq := app.recentSeq
+	app.background(func() {
+		items, err := apiJSON[[]projectMeta](app.ctx, app.api, http.MethodGet, "/api/projects", nil)
+		app.update(func() {
+			if seq != app.recentSeq {
+				return
+			}
+			if err != nil {
+				app.recentError = err.Error()
+				return
+			}
+			app.recent, app.recentError = items, ""
+		})
+	})
+}
+
+func (app *desktopApp) chooseAudio(batch bool) {
+	if app.api == nil || app.picking || (!batch && app.busy) {
+		return
+	}
+	app.picking = true
+	app.background(func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: app.window, Title: "選取音檔", Multiple: batch,
+			Filters: []mygo.FileFilter{{Name: "音訊", Extensions: []string{"mp3", "wav", "flac"}}}})
+		app.update(func() {
+			app.picking = false
+			if err != nil {
+				app.fail(err)
+			} else {
+				app.acceptAudio(paths, batch)
+			}
+		})
+	})
+}
+
+func (app *desktopApp) acceptAudio(paths []string, batch bool) {
+	paths = slices.DeleteFunc(slices.Clone(paths), func(path string) bool {
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".mp3", ".wav", ".flac":
+			return false
+		default:
+			return true
+		}
+	})
+	if len(paths) == 0 {
+		return
+	}
+	if batch {
+		app.enqueue(paths)
+		app.navigate("queue")
+		return
+	}
+	previous := app.project
+	desktopTask(app, func() (*desktopProject, error) {
+		meta, err := app.api.upload(app.ctx, paths[0])
+		if err != nil {
+			return nil, err
+		}
+		return app.api.project(app.ctx, meta.ID)
+	}, func(project *desktopProject) {
+		if project != nil {
+			app.selectProject(project, previous, false)
+		}
+		app.loadRecent()
+	})
+}
+
+func (app *desktopApp) openProject(id string, review bool) {
+	if review && id == app.projectID() && app.jobPending() {
+		app.navigate("progress")
+		return
+	}
+	previous := app.project
+	desktopTask(app, func() (*desktopProject, error) {
+		return app.api.project(app.ctx, id)
+	}, func(project *desktopProject) {
+		if project != nil {
+			app.selectProject(project, previous, review)
+		}
+	})
+}
+
+func (app *desktopApp) projectID() string {
+	if app.project == nil {
+		return ""
+	}
+	return app.project.Meta.ID
+}
+
+func (app *desktopApp) selectProject(project, previous *desktopProject, review bool) {
+	same := app.projectID() == project.Meta.ID
+	if !same {
+		app.quick = nil
+		profile := struct{ Profile string }{app.info.DefaultProfile}
+		_ = json.Unmarshal(project.Config, &profile)
+		cfg := app.info.defaults(profile.Profile)
+		cfg.StemOverrides = nil
+		_ = json.Unmarshal(project.Config, &cfg)
+		app.config = cfg
+	}
+	if !same || (app.project == previous && !app.jobPending()) {
+		app.setProject(project, false)
+		app.setJob(project.Job)
+	}
+	switch {
+	case review && app.jobPending():
+		app.navigate("progress")
+	case review && app.project.canReview():
+		app.navigate("score")
+	default:
+		app.navigate("import")
+	}
+}
+
+func (app *desktopApp) setProject(project *desktopProject, completed bool) {
+	if app.reviews == nil {
+		app.reviews = make(map[string]projectReview)
+	}
+	review, seen := app.reviews[project.Meta.ID]
+	if seen && project.hasResult() && (completed || review.version != project.ScoreVersion) {
+		review.session++
+	}
+	review.version = project.ScoreVersion
+	app.reviews[project.Meta.ID] = review
+	app.project = project
+}
+
+func (app *desktopApp) jobPending() bool {
+	return app.stopJobWatch != nil
+}
+
+func (app *desktopApp) analyze() {
+	id := app.projectID()
+	desktopTask(app, func() (quickAnalysis, error) {
+		return apiJSON[quickAnalysis](app.ctx, app.api, http.MethodPost, projectRoute(id)+"/analyze", nil)
+	}, func(result quickAnalysis) { app.quick = &result })
+}
+
+func (app *desktopApp) startRun() {
+	if app.project == nil || app.project.Meta.Kind == "score" || app.jobPending() {
+		return
+	}
+	id, config := app.projectID(), app.config
+	var panel *mygo.WebView
+	if app.panelReady {
+		panel = app.panel
+	}
+	desktopTask(app, func() (*desktopJob, error) {
+		if !app.confirmDraft(panel, "重新轉譜", id) {
+			return nil, nil
+		}
+		project, err := app.api.project(app.ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		var saved struct {
+			StemOverrides map[string]string `json:"stem_overrides"`
+		}
+		if err := json.Unmarshal(project.Config, &saved); err != nil && len(project.Config) > 0 {
+			return nil, err
+		}
+		config.StemOverrides = saved.StemOverrides
+		return app.api.run(app.ctx, id, config, false, false)
+	}, func(job *desktopJob) {
+		if job != nil {
+			app.setJob(job)
+			app.navigate("progress")
+		}
+	})
+}
+
+func (app *desktopApp) cancelJob(jobID string, applied func(*desktopJob)) {
+	app.background(func() {
+		job, err := apiJSON[*desktopJob](app.ctx, app.api, http.MethodPost, "/api/jobs/"+jobID+"/cancel", nil)
+		app.update(func() {
+			if err != nil {
+				app.fail(err)
+			}
+			applied(job)
+		})
+	})
+}
+
+func (app *desktopApp) setJob(initial *desktopJob) {
+	if app.stopJobWatch != nil {
+		app.stopJobWatch()
+		app.stopJobWatch = nil
+	}
+	app.job = initial
+	if !initial.active() {
+		return
+	}
+	ctx, cancel := context.WithCancel(app.ctx)
+	app.stopJobWatch = cancel
+	app.background(func() {
+		var finished *desktopJob
+		app.pollJob(ctx, initial.ID, func(job *desktopJob, err error) bool {
+			app.update(func() {
+				if ctx.Err() != nil {
+					return
+				}
+				if err != nil {
+					app.fail(fmt.Errorf("無法讀取轉譜進度：%w", err))
+					return
+				}
+				app.job = job
+				if !job.active() {
+					finished = job
+					app.syncPanel()
+				}
+			})
+			return ctx.Err() == nil
+		})
+		if finished != nil {
+			app.refreshJobResult(ctx, finished)
+		}
+	})
+}
+
+func (app *desktopApp) refreshJobResult(ctx context.Context, job *desktopJob) {
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	reported := false
+	for ctx.Err() == nil {
+		request, cancel := context.WithTimeout(ctx, 5*time.Second)
+		project, err := app.api.project(request, job.Project)
+		cancel()
+		if err == nil {
+			app.update(func() {
+				if ctx.Err() != nil {
+					return
+				}
+				app.setProject(project, job.Status == "done")
+				next := job
+				if project.Job.active() {
+					next = project.Job
+				}
+				app.setJob(next)
+				app.panelState.Revision++
+				if app.tab == "score" && !project.canReview() {
+					app.navigate("import")
+				} else {
+					app.syncPanel()
+				}
+				app.loadRecent()
+			})
+			return
+		}
+		if ctx.Err() == nil && !reported {
+			log.Printf("無法更新轉譜結果，正在重試：%v", err)
+			reported = true
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (app *desktopApp) pollJob(ctx context.Context, id string, update func(*desktopJob, error) bool) {
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
+		job, err := apiJSON[*desktopJob](ctx, app.api, http.MethodGet, "/api/jobs/"+id, nil)
+		if !update(job, err) || (err == nil && !job.active()) {
+			return
+		}
+	}
+}
+
+func (app *desktopApp) openFolder() {
+	id := app.projectID()
+	desktopTask(app, func() (struct{}, error) {
+		return apiJSON[struct{}](app.ctx, app.api, http.MethodPost, projectRoute(id)+"/open-folder", nil)
+	}, func(struct{}) {})
+}
+
+func (app *desktopApp) saveExport(source string) {
+	id := app.projectID()
+	desktopTask(app, func() (string, error) {
+		name := filepath.Base(source)
+		extension := strings.TrimPrefix(filepath.Ext(name), ".")
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: app.window, Title: "儲存 " + name, DefaultPath: name,
+			Filters: []mygo.FileFilter{{Name: extension, Extensions: []string{extension}}}})
+		if err != nil || path == "" {
+			return "", err
+		}
+		return path, app.api.save(app.ctx, id, source, path)
+	}, func(path string) {
+		if path != "" {
+			log.Printf("Export saved: %s", path)
+		}
+	})
+}
+
+func (app *desktopApp) markReady() {
+	log.Printf("Native import ready (pid %d)", os.Getpid())
+}

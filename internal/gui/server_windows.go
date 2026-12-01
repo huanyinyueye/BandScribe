@@ -8,12 +8,14 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"bandscribe/internal/layout"
 	"bandscribe/internal/pipeline"
 	"bandscribe/internal/tab"
 	"golang.org/x/sys/windows"
@@ -22,11 +24,12 @@ import (
 type object = map[string]any
 
 type Server struct {
-	runtime  *pipeline.Runtime
-	projects *os.Root
-	jobs     jobQueue
-	edits    sync.Mutex
-	handler  http.Handler
+	runtime     *pipeline.Runtime
+	projects    *os.Root
+	jobs        jobQueue
+	edits       sync.Mutex
+	recognizing chan struct{}
+	handler     http.Handler
 }
 
 func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
@@ -48,11 +51,20 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{runtime: rt, projects: root}
-	server.jobs.start(rt)
+	server := &Server{runtime: rt, projects: root, recognizing: make(chan struct{}, 1)}
+	server.jobs.start(rt, &server.edits)
 	router := http.NewServeMux()
 	router.HandleFunc("GET /api/info", jsonHandler(server.info))
 	router.HandleFunc("GET /api/doctor", jsonHandler(server.doctor))
+	router.HandleFunc("GET /api/models/setup", jsonHandler(server.modelSetup))
+	router.HandleFunc("POST /api/models/setup/{model}", jsonHandler(server.prepareModel))
+	router.HandleFunc("POST /api/models/open-folder", jsonHandler(server.openModelFolder))
+	router.HandleFunc("GET /api/scores/pdf-support", jsonHandler(server.pdfSupport))
+	router.HandleFunc("POST /api/scores/recognize-pdf", server.recognizePDF)
+	router.HandleFunc("POST /api/scores/catalog", jsonHandler(searchScoreCatalog))
+	router.HandleFunc("POST /api/scores/catalog/pdf", downloadCatalogPDF)
+	router.HandleFunc("POST /api/scores/projects", server.createScoreProject)
+	router.HandleFunc("POST /api/scores/musicxml", server.convertScoreMusicXML)
 	router.HandleFunc("GET /api/projects", jsonHandler(server.list))
 	router.HandleFunc("POST /api/projects", jsonHandler(server.upload))
 	router.HandleFunc("GET /api/projects/{project}", jsonHandler(server.project))
@@ -64,6 +76,13 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	router.HandleFunc("GET /api/projects/{project}/corrections/{track}/{bar}", jsonHandler(server.getCorrections))
 	router.HandleFunc("PUT /api/projects/{project}/corrections/{track}/{bar}", jsonHandler(server.putCorrections))
 	router.HandleFunc("POST /api/projects/{project}/corrections/export", jsonHandler(server.exportCorrections))
+	router.HandleFunc("GET /api/projects/{project}/review", jsonHandler(server.getReview))
+	router.HandleFunc("GET /api/projects/{project}/review/musicxml", server.exportReviewMusicXML)
+	router.HandleFunc("POST /api/projects/{project}/review/tracks", jsonHandler(server.addReviewTrack))
+	router.HandleFunc("POST /api/projects/{project}/review/region/preview", jsonHandler(server.previewRegion))
+	router.HandleFunc("POST /api/projects/{project}/review/region/apply", jsonHandler(server.saveRegion))
+	router.HandleFunc("POST /api/projects/{project}/review/region/undo", jsonHandler(server.undoRegion))
+	router.HandleFunc("POST /api/projects/{project}/contribution", server.exportContribution)
 	router.HandleFunc("POST /api/projects/{project}/run", jsonHandler(server.submit))
 	router.HandleFunc("POST /api/projects/{project}/stems/{stem}/override", jsonHandler(server.override))
 	router.HandleFunc("GET /api/projects/{project}/files/{path...}", server.serveProjectFile)
@@ -99,18 +118,30 @@ func (server *Server) Close() error {
 type requestError struct {
 	status int
 	detail string
+	code   string
 }
 
 func (err *requestError) Error() string { return err.detail }
 
 func apiError(status int, message string) error {
-	return &requestError{status, message}
+	return &requestError{status: status, detail: message}
 }
 
 func writeError(w http.ResponseWriter, err error) {
 	var expected *requestError
 	if errors.As(err, &expected) {
-		writeJSON(w, expected.status, object{"detail": expected.detail})
+		body := object{"detail": expected.detail}
+		if expected.code != "" {
+			body["code"] = expected.code
+		}
+		writeJSON(w, expected.status, body)
+		return
+	}
+	var timing *layout.TimingError
+	if errors.As(err, &timing) {
+		writeJSON(w, http.StatusUnprocessableEntity, object{"detail": fmt.Sprintf(
+			"「%s」第 %d 小節、第 %d 聲部的音符（MIDI %d）無法保留原拍位和時值。請調整節奏，或將重疊的音符移到另一個聲部。",
+			timing.Track, timing.Bar, timing.Voice, timing.Pitch)})
 		return
 	}
 	log.Print(err)
@@ -172,7 +203,7 @@ func saveJSON(path string, data any) error {
 
 func (server *Server) info(*http.Request) (any, error) {
 	defaults := map[string]pipeline.Config{}
-	for _, profile := range []string{"quality", "balanced"} {
+	for _, profile := range pipeline.DesktopProfiles {
 		config, err := server.runtime.Config(profile)
 		if err != nil {
 			return nil, err
@@ -198,7 +229,7 @@ func (server *Server) info(*http.Request) (any, error) {
 			"license_note": entry.License.Note, "non_commercial": noncommercial, "gated": entry.Gated,
 			"source_urls": entry.SourceURLs, "vram_note": entry.VRAM.Note})
 	}
-	return object{"version": pipeline.Version, "defaults": defaults, "raw_defaults": raw,
+	return object{"version": pipeline.Version, "defaults": defaults, "raw_defaults": raw, "default_profile": server.runtime.DefaultProfile(),
 		"tunings": tab.Tunings(), "models": models,
 		"notice": "Personal, non-commercial use only: the default pipeline uses weights under CC BY-NC 4.0 (MuScriptor) and CC BY-NC-SA 4.0 (ADTOF). Output must not be used commercially."}, nil
 }
@@ -232,6 +263,63 @@ func (server *Server) doctor(*http.Request) (any, error) {
 		overall = "warn"
 	}
 	return object{"bandscribe_version": pipeline.Version, "overall": overall, "checks": append(checks, disk)}, nil
+}
+
+func (server *Server) setupProfile(r *http.Request) (string, error) {
+	profile := r.URL.Query().Get("profile")
+	if profile == "" {
+		profile = server.runtime.DefaultProfile()
+	}
+	if !slices.Contains(pipeline.DesktopProfiles[:], profile) {
+		return "", apiError(http.StatusBadRequest, "找不到這個轉譜模式")
+	}
+	return profile, nil
+}
+
+func (server *Server) modelSetup(r *http.Request) (any, error) {
+	profile, err := server.setupProfile(r)
+	if err != nil {
+		return nil, err
+	}
+	models, err := server.runtime.SetupModels(profile)
+	if err != nil {
+		return nil, err
+	}
+	return object{"cache": server.runtime.ModelCache(), "profile": profile, "models": models,
+		"device": server.runtime.ModelDevice()}, nil
+}
+
+func (server *Server) prepareModel(r *http.Request) (any, error) {
+	id := r.PathValue("model")
+	profile, err := server.setupProfile(r)
+	if err != nil {
+		return nil, err
+	}
+	models, err := server.runtime.SetupModels(profile)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(models, func(model pipeline.SetupModel) bool { return model.ID == id }) {
+		return nil, apiError(http.StatusNotFound, "找不到這個模型")
+	}
+	if err := server.runtime.PrepareSetupModel(r.Context(), id); err != nil {
+		return nil, apiError(http.StatusBadGateway, err.Error())
+	}
+	return server.modelSetup(r)
+}
+
+func (server *Server) openModelFolder(*http.Request) (any, error) {
+	cache := server.runtime.ModelCache()
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		return nil, err
+	}
+	explorer := filepath.Join(os.Getenv("SystemRoot"), "explorer.exe")
+	command := exec.Command(explorer, cache)
+	if err := command.Start(); err != nil {
+		return nil, err
+	}
+	go func() { _ = command.Wait() }()
+	return object{"opened": true}, nil
 }
 
 func timestamp(now time.Time) float64 {

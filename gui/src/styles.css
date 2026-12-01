@@ -124,6 +124,7 @@ kbd {
 
 /* ---------- shell ---------- */
 .app { display: grid; grid-template-rows: 40px minmax(0, 1fr); height: 100%; }
+.desktop-panel { grid-template-rows: minmax(0, 1fr); }
 .topbar { display: flex; align-items: stretch; gap: 14px; padding: 0 12px 0 14px; background: var(--chrome); border-bottom: 1px solid var(--line); min-width: 0; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
 .brand svg { color: var(--accent); }
@@ -158,6 +159,21 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .sec-t { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sec-h .mono { font-size: 12px; }
 .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 4px; }
+.start-intro { margin: -4px 0 14px; color: var(--muted); }
+.setup-section h2 { margin: 0 0 8px; font-size: 15px; }
+.setup-section p + p { margin-top: 8px; }
+.setup-section > .note { flex-wrap: wrap; gap: 12px; }
+.first-steps { margin: 0 0 12px; padding-left: 22px; }
+.first-steps li + li { margin-top: 5px; }
+.setup-list { margin-top: 10px; }
+.setup-list li { display: grid; grid-template-columns: minmax(0, 1fr) 90px minmax(100px, auto); gap: 10px; padding: 7px 0; }
+.model-path { overflow-wrap: anywhere; margin-bottom: 8px; }
+.convert-drop { margin-bottom: 14px; }
+.convert-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.convert-header h2 { overflow-wrap: anywhere; margin: 0; }
+.convert-paper { overflow: auto; background: #fff; color: #222; padding: 10px; margin-top: 14px; }
+.convert-paper canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.convert-pdf-nav { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
 .sec .actions { margin: 14px 0 0; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .lead { margin-bottom: 6px; }
@@ -337,6 +353,14 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .rr-low { font-size: 11.5px; color: var(--low); font-variant-numeric: tabular-nums; font-weight: 600; }
 .rail-msg { margin: 4px 14px; }
 
+.mix-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.mix-controls label { display: flex; align-items: center; gap: 4px; }
+.mix-track { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.mix-track strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.mix-track label { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mix-track input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.mix-track label span { width: 4ch; text-align: right; }
+
 .stage { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
 .stage-busy { position: absolute; top: 8px; right: 22px; z-index: 3; font-size: 12px; color: var(--faint); pointer-events: none; }
 .stage-msg { margin: 0; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -360,8 +384,9 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 
 /* note editor */
 .ne { display: flex; flex-direction: column; gap: 12px; }
+.ne-track { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; color: var(--muted); font-size: 12px; }
+.ne-track select { width: 100%; }
 .ne-nav { display: flex; align-items: center; gap: 4px; }
-.ne-nav select { max-width: 130px; margin-right: 4px; }
 .ne-bar { display: inline-flex; align-items: center; gap: 2px; }
 .ne-barnum { min-width: 70px; text-align: center; font-variant-numeric: tabular-nums; }
 .ne-barnum b { font-size: 16px; }
@@ -407,6 +432,11 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 
 /* alignment */
 .al { display: flex; flex-direction: column; gap: 10px; }
+.review-field { display: flex; flex-direction: column; gap: 4px; }
+.review-range, .review-actions { display: flex; align-items: end; gap: 8px; }
+.review-range label { flex: 1; min-width: 0; }
+.review-range input { width: 100%; }
+.review-actions { flex-wrap: wrap; }
 .al-state { color: var(--muted); font-size: 12.5px; }
 .kv { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 8px; align-items: center; }
 .kv-k { font-size: 12px; color: var(--muted); }

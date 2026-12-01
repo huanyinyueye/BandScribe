@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -92,7 +94,7 @@ type jobQueue struct {
 	finished chan struct{}
 }
 
-func (queue *jobQueue) start(rt *pipeline.Runtime) {
+func (queue *jobQueue) start(rt *pipeline.Runtime, edits *sync.Mutex) {
 	queue.ready = sync.NewCond(&queue.mutex)
 	queue.items = map[string]*job{}
 	queue.projects = map[string]*job{}
@@ -118,18 +120,39 @@ func (queue *jobQueue) start(rt *pipeline.Runtime) {
 			item.view.Status, item.started = "running", time.Now()
 			item.update()
 			queue.mutex.Unlock()
-			queue.run(rt, item)
+			queue.run(rt, edits, item)
 		}
 	}()
 }
 
-func (queue *jobQueue) run(rt *pipeline.Runtime, item *job) {
+func (queue *jobQueue) run(rt *pipeline.Runtime, edits *sync.Mutex, item *job) {
 	err := item.ctx.Err()
+	out := item.out
+	configPath := filepath.Join(item.dir, "config.json")
+	config := item.config
+	var initialConfig pipeline.Config
+	previousScore := false
 	if err == nil {
-		err = saveJSON(filepath.Join(item.dir, "config.json"), item.config)
+		edits.Lock()
+		_, err = os.Lstat(filepath.Join(item.out, "score.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			err = saveJSON(configPath, config)
+		} else if err == nil {
+			previousScore = true
+			_, err = readJSON(configPath, &initialConfig)
+		}
+		edits.Unlock()
+	}
+	if err == nil && previousScore {
+		staged, stageErr := stageRun(item.dir, item.out, config.ReuseCache)
+		err = stageErr
+		if err == nil {
+			out = staged
+			defer os.RemoveAll(staged)
+		}
 	}
 	if err == nil {
-		_, err = rt.Run(item.ctx, item.source, item.out, item.config, func(stage string, fraction float64, message string) {
+		_, err = rt.Run(item.ctx, item.source, out, item.config, func(stage string, fraction float64, message string) {
 			queue.mutex.Lock()
 			defer queue.mutex.Unlock()
 			if item.ctx.Err() != nil {
@@ -150,12 +173,26 @@ func (queue *jobQueue) run(rt *pipeline.Runtime, item *job) {
 			item.update()
 		})
 	}
+	if err == nil && out != item.out {
+		edits.Lock()
+		err = item.ctx.Err()
+		if err == nil {
+			var currentConfig pipeline.Config
+			if _, err = readJSON(configPath, &currentConfig); err == nil {
+				if !maps.Equal(initialConfig.StemOverrides, currentConfig.StemOverrides) {
+					config.StemOverrides = currentConfig.StemOverrides
+				}
+				err = publishRun(item.dir, out, func() error { return saveJSON(configPath, config) })
+			}
+		}
+		edits.Unlock()
+	}
 	queue.mutex.Lock()
 	defer queue.mutex.Unlock()
 	switch {
 	case err == nil:
 		item.view.Status, item.view.Overall, item.view.StageFraction = "done", 1, 1
-	case errors.Is(err, context.Canceled):
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		item.view.Status = "cancelled"
 		item.view.Message = "cancelled"
 	default:
@@ -167,7 +204,7 @@ func (queue *jobQueue) run(rt *pipeline.Runtime, item *job) {
 	item.update()
 }
 
-func (queue *jobQueue) enqueue(id, dir, source string, config pipeline.Config) (*jobView, error) {
+func (queue *jobQueue) enqueue(id, dir, source string, config pipeline.Config, reuseCompleted, reuseOnly bool) (*jobView, error) {
 	queue.mutex.Lock()
 	defer queue.mutex.Unlock()
 	if queue.stopping {
@@ -176,6 +213,30 @@ func (queue *jobQueue) enqueue(id, dir, source string, config pipeline.Config) (
 	key := strings.ToLower(id)
 	if queue.projects[key] != nil {
 		return nil, apiError(http.StatusConflict, "this project already has a job in progress")
+	}
+	if err := restoreRun(dir); err != nil {
+		return nil, err
+	}
+	if reuseCompleted {
+		var manifest object
+		runDir := filepath.Join(dir, "run")
+		if _, err := readJSON(filepath.Join(runDir, "manifest.json"), &manifest); err != nil {
+			return nil, err
+		}
+		exports, err := runExports(runDir)
+		if err != nil {
+			return nil, err
+		}
+		state, err := batchResult(dir, manifest, exports)
+		if err != nil || state == "reuse" {
+			return nil, err
+		}
+		if state == "blocked" {
+			return nil, apiError(http.StatusConflict, unavailableBatchScore)
+		}
+		if reuseOnly {
+			return nil, apiError(http.StatusPreconditionFailed, "這份專案需要重新轉譜。")
+		}
 	}
 	var random [6]byte
 	rand.Read(random[:])
@@ -262,7 +323,9 @@ func (server *Server) submit(r *http.Request) (any, error) {
 		return nil, err
 	}
 	var request struct {
-		Config map[string]json.RawMessage `json:"config"`
+		Config         map[string]json.RawMessage `json:"config"`
+		ReuseCompleted bool                       `json:"reuse_completed"`
+		ReuseOnly      bool                       `json:"reuse_only"`
 	}
 	if err := decode(r, &request); err != nil {
 		return nil, err
@@ -271,11 +334,11 @@ func (server *Server) submit(r *http.Request) (any, error) {
 		if !editableConfig[key] {
 			return nil, apiError(http.StatusBadRequest, "unknown config field: "+key)
 		}
-		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+		if key != "separator_secondary" && key != "mix_vote" && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			delete(request.Config, key)
 		}
 	}
-	profile := "quality"
+	profile := server.runtime.DefaultProfile()
 	if value, ok := request.Config["profile"]; ok {
 		if err := json.Unmarshal(value, &profile); err != nil {
 			return nil, apiError(http.StatusBadRequest, "invalid profile")
@@ -300,7 +363,16 @@ func (server *Server) submit(r *http.Request) (any, error) {
 	}
 	server.edits.Lock()
 	defer server.edits.Unlock()
-	return server.jobs.enqueue(id, dir, source, config)
+	if _, sent := request.Config["stem_overrides"]; request.ReuseCompleted && !sent {
+		var saved struct {
+			StemOverrides map[string]string `json:"stem_overrides"`
+		}
+		if _, err := readJSON(filepath.Join(dir, "config.json"), &saved); err != nil {
+			return nil, err
+		}
+		config.StemOverrides = saved.StemOverrides
+	}
+	return server.jobs.enqueue(id, dir, source, config, request.ReuseCompleted || request.ReuseOnly, request.ReuseOnly)
 }
 
 func (server *Server) job(r *http.Request) (any, error) {

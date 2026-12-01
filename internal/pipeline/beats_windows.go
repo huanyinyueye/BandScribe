@@ -19,7 +19,7 @@ func (rt *Runtime) QuickAnalysis(ctx context.Context, path string) (map[string]a
 	default:
 		return nil, ErrBusy
 	}
-	config, err := rt.Config("quality")
+	config, err := rt.Config(rt.DefaultProfile())
 	if err != nil {
 		return nil, err
 	}
@@ -80,12 +80,14 @@ func (run *run) openBeats() (*beatTracker, error) {
 		return nil, err
 	}
 	run.model(run.config.BeatModel, weight.SHA256, nil)
-	session, err := run.onnx.Session(path, true)
-	if err == nil {
-		return &beatTracker{run: run, model: path, session: session, gpu: true}, nil
+	if run.config.Profile != "lightweight" {
+		session, err := run.onnx.Session(path, true)
+		if err == nil {
+			return &beatTracker{run: run, model: path, session: session, gpu: true}, nil
+		}
+		run.warn("Beat This! could not start DirectML: " + err.Error())
 	}
-	run.warn("Beat This! could not start DirectML: " + err.Error())
-	session, err = run.onnx.Session(path, false)
+	session, err := run.onnx.Session(path, false)
 	if err != nil {
 		return nil, err
 	}

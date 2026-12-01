@@ -21,11 +21,16 @@ type tempoAutomation struct {
 }
 
 type masterBar struct {
-	index    int
-	num, den int
-	tempos   []tempoAutomation
-	section  *string
-	sentText *string // the payload's section, for verification
+	index       int
+	num, den    int
+	tempos      []tempoAutomation
+	section     *string
+	sentText    *string // the payload's section, for verification
+	fifths      float64
+	minor       bool
+	repeatStart bool
+	repeatCount int
+	endings     score.EndingMask
 }
 
 type articulation struct {
@@ -42,11 +47,12 @@ type gTrack struct {
 	index              int
 	name, shortName    string
 	program            int
+	port               int
 	primary, secondary int
 	staff              *gStaff
 	percArticulations  []*articulation
 	sent               *score.Track
-	sentBars           [][]layout.Beat
+	sentBars           [][2][]layout.Beat
 }
 
 type gStaff struct {
@@ -65,7 +71,6 @@ type gBar struct {
 	voices    []*gVoice
 	clef      string
 	ks        float64
-	minor     bool
 	next      *gBar
 }
 
@@ -98,6 +103,7 @@ type gNote struct {
 	str            float64
 	octave, tone   float64
 	perc           float64
+	accentFlags    int
 	tieDest        bool
 	tieOrigin      *gNote
 	tieDestination *gNote
@@ -171,9 +177,16 @@ func (b *gBeat) addNote(n *gNote) {
 }
 
 var articulationsByID = map[float64]*articulation{}
-var defaultArticulations []*articulation
+var drumArticulationIndexes = map[float64]int{}
+
+// CanImportDrumPitch reports whether this number can round-trip as the same drum sound.
+func CanImportDrumPitch(pitch int) bool {
+	art := articulationsByID[float64(pitch)]
+	return art != nil && art.outputMidi == float64(pitch)
+}
 
 func init() {
+	index := 0
 	for _, el := range drumKit {
 		for _, a := range el.articulations {
 			id, err := strconv.Atoi(a.inputMidi)
@@ -181,8 +194,9 @@ func init() {
 				panic("drum kit articulation without a single input MIDI number: " + a.inputMidi)
 			}
 			art := &articulation{el.name, float64(id), a.staffLine, float64(a.outputMidi), el.kind}
-			defaultArticulations = append(defaultArticulations, art)
 			articulationsByID[key(art.id)] = art
+			drumArticulationIndexes[key(art.id)] = index
+			index++
 		}
 	}
 }
@@ -222,6 +236,10 @@ func build(s *score.Score) (*gScore, error) {
 	if len(s.Tracks) == 0 {
 		return nil, fmt.Errorf("score has no tracks")
 	}
+	bars, err := score.NormalizeSinglePassRepeat(s.Bars)
+	if err != nil {
+		return nil, err
+	}
 	g := &gScore{title: s.Title, tab: "BandScribe (automatic transcription)", notices: notice}
 	artist, err := jsText(s.Meta["artist"])
 	if err != nil {
@@ -230,24 +248,39 @@ func build(s *score.Score) (*gScore, error) {
 	g.artist = artist
 	g.masterBars = tempoMap(s.Bars)
 
-	var fifths *float64
+	var fifths float64
 	minor := false
 	if s.Key != nil {
 		switch v := s.Key["fifths"].(type) {
 		case nil:
 		case float64:
-			fifths = &v
+			fifths = v
+			minor = s.Key["mode"] == "minor"
 		default:
 			return nil, fmt.Errorf("key fifths %v is not a number", v)
 		}
-		minor = s.Key["mode"] == "minor"
+	}
+	for index, bar := range bars {
+		if bar.Key != nil {
+			fifths, minor = float64(bar.Key.Fifths), bar.Key.Mode == "minor"
+		}
+		master := g.masterBars[index]
+		master.fifths, master.minor = fifths, minor
+		master.repeatStart, master.repeatCount, master.endings = bar.RepeatStart, bar.RepeatCount, bar.Endings
 	}
 
 	var id ids
+	channels := [...]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15}
+	melodic := 0
+	for _, track := range s.Tracks {
+		if track.Kind != "drums" {
+			melodic++
+		}
+	}
 	channel := 0
 	for ti := range s.Tracks {
 		t := &s.Tracks[ti]
-		tr := &gTrack{index: ti, name: t.Name, shortName: utf16Slice(t.Name, 6), sent: t}
+		tr := &gTrack{index: ti, name: t.Name, shortName: utf16Slice(t.Name, 6), sent: t, port: 1}
 		perc := t.Kind == "drums"
 		stringed := t.Kind == "tab"
 		tr.program = t.MidiProgram
@@ -255,11 +288,14 @@ func build(s *score.Score) (*gScore, error) {
 			tr.program = 0
 			tr.primary, tr.secondary = 9, 9
 		} else {
-			if channel == 9 {
-				channel = 10
+			tr.port += channel / len(channels)
+			tr.primary = channels[channel%len(channels)]
+			tr.secondary = tr.primary
+			channel++
+			if melodic*2 <= len(channels) {
+				tr.secondary = channels[channel]
+				channel++
 			}
-			tr.primary, tr.secondary = channel%16, (channel+1)%16
-			channel += 2
 		}
 		st := &gStaff{track: tr, showStd: true}
 		tr.staff = st
@@ -275,12 +311,11 @@ func build(s *score.Score) (*gScore, error) {
 		}
 		g.tracks = append(g.tracks, tr)
 
-		nStrings := 0
-		if stringed {
-			nStrings = len(t.Tuning)
+		tr.sentBars = layout.TrackVoices(t, s.Bars)
+		if err := layout.CheckEditedTiming(t, s.Bars, tr.sentBars); err != nil {
+			return nil, err
 		}
-		tr.sentBars = layout.Track(t, s.Bars)
-		for bi, beats := range tr.sentBars {
+		for bi, voices := range tr.sentBars {
 			bar := &gBar{id: id.bar, index: bi, staff: st, clef: "G2"}
 			id.bar++
 			if bi > 0 {
@@ -289,57 +324,18 @@ func build(s *score.Score) (*gScore, error) {
 			st.bars = append(st.bars, bar)
 			if perc {
 				bar.clef = "Neutral"
-			} else if t.Family == "bass" && t.Kind != "tab" {
+			} else if t.Kind == "staff" && (t.Family == "bass" || t.Info["staff_clef"] == "F4") {
 				bar.clef = "F4"
 			}
-			if !perc && fifths != nil {
-				bar.ks = *fifths
-				bar.minor = minor
+			if !perc {
+				bar.ks = g.masterBars[bi].fifths
 			}
-			v := &gVoice{id: id.voice, bar: bar}
-			id.voice++
-			bar.voices = []*gVoice{v}
-			for _, b := range beats {
-				if !durations[b.Duration] {
-					return nil, fmt.Errorf("track %s bar %d: note value 1/%d has no Guitar Pro duration", t.ID, bi, b.Duration)
-				}
-				beat := &gBeat{id: id.beat, index: len(v.beats), voice: v, duration: b.Duration,
-					dots: b.Dots, tupNum: -1, tupDen: -1, text: b.Text,
-					strLookup: map[float64]*gNote{}, valLookup: map[float64]*gNote{}}
-				id.beat++
-				if b.Tuplet != nil {
-					beat.tupNum, beat.tupDen = b.Tuplet[0], b.Tuplet[1]
-				}
-				v.beats = append(v.beats, beat)
-				if b.Rest {
+			for voiceIndex, beats := range voices {
+				if voiceIndex != 0 && len(beats) == 0 {
 					continue
 				}
-				for _, sn := range b.Notes {
-					n := &gNote{id: id.note, fret: nan, str: nan, octave: nan, tone: nan, perc: nan}
-					id.note++
-					switch {
-					case perc:
-						n.perc = float64(sn.Pitch)
-					case stringed:
-						if sn.Fret == nil {
-							n.fretNull = true
-						} else {
-							n.fret = float64(*sn.Fret)
-						}
-						s := 0
-						if sn.String != nil {
-							s = *sn.String
-						}
-						n.str = float64(nStrings - s + 1)
-					default:
-						p := float64(sn.Pitch)
-						n.octave = math.Floor(p / 12)
-						n.tone = math.Mod(p, 12)
-					}
-					if b.Tied {
-						n.tieDest = true
-					}
-					beat.addNote(n)
+				if err := bar.addVoice(voiceIndex, beats, &id); err != nil {
+					return nil, err
 				}
 			}
 		}
@@ -361,6 +357,66 @@ func build(s *score.Score) (*gScore, error) {
 		}
 	}
 	return g, nil
+}
+
+func gpAccentFlags(marks score.Articulations) int {
+	flags := 0
+	if marks.Staccato {
+		flags |= 1
+	}
+	switch marks.Accent {
+	case score.AccentNormal:
+		flags |= 8
+	case score.AccentMarcato:
+		flags |= 4
+	}
+	return flags
+}
+
+func (bar *gBar) addVoice(index int, beats []layout.Beat, id *ids) error {
+	track := bar.staff.track.sent
+	voice := &gVoice{id: id.voice, index: index, bar: bar}
+	id.voice++
+	bar.voices = append(bar.voices, voice)
+	for _, b := range beats {
+		if !durations[b.Duration] {
+			return fmt.Errorf("track %s bar %d: note value 1/%d has no Guitar Pro duration", track.ID, bar.index, b.Duration)
+		}
+		beat := &gBeat{id: id.beat, index: len(voice.beats), voice: voice, duration: b.Duration,
+			dots: b.Dots, tupNum: -1, tupDen: -1, text: b.Text,
+			strLookup: map[float64]*gNote{}, valLookup: map[float64]*gNote{}}
+		id.beat++
+		if b.Tuplet != nil {
+			beat.tupNum, beat.tupDen = b.Tuplet[0], b.Tuplet[1]
+		}
+		voice.beats = append(voice.beats, beat)
+		for _, sn := range b.Notes {
+			n := &gNote{id: id.note, fret: nan, str: nan, octave: nan, tone: nan, perc: nan,
+				tieDest: b.IsTied(sn), accentFlags: gpAccentFlags(b.Articulations(sn))}
+			id.note++
+			switch track.Kind {
+			case "drums":
+				n.perc = float64(sn.Pitch)
+			case "tab":
+				if sn.Fret == nil {
+					n.fretNull = true
+				} else {
+					n.fret = float64(*sn.Fret)
+				}
+				stringNumber := 0
+				if sn.String != nil {
+					stringNumber = *sn.String
+				}
+				n.str = float64(len(track.Tuning) - stringNumber + 1)
+			default:
+				pitch := float64(sn.Pitch)
+				n.octave = math.Floor(pitch / 12)
+				n.tone = math.Mod(pitch, 12)
+			}
+			beat.addNote(n)
+		}
+	}
+	return nil
 }
 
 // jsText is `value ?? ”` for a JSON value that becomes CDATA text.
@@ -477,7 +533,7 @@ func (v *gVoice) finish() error {
 		if i < len(v.beats)-1 {
 			b.next = v.beats[i+1]
 			b.next.prev = b
-		} else if v.bar.next != nil {
+		} else if v.bar.next != nil && v.index < len(v.bar.next.voices) {
 			nextVoice := v.bar.next.voices[v.index]
 			if len(nextVoice.beats) == 0 {
 				return fmt.Errorf("TypeError: Cannot set properties of null (setting 'previousBeat') in bar %d", v.bar.index)

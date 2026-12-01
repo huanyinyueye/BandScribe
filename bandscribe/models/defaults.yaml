@@ -60,3 +60,10 @@ profiles:
   balanced:
     separation: {secondary: null}
     transcription: {mix_vote: null}
+  lightweight:
+    separation: {primary: htdemucs_6s, secondary: null}
+    transcription:
+      pitched: [basic_pitch]
+      drums: [adtof]
+      mix_vote: null
+      pitch_ensemble: {shifts: [], min_votes: 0, families: []}

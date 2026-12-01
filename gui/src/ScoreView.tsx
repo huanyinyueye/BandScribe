@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as alphaTab from '@coderline/alphatab';
 import { Alignment, AlignmentAnchor, api, BarInfo, Project, Waveform } from './api';
-import { familyLabel, fmtTime } from './App';
+import { familyLabel, fmtTime } from './display';
 import { CorrectionPanel, EditorFocus } from './Corrections';
+import { ContributionExport } from './ContributionExport';
 import { familyIcon, I, NoteGlyph } from './icons';
+import { normalizeSinglePassRepeat } from './playbackRepeats';
+import { readReference } from './reference';
+import { RegionReview } from './RegionReview';
+import { ReviewTrackForm } from './ReviewTrackForm';
+import { reviewApi } from './reviewApi';
+import type { NewReviewTrack, Review } from './reviewApi';
+import { REFERENCE_FORMATS } from './ScoreConverter';
+import { downloadScorePart, exportScorePart, PartFormat } from './scorePartExport';
 import { drawWave } from './wave';
 
 const LOW_COLOR = '#c96a00';
@@ -12,18 +21,93 @@ const SPEEDS = [0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1];
 const ZOOMS = [0.6, 0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5];
 const NUDGES = [-1, -0.1, -0.01, 0.01, 0.1, 1];
 const STEM_ORDER = ['guitar', 'bass', 'piano', 'vocals', 'other', 'drums'];
-const STAFF: { id: string; label: string; profile: alphaTab.StaveProfile }[] = [
-  { id: 'both', label: '標準＋TAB', profile: alphaTab.StaveProfile.Default },
-  { id: 'tab', label: 'TAB', profile: alphaTab.StaveProfile.Tab },
-  { id: 'score', label: '標準', profile: alphaTab.StaveProfile.Score },
-];
+const STAFF = {
+  both: { label: '標準＋TAB', profile: alphaTab.StaveProfile.Default },
+  tab: { label: 'TAB', profile: alphaTab.StaveProfile.Tab },
+  score: { label: '標準', profile: alphaTab.StaveProfile.Score },
+  original: { label: '原譜', profile: alphaTab.StaveProfile.Default },
+  numbered: { label: '簡譜', profile: alphaTab.StaveProfile.Default },
+};
+type StaffMode = keyof typeof STAFF;
+type ScoreTrack = {
+  index: number; name: string; family: string; strings: number;
+  hasTab: boolean; allTab: boolean; canShowNumbered: boolean;
+};
+type StaffNotation = Pick<alphaTab.model.Staff, 'showStandardNotation' | 'showTablature' | 'showNumbered' | 'showSlash'>;
+const originalNotation = new WeakMap<alphaTab.model.Staff, StaffNotation>();
+const NUMBERED_NOTATION: StaffNotation = {
+  showStandardNotation: false, showTablature: false, showNumbered: true, showSlash: false,
+};
 
-// tx = this run's transcription, fixed = the last exported corrected .gp, ref = the user's Guitar Pro reference.
+function supportsNumbered(staff: alphaTab.model.Staff): boolean {
+  if (staff.isPercussion) return false;
+  let hasNotes = false;
+  for (const bar of staff.bars) {
+    for (const voice of bar.voices) for (const beat of voice.beats) {
+      if (beat.notes.length === 0) continue;
+      if (voice.index !== 0 || beat.notes.length > 1 || beat.notes[0].isDead) return false;
+      hasNotes = true;
+    }
+  }
+  return hasNotes;
+}
+
+function notationOptions(tracks: ScoreTrack[], visible: number[] | null): StaffMode[] {
+  const shown = visible === null ? tracks : tracks.filter((track) => visible.includes(track.index));
+  const options: StaffMode[] = shown.some((track) => track.hasTab)
+    ? shown.every((track) => track.allTab) ? ['both', 'tab', 'score'] : ['both', 'score']
+    : [];
+  if (shown.length && shown.every((track) => track.canShowNumbered)) {
+    if (options.length === 0) options.push('original');
+    options.push('numbered');
+  }
+  return options;
+}
+
+function notationMode(options: StaffMode[], preferred: StaffMode): StaffMode {
+  return options.includes(preferred) ? preferred : options[0] ?? 'both';
+}
+
+function setStaffNotation(score: alphaTab.model.Score | null, numberedTracks: readonly alphaTab.model.Track[]): boolean {
+  let changed = false;
+  for (const track of score?.tracks ?? []) {
+    for (const staff of track.staves) {
+      if (!originalNotation.has(staff)) {
+        originalNotation.set(staff, {
+          showStandardNotation: staff.showStandardNotation, showTablature: staff.showTablature,
+          showNumbered: staff.showNumbered, showSlash: staff.showSlash,
+        });
+      }
+      const notation = numberedTracks.includes(track) ? NUMBERED_NOTATION : originalNotation.get(staff)!;
+      if (Object.entries(notation).some(([key, value]) => staff[key as keyof StaffNotation] !== value)) {
+        Object.assign(staff, notation);
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+function updateNotation(at: alphaTab.AlphaTabApi, mode: StaffMode, tracks: readonly alphaTab.model.Track[], zoom?: number): boolean {
+  const changed = setStaffNotation(at.score, mode === 'numbered' ? tracks : []);
+  const profile = STAFF[mode].profile;
+  if (!changed && at.settings.display.staveProfile === profile && (zoom == null || at.settings.display.scale === zoom)) return false;
+  at.settings.display.staveProfile = profile;
+  if (zoom != null) at.settings.display.scale = zoom;
+  at.updateSettings();
+  return true;
+}
+
+// tx = this run's transcription, fixed = the last exported corrected .gp, ref = the user's reference score.
 type View = 'tx' | 'fixed' | 'ref';
-type Panel = 'edit' | 'align';
+type Panel = 'edit' | 'region' | 'align' | 'mix' | 'export';
+type TrackMix = { muted?: boolean; volume?: number };
+type Mix = { followVisible: boolean; solo: number | null; tracks: Record<number, TrackMix> };
+const DEFAULT_MIX: Mix = { followVisible: true, solo: null, tracks: {} };
 type Low = { tick: number; track: number };
 type Range = { startTick: number; endTick: number };
-type RefInfo = { barTicks: number[]; meters: [number, number][]; tempo: number; end: number };
+type RefInfo = { meters: [number, number][]; tempo: number };
+type PlayedBar = { index: number; start: number; end: number };
 
 // Baseline timing: bar starts from the beat tracker, one knot per bar plus the end of the last bar.
 type Base = { barTicks: number[]; barDen: number[]; endTick: number; ticks: number[]; secs: number[] };
@@ -116,6 +200,9 @@ const sameAlignment = (a: { offset: number; anchors: AlignmentAnchor[] }, b: { o
   a.offset === b.offset && a.anchors.length === b.anchors.length
   && a.anchors.every((p, i) => p.beat === b.anchors[i].beat && p.seconds === b.anchors[i].seconds);
 const encPath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
+const scoreFile = (files: string[]) => files.find((name) => /\.gp$/i.test(name))
+  ?? files.find((name) => /\.(gp[345]|gpx)$/i.test(name))
+  ?? files.find((name) => /\.(musicxml|mxl)$/i.test(name));
 
 // Colour the notes of every beat that carries the low-confidence mark ("?") and list where they are.
 function markLowConfidence(score: alphaTab.model.Score): Low[] {
@@ -151,8 +238,10 @@ function refFamily(t: alphaTab.model.Track): string {
   return 'other';
 }
 
-export function ScorePage({ project, onAttachReference }: {
+export function ScorePage({ project, active, onUnsavedChange, onAttachReference, onClearReference, onImportScore }: {
+  active: boolean; onUnsavedChange: (dirty: boolean) => void;
   project: Project; onAttachReference: (file: File) => Promise<void>;
+  onClearReference: () => Promise<void>; onImportScore: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -163,11 +252,15 @@ export function ScorePage({ project, onAttachReference }: {
   const pendingSeek = useRef(0);
   const lastBar = useRef(-1);
   const focusSeq = useRef(0);
+  const restoreReview = useRef<{
+    seconds: number; bars: [number, number] | null; sheetTick: number | null; sheetRange: Range | null;
+  } | null>(null);
   const pid = project.meta.id;
+  const scoreOnly = project.meta.kind === 'score';
 
   const stems = project.stems?.stems ?? {};
   const stemNames = STEM_ORDER.filter((n) => n in stems);
-  const [source, setSource] = useState<string>(stemNames.includes('guitar') ? 'guitar' : 'input');
+  const [source, setSource] = useState<string>(scoreOnly ? 'synth' : stemNames.includes('guitar') ? 'guitar' : 'input');
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const recSource = useRef(source);
@@ -175,21 +268,33 @@ export function ScorePage({ project, onAttachReference }: {
   const [view, setView] = useState<View>('tx');
   const viewRef = useRef(view);
   viewRef.current = view;
+  const choseView = useRef(false);
   const [atGen, setAtGen] = useState(0);
   const [fixedPath, setFixedPath] = useState<string | null>(null);
   const [fixedRev, setFixedRev] = useState(0);
   const [fixedStale, setFixedStale] = useState(false);
   const [refInfo, setRefInfo] = useState<RefInfo | null>(null);
+  const [sheetPlayback, setSheetPlayback] = useState<{ bars: PlayedBar[]; endSeconds: number } | null>(null);
+  const [sheetTick, setSheetTick] = useState(0);
   const [attaching, setAttaching] = useState(false);
   const [attachError, setAttachError] = useState<string | null>(null);
 
-  const [tracks, setTracks] = useState<{ index: number; name: string; family: string; strings: number }[]>([]);
+  const [tracks, setTracks] = useState<ScoreTrack[]>([]);
   const [visible, setVisible] = useState<number[] | null>(null);
+  const [reviewMix, setReviewMix] = useState<Mix>(DEFAULT_MIX);
+  const [referenceMix, setReferenceMix] = useState<Mix>(DEFAULT_MIX);
+  const [metronome, setMetronome] = useState(false);
+  const mix = view === 'ref' ? referenceMix : reviewMix;
+  const setMix = view === 'ref' ? setReferenceMix : setReviewMix;
   const [lows, setLows] = useState<Low[]>([]);
   const [base, setBase] = useState<Base | null>(null);
   const [ready, setReady] = useState(false);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const loadedScore = useRef<{ api: alphaTab.AlphaTabApi; url: string } | null>(null);
   const [playerReady, setPlayerReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [playError, setPlayError] = useState<string | null>(null);
+  const [referencePlaybackBlocked, setReferencePlaybackBlocked] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [speed, setSpeed] = useState(1);
@@ -199,11 +304,21 @@ export function ScorePage({ project, onAttachReference }: {
   const [range, setRange] = useState<Range | null>(null);
   const rangeRef = useRef(range);
   rangeRef.current = range;
-  const [staff, setStaff] = useState('both');
+  const [staff, setStaff] = useState<StaffMode>('both');
+  const staffRef = useRef(staff);
+  const staffOptions = notationOptions(tracks, visible);
+  const displayedStaff = notationMode(staffOptions, staff);
   const [zoom, setZoom] = useState(0.9);
   const [panel, setPanel] = useState<Panel | null>(null);
   const panelRef = useRef(panel);
   panelRef.current = panel;
+  const [partTrack, setPartTrack] = useState<number | null>(null);
+  const [partVoice, setPartVoice] = useState(0);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const partRequest = useRef<AbortController | null>(null);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
 
   // Manual alignment: what the server has, and the working copy being edited.
   const [saved, setSaved] = useState<Alignment | null>(null);
@@ -214,31 +329,39 @@ export function ScorePage({ project, onAttachReference }: {
   const [saving, setSaving] = useState(false);
   const [selTick, setSelTick] = useState<number | null>(null);
 
-  // Note correction: one guitar TAB track (project.score.tracks id) and one 0-based bar at a time.
   const [corrTrack, setCorrTrack] = useState<string | null>(null);
   const [corrBar, setCorrBar] = useState(0);
   const [corrDirty, setCorrDirty] = useState(0);
   const [focus, setFocus] = useState<EditorFocus | null>(null);
-  const guitars = useMemo(() => (project.score?.tracks ?? []).filter((t) => t.family === 'guitar' && t.kind === 'tab'),
-    [project.score]);
+  const [review, setReview] = useState<Review | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewAttempt, setReviewAttempt] = useState(0);
+  const [openingReview, setOpeningReview] = useState(true);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [newTrackId, setNewTrackId] = useState<string | null>(null);
+  const [cacheEpoch, setCacheEpoch] = useState(0);
+  const reviewTracks = review?.tracks ?? project.score?.tracks ?? [];
+  const reviewTracksRef = useRef(reviewTracks);
+  reviewTracksRef.current = reviewTracks;
+  const editorTrack = reviewTracks.some((track) => track.id === corrTrack) ? corrTrack : reviewTracks[0]?.id ?? null;
 
   const map = useMemo(() => (base && view !== 'ref' ? buildMap(base, offset, anchors) : null), [base, offset, anchors, view]);
   const mapRef = useRef(map);
   mapRef.current = map;
-  const refInfoRef = useRef(refInfo);
-  refInfoRef.current = refInfo;
-
-  const gpFile = project.exports.find((f) => f.endsWith('.gp'));
+  const transcriptionFile = scoreFile(project.exports);
+  const scoreVersion = project.score_version ?? '';
   const bars = project.score?.bars ?? [];
-  const duration = project.waveform.duration;
+  const duration = project.waveform?.duration ?? bars.at(-1)?.end_time ?? 0;
   const ext = project.meta.filename.slice(project.meta.filename.lastIndexOf('.')).toLowerCase();
   const audioSrc = source === 'synth' ? undefined
     : source === 'input' ? api.fileUrl(pid, `input${ext}`)
       : api.fileUrl(pid, `run/stems/${source}.wav`);
   const reference = project.reference;
-  const scoreUrl = view === 'tx' ? (gpFile ? api.fileUrl(pid, `run/exports/${encodeURIComponent(gpFile)}`) : null)
-    : view === 'fixed' ? (fixedPath ? `${api.fileUrl(pid, encPath(fixedPath))}?v=${fixedRev}` : null)
+  const scoreUrl = openingReview && view !== 'ref' ? null
+    : view === 'tx' ? (transcriptionFile ? `${api.fileUrl(pid, `run/exports/${encodeURIComponent(transcriptionFile)}`)}?v=${scoreVersion}` : null)
+    : view === 'fixed' ? (fixedPath ? `${api.fileUrl(pid, encPath(fixedPath))}?v=${scoreVersion}-${fixedRev}` : null)
       : reference ? api.fileUrl(pid, encPath(reference.path)) : null;
+  const scoreReady = ready && loadedUrl === scoreUrl;
 
   // Keep the played beat on screen when the recording drives the cursor or after a jump.
   const ensureVisible = useCallback((beat: alphaTab.model.Beat) => {
@@ -251,99 +374,164 @@ export function ScorePage({ project, onAttachReference }: {
   }, []);
 
   const loadAlignment = useCallback(() => {
+    if (scoreOnly) return;
     setAlignError(null);
     setAlignNote(null);
     api.alignment(pid)
       .then((a) => { setSaved(a); setOffset(a.offset); setAnchors(a.anchors); })
       .catch((e) => { setSaved(null); setAlignError(`讀取對齊失敗：${e.message ?? e}`); });
-  }, [pid]);
-  useEffect(loadAlignment, [loadAlignment, project.manifest?.stages?.export]);
+  }, [pid, scoreOnly]);
+  useEffect(loadAlignment, [loadAlignment, scoreVersion]);
 
-  // A corrected export from an earlier session lives next to the corrections of this score hash.
+  const loadReview = useCallback(async (signal?: AbortSignal) => {
+    const result = await reviewApi.load(pid, signal);
+    if (signal?.aborted) return;
+    setReview(result);
+    setFixedStale(result.revision > 0 && !result.export_current);
+    if (result.export_current) setFixedPath(`corrections/${result.score_hash}/corrected.gp`);
+    return result;
+  }, [pid]);
+
   useEffect(() => {
     setFixedPath(null);
-    if (!saved?.score_hash) return;
-    const path = `corrections/${saved.score_hash}/corrected.gp`;
-    let live = true;
-    fetch(api.fileUrl(pid, path)).then((r) => { if (live && r.ok) setFixedPath(path); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [pid, saved?.score_hash]);
+    setReview(null);
+    setReviewError(null);
+    if (!transcriptionFile) return;
+    setOpeningReview(true);
+    const controller = new AbortController();
+    void loadReview(controller.signal).then(async (result) => {
+      if (!result || controller.signal.aborted) return;
+      if (!result.revision) {
+        if (viewRef.current === 'fixed') setView('tx');
+        return;
+      }
+      if (!result.export_current) {
+        const { path } = await api.exportCorrections(pid);
+        if (controller.signal.aborted) return;
+        setFixedPath(path);
+        setFixedStale(false);
+        setFixedRev((version) => version + 1);
+      }
+      if (!choseView.current && viewRef.current === 'tx') setView('fixed');
+    }).catch((error: Error) => {
+      if (!controller.signal.aborted) {
+        setReviewError(error.message);
+        if (viewRef.current === 'fixed') setView('tx');
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setOpeningReview(false);
+    });
+    return () => controller.abort();
+  }, [loadReview, pid, reviewAttempt, transcriptionFile, scoreVersion]);
 
-  // One alphaTab instance per project run; the selected view decides which file it shows.
   useEffect(() => {
-    if (!host.current || !gpFile) return;
-    setPlayerReady(false); setView('tx');
+    if (active) return;
+    audio.current?.pause();
+    atRef.current?.pause();
+    setPlaying(false);
+  }, [active]);
+
+  useEffect(() => {
+    if (!host.current || !transcriptionFile) return;
+    setPlayerReady(false);
     const at = new alphaTab.AlphaTabApi(host.current, {
       core: { fontDirectory: '/font/', tracks: 'all' },
       player: {
         playerMode: alphaTab.PlayerMode.EnabledSynthesizer, soundFont: '/soundfont/sonivox.sf2',
         scrollElement: wrap.current ?? undefined, enableCursor: true,
-        enableSeekToClick: true, enablePlaybackRangeSelection: true,
+        enableSeekToClick: true, enablePlaybackRangeSelection: true, resetPlaybackRangeOnClick: false,
       },
-      display: { layoutMode: alphaTab.LayoutMode.Page, scale: zoom,
-        staveProfile: STAFF.find((s) => s.id === staff)!.profile },
+      display: { layoutMode: alphaTab.LayoutMode.Page, scale: zoom },
     } as any);
     atRef.current = at;
     at.scoreLoaded.on((score) => {
       const isRef = viewRef.current === 'ref';
-      const summary = project.score?.tracks ?? [];
+      const summary = viewRef.current === 'fixed' ? reviewTracksRef.current : project.score?.tracks ?? [];
       const list = score.tracks.map((t, i) => {
         const info = summary.find((s) => s.name === t.name);
-        return { index: i, name: t.name, family: isRef || !info ? refFamily(t) : info.family, strings: t.staves[0]?.tuning.length ?? 0 };
+        const tabStaves = t.staves.filter((stave) => stave.showTablature && stave.isStringed && !stave.isPercussion);
+        return { index: i, name: t.name, family: isRef || !info ? refFamily(t) : info.family,
+          strings: t.staves[0]?.tuning.length ?? 0, hasTab: tabStaves.length > 0, allTab: tabStaves.length === t.staves.length,
+          canShowNumbered: t.staves.length > 0 && t.staves.every(supportsNumbered) };
       });
       if (isRef) {
         setLows([]);
         setBase(null);
-        const mbs = score.masterBars, last = mbs[mbs.length - 1];
-        setRefInfo({ barTicks: mbs.map((mb) => mb.start), meters: mbs.map((mb) => [mb.timeSignatureNumerator, mb.timeSignatureDenominator]),
-          tempo: score.tempo, end: last ? last.start + last.calculateDuration() : 0 });
+        setRefInfo({ meters: score.masterBars.map((mb) => [mb.timeSignatureNumerator, mb.timeSignatureDenominator]),
+          tempo: score.tempo });
       } else {
         setLows(markLowConfidence(score));
         setBase(buildBase(score, bars));
         setRefInfo(null);
       }
       setTracks(list);
-      // Open on the guitar part(s) when there are other tracks too.
       const g = list.filter((t) => t.family === 'guitar').map((t) => t.index);
-      const initial = g.length && g.length < list.length ? g : null;
+      const selected = visibleRef.current;
+      const initial = selected?.every((index) => list[index]) ? selected
+        : viewRef.current === 'fixed' ? null : g.length && g.length < list.length ? g : null;
       setVisible(initial);
-      window.setTimeout(() => at.renderTracks(initial ? initial.map((i) => score.tracks[i]) : score.tracks), 0);
+      setPartTrack(initial?.length === 1 ? initial[0] : list.length === 1 ? 0 : null);
+      updateNotation(at, notationMode(notationOptions(list, at.tracks.map((track) => track.index)), staffRef.current), at.tracks);
+      window.setTimeout(() => {
+        if (atRef.current !== at || at.score !== score) return;
+        const requested = initial ? initial.map((i) => score.tracks[i]) : score.tracks;
+        const changed = updateNotation(at, notationMode(notationOptions(list, initial), staffRef.current), requested);
+        if (!changed && requested.length === at.tracks.length && requested.every((track, index) => track === at.tracks[index])) return;
+        clearScoreHighlight(at);
+        at.renderTracks(requested);
+      }, 0);
     });
     at.renderStarted.on(() => setReady(false));
-    at.renderFinished.on(() => setReady(true));
+    at.postRenderFinished.on(() => setReady(true));
+    at.midiLoaded.on((e) => {
+      if (!scoreOnly && viewRef.current !== 'ref') return;
+      const played = at.tickCache?.masterBars ?? [];
+      setSheetPlayback({
+        bars: played.map((bar) => ({ index: bar.masterBar.index, start: bar.start, end: bar.end })),
+        endSeconds: e.endTime / 1000,
+      });
+    });
     at.playerReady.on(() => setPlayerReady(true));
     at.playerStateChanged.on((e: any) => { if (sourceRef.current === 'synth') setPlaying(e.state === 1); });
     at.playerPositionChanged.on((e) => {
       if (sourceRef.current !== 'synth') return;
       curTick.current = e.currentTick;
+      if (scoreOnly || viewRef.current === 'ref') {
+        setSheetTick(e.currentTick);
+        setTime(e.currentTime / 1000);
+        return;
+      }
       const m = mapRef.current;
-      setTime(m ? tickToSec(m, e.currentTick) : e.currentTime / 1000);
+      if (m) setTime(tickToSec(m, e.currentTick));
     });
     at.playbackRangeChanged.on((e) => {
       const r = e.playbackRange;
-      setRange(r ? { startTick: r.startTick, endTick: r.endTick } : null);
+      rangeRef.current = r ? { startTick: r.startTick, endTick: r.endTick } : null;
+      setRange(rangeRef.current);
       const m = mapRef.current, el = audio.current;
-      if (r && m && el && sourceRef.current !== 'synth') {
+      if (r && m && el && sourceRef.current !== 'synth' && !restoreReview.current) {
         el.currentTime = Math.max(0, tickToSec(m, r.startTick));
         setTime(el.currentTime);
       }
     });
     at.beatMouseDown.on((beat) => {
       const tick = beat.absolutePlaybackStart;
-      curTick.current = tick;
       if (viewRef.current === 'ref') return;
+      if (!scoreOnly) curTick.current = tick;
       const m = mapRef.current, el = audio.current;
       setSelTick(tick);
       const bar = beat.voice.bar, track = bar.staff.track;
-      const info = (project.score?.tracks ?? []).find((t) => t.name === track.name);
+      const info = reviewTracksRef.current.find((item) => item.name === track.name);
       setCorrBar(bar.index);
-      if (info?.family === 'guitar' && info.kind === 'tab') {
+      if (info) {
         setCorrTrack(info.id);
-        setFocus({ track: info.id, bar: bar.index, tick: beat.playbackStart, seq: ++focusSeq.current });
+        setFocus({ track: info.id, bar: bar.index, tick: beat.playbackStart, voice: beat.voice.index + 1, seq: ++focusSeq.current });
       }
       // While aligning, a click only picks the beat; the recording stays where the ear put it.
       if (panelRef.current === 'align' || !m || !el || sourceRef.current === 'synth') return;
-      el.currentTime = Math.max(0, tickToSec(m, tick));
+      const r = rangeRef.current;
+      const clamped = r ? Math.max(r.startTick, Math.min(r.endTick - 1, tick)) : tick;
+      el.currentTime = Math.max(0, tickToSec(m, clamped));
       setTime(el.currentTime);
     });
     at.playedBeatChanged.on((beat) => {
@@ -354,32 +542,74 @@ export function ScorePage({ project, onAttachReference }: {
     });
     at.error.on((e: any) => setLoadError(String(e?.message ?? e)));
     setAtGen((g) => g + 1);
-    return () => { at.destroy(); atRef.current = null; };
-  }, [pid, gpFile, project.manifest?.stages?.export]);  // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { at.destroy(); atRef.current = null; loadedScore.current = null; };
+  }, [pid, transcriptionFile, scoreVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const at = atRef.current;
-    if (!at || !scoreUrl) return;
-    let live = true;
-    setReady(false); setLoadError(null); setRange(null); setSelTick(null); setTime(0); curTick.current = 0; lastBar.current = -1;
-    fetch(scoreUrl)
+    if (!at || !active || !scoreUrl || (loadedScore.current?.api === at && loadedScore.current.url === scoreUrl)) return;
+    loadedScore.current = null;
+    const controller = new AbortController();
+    setReady(false); setLoadedUrl(null); setLoadError(null); setPlayError(null); setReferencePlaybackBlocked(false);
+    setBase(null); setRefInfo(null); setSheetPlayback(null); setSheetTick(0); setSelTick(null); lastBar.current = -1;
+    if (!restoreReview.current) { setTime(0); curTick.current = 0; }
+    setRange(null); rangeRef.current = null;
+    at.playbackRange = null;
+    clearScoreHighlight(at);
+    fetch(scoreUrl, { signal: controller.signal })
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`讀取樂譜失敗（${r.status}）`))))
-      .then((buf) => { if (live) at.load(new Uint8Array(buf)); })
-      .catch((e) => live && setLoadError(String(e.message ?? e)));
-    return () => { live = false; };
-  }, [atGen, scoreUrl]);
+      .then((buf) => {
+        if (controller.signal.aborted) return;
+        const bytes = new Uint8Array(buf);
+        if (view === 'ref' && reference) {
+          const original = readReference(buf, reference.filename, alphaTab, at.settings);
+          let score = original;
+          try {
+            score = normalizeSinglePassRepeat(original, alphaTab);
+          } catch {
+            setReferencePlaybackBlocked(true);
+          }
+          at.renderScore(score);
+        } else if (!at.load(bytes)) {
+          throw new Error('無法開啟這份樂譜。');
+        }
+        loadedScore.current = { api: at, url: scoreUrl };
+        setLoadedUrl(scoreUrl);
+      })
+      .catch((e) => { if (!controller.signal.aborted) setLoadError(String(e.message ?? e)); });
+    return () => controller.abort();
+  }, [active, atGen, scoreUrl, view, reference?.filename]);
 
-  // The reference disappeared (removed on the import page): fall back to the transcription.
-  useEffect(() => { if (view === 'ref' && !reference) switchView('tx'); }, [reference]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setExportError(null);
+    return () => partRequest.current?.abort();
+  }, [scoreUrl, partTrack, partVoice, panel]);
 
-  // The synth plays what is on screen: solo the visible tracks.
   useEffect(() => {
     const at = atRef.current;
-    if (!at?.score || !playerReady) return;
+    if (!at) return;
+    at.settings.player.enableSeekToClick = panel !== 'align' && !referencePlaybackBlocked;
+    at.settings.player.enablePlaybackRangeSelection = panel !== 'align' && !referencePlaybackBlocked;
+  }, [panel, atGen, referencePlaybackBlocked]);
+
+  useEffect(() => { if (view === 'ref' && !reference) switchView(fixedPath ? 'fixed' : 'tx'); }, [reference]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setReferenceMix(DEFAULT_MIX), [reference?.path]);
+  useEffect(() => setReviewMix(DEFAULT_MIX), [scoreVersion]);
+
+  useEffect(() => {
+    const at = atRef.current;
+    if (!at?.score || !playerReady || !scoreReady) return;
     const all = at.score.tracks;
     at.changeTrackSolo(all, false);
-    if (visible && visible.length < all.length) at.changeTrackSolo(visible.map((i) => all[i]), true);
-  }, [visible, playerReady, tracks]);
+    const audible = mix.solo == null ? (mix.followVisible ? visible : null) : [mix.solo];
+    if (audible?.length) at.changeTrackSolo(audible.map((index) => all[index]).filter(Boolean), true);
+    for (const track of all) {
+      const settings = mix.tracks[track.index];
+      at.changeTrackMute([track], settings?.muted === true);
+      at.changeTrackVolume([track], (track.playbackInfo.volume / 16) * ((settings?.volume ?? 100) / 100));
+    }
+    at.metronomeVolume = metronome ? 0.7 : 0;
+  }, [visible, playerReady, scoreReady, tracks, mix, metronome]);
 
   useEffect(() => { if (atRef.current) atRef.current.playbackSpeed = speed; }, [speed, playerReady]);
   useEffect(() => { if (atRef.current) atRef.current.isLooping = loop; }, [loop, playerReady]);
@@ -390,13 +620,16 @@ export function ScorePage({ project, onAttachReference }: {
     let raf = 0, lastPush = 0;
     const step = (now: number) => {
       const el = audio.current, m = mapRef.current, r = rangeRef.current;
-      if (el && m) {
-        if (r && el.currentTime >= tickToSec(m, r.endTick)) {
+      if (el) {
+        if (m && r && el.currentTime < Math.max(0, tickToSec(m, r.startTick))) {
+          el.currentTime = Math.max(0, tickToSec(m, r.startTick));
+        }
+        if (m && r && el.currentTime >= tickToSec(m, r.endTick)) {
           if (loopRef.current) el.currentTime = Math.max(0, tickToSec(m, r.startTick));
           else el.pause();
         }
         setTime(el.currentTime);
-        if (now - lastPush > 80) {
+        if (m && now - lastPush > 80) {
           lastPush = now;
           const tick = secToTick(m, el.currentTime);
           curTick.current = tick;
@@ -409,8 +642,19 @@ export function ScorePage({ project, onAttachReference }: {
     return () => cancelAnimationFrame(raf);
   }, [playing, source]);
 
+  const sheetOnly = scoreOnly || view === 'ref';
+  const playbackBars = sheetOnly && !referencePlaybackBlocked ? sheetPlayback?.bars : undefined;
+  const playbackStarts = useMemo(() => playbackBars?.map((bar) => bar.start) ?? [], [playbackBars]);
+  const playingBar = playbackBars?.[lastAtOrBefore(playbackStarts, sheetTick)];
+
   const seekSec = useCallback((sec: number, moveCursor = true) => {
     const m = mapRef.current, at = atRef.current, el = audio.current;
+    if (sheetOnly) {
+      const t = Math.max(0, Math.min(sheetPlayback?.endSeconds ?? 0, sec));
+      if (at && moveCursor) at.timePosition = t * 1000;
+      setTime(t);
+      return;
+    }
     const t = Math.max(0, Math.min(duration, sec));
     if (m && at && moveCursor) {
       const tick = secToTick(m, t);
@@ -420,12 +664,22 @@ export function ScorePage({ project, onAttachReference }: {
     }
     if (el && sourceRef.current !== 'synth') el.currentTime = t;
     setTime(t);
-  }, [duration]);
+  }, [duration, sheetOnly, sheetPlayback?.endSeconds]);
 
   const pauseAll = () => { audio.current?.pause(); atRef.current?.pause(); };
 
+  const playRecording = useCallback((el: HTMLAudioElement) => {
+    setPlayError(null);
+    void el.play().catch((error) => {
+      if (error.name !== 'AbortError' && el === audio.current) {
+        setPlayError('無法播放這個音源，請切換播放來源後再試一次。');
+      }
+    });
+  }, []);
+
   const toggle = useCallback(() => {
     const at = atRef.current, el = audio.current, m = mapRef.current, r = rangeRef.current;
+    if (!scoreReady || referencePlaybackBlocked) return;
     if (sourceRef.current === 'synth') { if (at && playerReady) at.playPause(); return; }
     if (!el) return;
     if (!el.paused) { el.pause(); return; }
@@ -433,26 +687,30 @@ export function ScorePage({ project, onAttachReference }: {
       const s = tickToSec(m, r.startTick), e = tickToSec(m, r.endTick);
       if (el.currentTime < s - 0.05 || el.currentTime >= e) el.currentTime = Math.max(0, s);
     }
-    void el.play();
-  }, [playerReady]);
+    playRecording(el);
+  }, [scoreReady, playerReady, playRecording, referencePlaybackBlocked]);
 
   const stop = () => {
     pauseAll();
-    if (view === 'ref') { if (atRef.current) atRef.current.tickPosition = range?.startTick ?? 0; setTime(0); return; }
+    if (sheetOnly) {
+      const at = atRef.current;
+      if (at) at.tickPosition = range?.startTick ?? 0;
+      return;
+    }
     seekSec(range && map ? tickToSec(map, range.startTick) : 0);
   };
 
   // Previous / next bar: the first press of "previous" returns to the start of the current bar.
   const stepBar = (dir: 1 | -1) => {
     const at = atRef.current;
-    if (view === 'ref') {
-      const ri = refInfoRef.current;
-      if (!ri || !at) return;
-      const i = lastAtOrBefore(ri.barTicks, curTick.current);
-      const atStart = curTick.current - ri.barTicks[i] < 120;
-      const target = Math.max(0, Math.min(ri.barTicks.length - 1, dir > 0 ? i + 1 : atStart ? i - 1 : i));
-      curTick.current = ri.barTicks[target];
-      at.tickPosition = ri.barTicks[target];
+    if (sheetOnly) {
+      if (!playbackBars?.length || !playingBar || !at) return;
+      const i = lastAtOrBefore(playbackStarts, sheetTick);
+      const atStart = sheetTick - playingBar.start < 120;
+      const target = Math.max(0, Math.min(playbackBars.length - 1, dir > 0 ? i + 1 : atStart ? i - 1 : i));
+      const tick = playbackBars[target].start;
+      if (range && (tick < range.startTick || tick >= range.endTick)) clearRange();
+      at.tickPosition = tick;
       return;
     }
     if (!map) return;
@@ -464,23 +722,29 @@ export function ScorePage({ project, onAttachReference }: {
   const changeSource = (s: string) => {
     pauseAll();
     setPlaying(false);
+    setPlayError(null);
     pendingSeek.current = time;
     if (s === 'synth') seekSec(time);
     setSource(s);
   };
 
   const switchView = (v: View) => {
+    choseView.current = true;
     if (v === view) return;
     pauseAll();
     setPlaying(false);
+    curTick.current = 0;
+    if (audio.current) audio.current.currentTime = 0;
+    pendingSeek.current = 0;
     if (v === 'ref') {
       // The reference has its own timeline; only its synth playback is meaningful.
       if (sourceRef.current !== 'synth') recSource.current = sourceRef.current;
       setSource('synth');
-      setPanel(null);
+      if (panel !== 'export' && panel !== 'mix') setPanel(null);
+      setVisible(null);
     } else if (view === 'ref') {
       setSource(recSource.current);
-      pendingSeek.current = 0;
+      setVisible(null);
     }
     setView(v);
   };
@@ -491,57 +755,91 @@ export function ScorePage({ project, onAttachReference }: {
     if (el) { el.playbackRate = v; el.defaultPlaybackRate = v; }
   };
 
-  const toggleLoop = useCallback(() => setLoop((v) => !v), []);
+  const toggleLoop = useCallback(() => {
+    if (!referencePlaybackBlocked) setLoop((v) => !v);
+  }, [referencePlaybackBlocked]);
+
+  const applyPlaybackRange = (next: Range, first: number, last: number) => {
+    const at = atRef.current;
+    if (!at) return false;
+    rangeRef.current = next;
+    at.playbackRange = next;
+    const staff = at.tracks[0]?.staves[0];
+    const startBeat = staff?.bars[first]?.voices[0]?.beats[0];
+    const endBeat = staff?.bars[last]?.voices[0]?.beats.at(-1);
+    if (first <= last && startBeat && endBeat && at.boundsLookup?.findBeat(startBeat) && at.boundsLookup.findBeat(endBeat)) {
+      at.highlightPlaybackRange(startBeat, endBeat);
+    }
+    setRange(next);
+    if (!sheetOnly && map) seekSec(tickToSec(map, next.startTick));
+    else at.tickPosition = next.startTick;
+    return true;
+  };
+
+  const setBarRange = (first: number, last: number) => {
+    if (first < 0 || last < first) return false;
+    if (!sheetOnly) {
+      if (!map || last >= map.barTicks.length) return false;
+      return applyPlaybackRange({ startTick: map.barTicks[first], endTick: map.barTicks[last + 1] ?? endTickOf(map) }, first, last);
+    }
+    if (!playbackBars) return false;
+    const startPass = first === last && playingBar?.index === first
+      ? lastAtOrBefore(playbackStarts, sheetTick)
+      : playbackBars.findIndex((bar, index) => bar.index === first
+        && playbackBars[index + last - first]?.index === last
+        && playbackBars.slice(index, index + last - first + 1).every((played, offset) => played.index === first + offset));
+    const start = playbackBars[startPass];
+    const end = playbackBars[startPass + last - first];
+    return !!start && !!end && applyPlaybackRange({ startTick: start.start, endTick: end.end }, first, last);
+  };
 
   const setRangeFromSeconds = (a: number, b: number) => {
-    const at = atRef.current, m = mapRef.current;
-    if (!at || !m) return;
-    const b0 = barAtSec(m, Math.min(a, b)), b1 = barAtSec(m, Math.max(a, b));
-    const shown = at.tracks[0]?.staves[0];
-    const first = shown?.bars[b0]?.voices[0]?.beats[0];
-    const lastBeats = shown?.bars[b1]?.voices[0]?.beats;
-    const last = lastBeats?.[lastBeats.length - 1];
-    if (first && last) {
-      at.highlightPlaybackRange(first, last);
-      at.applyPlaybackRangeFromHighlight();
-    } else {
-      at.playbackRange = { startTick: m.barTicks[b0], endTick: (m.barTicks[b1 + 1] ?? endTickOf(m)) - 50 } as any;
-    }
-    const r = at.playbackRange;
-    if (r) setRange({ startTick: r.startTick, endTick: r.endTick });
-    seekSec(tickToSec(m, m.barTicks[b0]));
+    if (!map) return;
+    const first = barAtSec(map, Math.min(a, b));
+    const lastTick = Math.max(map.barTicks[first], secToTick(map, Math.max(a, b)) - 1);
+    if (setBarRange(first, barAtTick(map, lastTick))) setLoop(true);
   };
 
   const listenBar = (b: number) => {
-    const m = mapRef.current;
-    if (!m || b < 0 || b >= m.barTicks.length) return;
-    const mid = (m.barTicks[b] + (m.barTicks[b + 1] ?? endTickOf(m))) / 2;
-    const s = tickToSec(m, mid);
-    setRangeFromSeconds(s, s);
+    if (!setBarRange(b, b)) return;
+    loopRef.current = true;
     setLoop(true);
+    if (source === 'synth') {
+      if (atRef.current && playerReady) {
+        atRef.current.isLooping = true;
+        atRef.current.play();
+      }
+    } else if (audio.current) playRecording(audio.current);
   };
 
   const clearRange = () => {
     const at = atRef.current;
-    if (at) { at.playbackRange = null; at.clearPlaybackRangeHighlight(); }
+    if (at) { at.playbackRange = null; clearScoreHighlight(at); }
+    rangeRef.current = null;
     setRange(null);
   };
 
   const show = (sel: number[] | null) => {
     const at = atRef.current;
     setVisible(sel);
+    if (sel?.length === 1) {
+      setPartTrack(sel[0]);
+      const track = reviewTracks.find((item) => item.name === tracks[sel[0]]?.name);
+      if (track && view !== 'ref') setCorrTrack(track.id);
+    }
     if (!at?.score) return;
-    at.renderTracks(sel === null ? at.score.tracks : sel.map((i) => at.score!.tracks[i]));
+    clearScoreHighlight(at);
+    const requested = sel === null ? at.score.tracks : sel.map((i) => at.score!.tracks[i]);
+    updateNotation(at, notationMode(notationOptions(tracks, sel), staffRef.current), requested);
+    at.renderTracks(requested);
   };
 
-  const applyDisplay = (nextStaff: string, nextZoom: number) => {
+  const applyDisplay = (nextStaff: StaffMode, nextZoom: number) => {
+    staffRef.current = nextStaff;
     setStaff(nextStaff); setZoom(nextZoom);
     const at = atRef.current;
     if (!at) return;
-    at.settings.display.staveProfile = STAFF.find((s) => s.id === nextStaff)!.profile;
-    at.settings.display.scale = nextZoom;
-    at.updateSettings();
-    at.render();
+    if (updateNotation(at, notationMode(staffOptions, nextStaff), at.tracks, nextZoom)) at.render();
   };
   const zoomStep = (dir: 1 | -1) => {
     const i = ZOOMS.indexOf(zoom), next = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, (i < 0 ? 3 : i) + dir))];
@@ -558,14 +856,20 @@ export function ScorePage({ project, onAttachReference }: {
     if (!m) return;
     const cur = curTick.current;
     const target = dir > 0 ? shownLows.find((t) => t > cur + 10) : [...shownLows].reverse().find((t) => t < cur - 10);
-    if (target !== undefined) seekSec(tickToSec(m, target));
+    if (target !== undefined) {
+      const r = rangeRef.current;
+      if (r && (target < r.startTick || target >= r.endTick)) clearRange();
+      seekSec(tickToSec(m, target));
+    }
   };
 
   // --- alignment editing ---
-  const canAnchor = selTick != null && source !== 'synth' && !!map && !!saved;
+  const canAnchor = selTick != null && source !== 'synth' && !!map && !!saved && !saving;
   const addAnchor = useCallback(() => {
     const el = audio.current, m = mapRef.current;
-    if (selTick == null || !el || !m || sourceRef.current === 'synth') return;
+    if (!canAnchor || selTick == null || !el || !m) return;
+    el.pause();
+    setTime(el.currentTime);
     const beat = tickToBeat(selTick);
     const seconds = Math.round(el.currentTime * 1000) / 1000;
     const next = anchors.filter((a) => a.beat !== beat).concat({ beat, seconds }).sort((a, b) => a.beat - b.beat);
@@ -580,7 +884,7 @@ export function ScorePage({ project, onAttachReference }: {
     setAlignNote(null);
     // The selected beat now maps exactly to the current time; put the cursor there.
     if (atRef.current) atRef.current.tickPosition = selTick;
-  }, [anchors, selTick]);
+  }, [anchors, canAnchor, selTick]);
 
   const removeAnchor = (beat: number) => { setAnchors(anchors.filter((a) => a.beat !== beat)); setAlignNote(null); };
   const jumpAnchor = (a: AlignmentAnchor) => { setSelTick(Math.round(a.beat * TICKS_PER_BEAT)); seekSec(a.seconds); };
@@ -609,17 +913,18 @@ export function ScorePage({ project, onAttachReference }: {
 
   // Space plays/pauses, L toggles the loop, A adds an anchor while aligning.
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A'].includes(tag)) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
       if (e.code === 'Space') { e.preventDefault(); toggle(); }
       else if (e.key === 'l' || e.key === 'L') toggleLoop();
       else if ((e.key === 'a' || e.key === 'A') && panelRef.current === 'align') addAnchor();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle, toggleLoop, addAnchor]);
+  }, [active, toggle, toggleLoop, addAnchor]);
 
   // Memoised so the waveform canvas is not redrawn on every clock tick.
   const lowSecs = useMemo(() => (map ? shownLows.map((t) => tickToSec(map, t)) : []), [map, shownLows]);
@@ -631,36 +936,133 @@ export function ScorePage({ project, onAttachReference }: {
     return [tickToSec(map, map.barTicks[corrBar]), tickToSec(map, map.barTicks[corrBar + 1] ?? endTickOf(map))];
   }, [panel, map, corrBar]);
 
-  if (!gpFile) {
-    return <div className="ws-empty"><I.score size={28} /><p>這次執行沒有產生 .gp 檔。</p></div>;
-  }
-
   const summary = project.score;
   const isRef = view === 'ref';
   const dirty = !!saved && !sameAlignment(saved, { offset, anchors });
   const selPredicted = selTick != null && map ? tickToSec(map, selTick) : null;
   const selAnchor = selTick != null ? anchors.find((a) => a.beat === tickToBeat(selTick)) : undefined;
-  const rangeBars = range && map ? [barAtTick(map, range.startTick) + 1, barAtTick(map, range.endTick) + 1]
-    : range && refInfo ? [lastAtOrBefore(refInfo.barTicks, range.startTick) + 1, lastAtOrBefore(refInfo.barTicks, range.endTick) + 1] : null;
+  const barTicks = sheetOnly ? playbackStarts : map?.barTicks;
+  const rangeStart = range && barTicks?.length ? lastAtOrBefore(barTicks, range.startTick) : null;
+  const rangeEnd = range && barTicks?.length ? lastAtOrBefore(barTicks, range.endTick - 1) : null;
+  const firstRangeBar = rangeStart == null ? null : playbackBars ? playbackBars[rangeStart].index : rangeStart;
+  const lastRangeBar = rangeEnd == null ? null : playbackBars ? playbackBars[rangeEnd].index : rangeEnd;
+  const rangeFollowsScore = !playbackBars || (rangeStart != null && rangeEnd != null
+    && playbackBars.slice(rangeStart, rangeEnd + 1).every((bar, offset) => bar.index === playbackBars[rangeStart].index + offset));
+  const rangeBars: [number, number] | null = firstRangeBar != null && lastRangeBar != null && rangeFollowsScore
+    ? [firstRangeBar + 1, lastRangeBar + 1] : null;
   const rangeSecs: [number, number] | null = range && map ? [tickToSec(map, range.startTick), tickToSec(map, range.endTick)] : null;
   const sourceLabel = (s: string) => (s === 'input' ? '原曲' : `${familyLabel(s)}分軌`);
 
   // Position display.
-  const barIdx = map ? barAtSec(map, time) : refInfo ? lastAtOrBefore(refInfo.barTicks, curTick.current) : 0;
-  const barTotal = map ? map.barTicks.length : refInfo ? refInfo.barTicks.length : bars.length;
+  const barIdx = sheetOnly ? playingBar?.index ?? 0 : map ? barAtSec(map, time) : 0;
+  const barTotal = isRef ? refInfo?.meters.length ?? 0 : bars.length;
   const meter = isRef ? refInfo?.meters[barIdx] : bars[barIdx] ? [bars[barIdx].numerator, bars[barIdx].denominator] : undefined;
   const tempo = isRef ? refInfo?.tempo : bars[barIdx]?.bpm ?? project.analysis?.global_bpm;
-  const endSec = isRef ? null : duration;
+  const endSec = sheetOnly ? referencePlaybackBlocked ? undefined : sheetPlayback?.endSeconds : duration;
+
+  useEffect(() => {
+    if (!scoreReady || (source === 'synth' && !playerReady) || !restoreReview.current) return;
+    const restore = restoreReview.current;
+    if (sheetOnly) {
+      const at = atRef.current;
+      const end = playbackBars?.at(-1)?.end;
+      if (!at || !playbackBars || end == null || restore.sheetTick == null) return;
+      const selection = restore.sheetRange;
+      if (selection && selection.endTick <= end) {
+        const first = playbackBars[lastAtOrBefore(playbackStarts, selection.startTick)].index;
+        const last = playbackBars[lastAtOrBefore(playbackStarts, selection.endTick - 1)].index;
+        applyPlaybackRange(selection, first, last);
+      }
+      at.tickPosition = Math.min(restore.sheetTick, end);
+    } else {
+      if (!map) return;
+      if (restore.bars) setBarRange(restore.bars[0] - 1, restore.bars[1] - 1);
+      seekSec(restore.seconds);
+    }
+    restoreReview.current = null;
+  }, [map, playbackBars, playerReady, scoreReady, seekSec, sheetOnly, source]);
+
+  useEffect(() => onUnsavedChange(corrDirty > 0 || dirty), [corrDirty, dirty, onUnsavedChange]);
+
+  const selectReviewVersion = (version: 'tx' | 'fixed') => {
+    if (viewRef.current !== 'ref') {
+      const seconds = sourceRef.current === 'synth' ? time : audio.current?.currentTime ?? time;
+      restoreReview.current = {
+        seconds, bars: rangeBars, sheetTick: sheetOnly ? atRef.current?.tickPosition ?? sheetTick : null,
+        sheetRange: sheetOnly ? rangeRef.current : null,
+      };
+      pauseAll();
+      setView(version);
+    }
+  };
+
+  const showEditedScore = (path: string) => {
+    selectReviewVersion('fixed');
+    setFixedPath(path);
+    setFixedStale(false);
+    setFixedRev((version) => version + 1);
+  };
+
+  const refreshEditedScore = async (change?: Review, invalidate = false) => {
+    setFixedStale(true);
+    setReviewError(null);
+    if (change) setReview(change);
+    if (change || invalidate) setCacheEpoch((epoch) => epoch + 1);
+    try {
+      const latest = change ?? await loadReview();
+      if (!latest?.revision) {
+        if (viewRef.current === 'fixed') selectReviewVersion('tx');
+        setFixedPath(null);
+        setFixedStale(false);
+        return true;
+      }
+      const { path } = await api.exportCorrections(pid);
+      showEditedScore(path);
+      return true;
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : '無法更新修訂譜。');
+      return false;
+    }
+  };
+
+  const addTrack = async (track: NewReviewTrack) => {
+    if (!review || reviewBusy || corrDirty) return;
+    setReviewBusy(true);
+    setReviewError(null);
+    try {
+      const result = await reviewApi.addTrack(pid, review, track);
+      setVisible(null);
+      setNewTrackId(result.track_id);
+      await refreshEditedScore(result);
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : '無法新增軌道。');
+      void loadReview().catch(() => undefined);
+      throw error;
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const regionBoundaries = (first: number, last: number) => {
+    if (!map || last >= map.barTicks.length || !scoreReady) return null;
+    const ticks = [...map.barTicks.slice(first, last + 1), map.barTicks[last + 1] ?? endTickOf(map)];
+    const times = ticks.map((tick) => Math.max(0, Math.min(duration, tickToSec(map, tick))));
+    return times.every((seconds, index) => index === 0 || seconds > times[index - 1]) ? times : null;
+  };
+
+  if (!transcriptionFile) {
+    return <div className="ws-empty"><I.score size={28} /><p>這次執行沒有可預覽的樂譜檔。</p></div>;
+  }
 
   const trackMeta = (t: { name: string; family: string; strings: number }) => {
     if (isRef) return [familyLabel(t.family), t.strings && t.family !== 'drums' ? `${t.strings} 弦` : null].filter(Boolean).join(' · ');
-    const info = summary?.tracks.find((s) => s.name === t.name);
+    const info = (view === 'fixed' ? reviewTracks : summary?.tracks)?.find((s) => s.name === t.name);
     if (!info) return familyLabel(t.family);
     const parts = [info.info?.tuning_name ? String(info.info.tuning_name) : familyLabel(info.family), `${info.notes} 音`];
     return parts.join(' · ');
   };
   const trackLow = (name: string) => {
-    const info = isRef ? undefined : summary?.tracks.find((s) => s.name === name);
+    const info = isRef ? undefined : (view === 'fixed' ? reviewTracks : summary?.tracks)?.find((s) => s.name === name);
     return info && info.notes > 0 && info.low_conf ? Math.round((info.low_conf / info.notes) * 100) : null;
   };
 
@@ -672,20 +1074,92 @@ export function ScorePage({ project, onAttachReference }: {
     finally { setAttaching(false); if (refInput.current) refInput.current.value = ''; }
   };
 
+  const removeReference = async () => {
+    setAttaching(true);
+    setAttachError(null);
+    try { await onClearReference(); } catch (e: any) { setAttachError(String(e.message ?? e)); }
+    finally { setAttaching(false); }
+  };
+
   const togglePanel = (p: Panel) => setPanel(panel === p ? null : p);
+
+  const part = partTrack == null ? null : tracks[partTrack];
+  const availableVoices = new Set<number>();
+  if (panel === 'export' && part) {
+    for (const staff of atRef.current?.score?.tracks[part.index]?.staves ?? []) {
+      for (const bar of staff.bars) for (const voice of bar.voices) {
+        if (voice.beats.some((beat) => beat.notes.length > 0)) availableVoices.add(voice.index + 1);
+      }
+    }
+  }
+  const exportVoice = availableVoices.has(partVoice) ? partVoice : undefined;
+  const xmlVersion = !isRef && review && (view === 'tx' || (!fixedStale && review.revision > 0))
+    ? { score_hash: review.score_hash, revision: view === 'fixed' ? review.revision : 0 }
+    : null;
+  const xmlTrack = part && (view === 'fixed' ? reviewTracks : summary?.tracks)?.[part.index];
+  const canExportPartXml = !!xmlVersion && !!xmlTrack && xmlTrack.name === part?.name;
+  const fullScoreFile = isRef ? reference?.filename : view === 'fixed' ? 'corrected.gp' : transcriptionFile;
+  const reviewNotice = reviewError && <div className="msg bad" role="alert"><I.error />{reviewError}
+    <button className="btn link" disabled={reviewBusy} onClick={() => {
+      setReviewError(null);
+      if (review?.revision && fixedStale) void refreshEditedScore();
+      else if (review) void loadReview().catch((error: Error) => setReviewError(error.message));
+      else setReviewAttempt((attempt) => attempt + 1);
+    }}>重試</button>
+  </div>;
+  const exportPart = async (format: PartFormat, full = false) => {
+    const at = atRef.current;
+    const score = at?.score;
+    if (!scoreReady || !at || !score || partRequest.current || (!full && !part)) return;
+    const controller = new AbortController();
+    partRequest.current = controller;
+    setExporting(true);
+    setExportError(null);
+    try {
+      let data: string | Uint8Array;
+      if (format === 'musicxml' && xmlVersion && (full || (canExportPartXml && xmlTrack))) {
+        data = await reviewApi.musicXml(pid, xmlVersion, controller.signal,
+          full || !xmlTrack ? undefined : { track: xmlTrack.id, voice: exportVoice });
+      } else if (format !== 'musicxml' && part) {
+        if (displayedStaff !== 'numbered') {
+          data = exportScorePart(score, part.index, format, exportVoice);
+        } else {
+          setStaffNotation(score, []);
+          try {
+            data = exportScorePart(score, part.index, format, exportVoice);
+          } finally {
+            setStaffNotation(score, at.tracks);
+          }
+        }
+      } else return;
+      if (!controller.signal.aborted) {
+        const outputPart = !full && part ? {
+          index: part.index, name: exportVoice == null ? part.name : `${part.name} 第 ${exportVoice} 聲部`,
+        } : undefined;
+        downloadScorePart(data, score.title || fullScoreFile?.replace(/\.[^.]+$/, '') || project.meta.name, format, outputPart);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setExportError(error instanceof Error ? error.message : '分譜匯出失敗。');
+    } finally {
+      partRequest.current = null;
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="ws">
       <div className="transport" role="toolbar" aria-label="播放控制">
         <div className="tgroup">
-          <button className="tbtn" onClick={() => stepBar(-1)} aria-label="上一小節" title="上一小節"><I.skipBack /></button>
-          <button className="tbtn play" onClick={toggle} disabled={source === 'synth' && !playerReady}
+          <button className="tbtn" onClick={() => stepBar(-1)} disabled={referencePlaybackBlocked} aria-label="上一小節" title="上一小節"><I.skipBack /></button>
+          <button className="tbtn play" onClick={toggle} disabled={!scoreReady || referencePlaybackBlocked || (source === 'synth' && !playerReady)}
             aria-label={playing ? '暫停' : '播放'} title={playing ? '暫停（空白鍵）' : '播放（空白鍵）'}>
             {playing ? <I.pause /> : <I.play />}
           </button>
-          <button className="tbtn" onClick={stop} aria-label="停止" title="停止"><I.stop /></button>
-          <button className="tbtn" onClick={() => stepBar(1)} aria-label="下一小節" title="下一小節"><I.skipFwd /></button>
-          <button className={`tbtn ${loop ? 'on' : ''}`} onClick={toggleLoop} aria-pressed={loop} aria-label="循環" title="循環（L）"><I.loop /></button>
+          <button className="tbtn" onClick={stop} disabled={referencePlaybackBlocked} aria-label="停止" title="停止"><I.stop /></button>
+          <button className="tbtn" onClick={() => stepBar(1)} disabled={referencePlaybackBlocked} aria-label="下一小節" title="下一小節"><I.skipFwd /></button>
+          <button className={`tbtn ${loop ? 'on' : ''}`} onClick={toggleLoop} disabled={referencePlaybackBlocked} aria-pressed={loop} aria-label="循環" title="循環（L）"><I.loop /></button>
+          <button className="tbtn text" onClick={() => listenBar(barIdx)}
+            disabled={!scoreReady || referencePlaybackBlocked || !barTicks?.length || (source === 'synth' && !playerReady)}>循環本小節</button>
         </div>
 
         <div className="lcd" aria-live="off">
@@ -696,14 +1170,15 @@ export function ScorePage({ project, onAttachReference }: {
             <span className="lcd-v"><NoteGlyph value={1} size={13} />{tempo ? Math.round(tempo) : '–'}</span></div>
           <div className="lcd-cell"><span className="lcd-k">拍號</span><span className="lcd-v">{meter ? `${meter[0]}/${meter[1]}` : '–'}</span></div>
           {isRef ? (
-            <div className="lcd-cell note"><I.lock size={13} /><span>參考譜唯讀，以合成音播放，不與錄音同步</span></div>
+            <div className="lcd-cell note"><I.lock size={13} /><span>{referencePlaybackBlocked ? '參考譜僅供預覽' : '參考譜唯讀，可用合成音試聽'}</span></div>
           ) : (
             <div className="lcd-cell"><span className="lcd-k">調</span><span className="lcd-v">{summary?.key?.name ?? '–'}</span></div>
           )}
-          {rangeBars && (
+          {range && firstRangeBar != null && lastRangeBar != null && (
             <div className="lcd-cell range">
               <span className="lcd-k">範圍</span>
-              <span className="lcd-v">{rangeBars[0] === rangeBars[1] ? rangeBars[0] : `${rangeBars[0]}–${rangeBars[1]}`}</span>
+              <span className="lcd-v">{!rangeFollowsScore ? `${firstRangeBar + 1} → ${lastRangeBar + 1}`
+                : firstRangeBar === lastRangeBar ? firstRangeBar + 1 : `${firstRangeBar + 1}–${lastRangeBar + 1}`}</span>
               <button className="lcd-x" onClick={clearRange} aria-label="清除範圍" title="清除範圍"><I.close size={12} /></button>
             </div>
           )}
@@ -712,10 +1187,10 @@ export function ScorePage({ project, onAttachReference }: {
         <div className="tgroup">
           <label className="tfield" title="播放來源">
             <I.headphones />
-            <select aria-label="播放來源" value={source} disabled={isRef} onChange={(e) => changeSource(e.target.value)}>
-              {!isRef && <option value="input">原曲</option>}
-              {!isRef && stemNames.map((n) => <option key={n} value={n}>{sourceLabel(n)}</option>)}
-              <option value="synth">{playerReady ? '樂譜合成音' : '合成音載入中'}</option>
+            <select aria-label="播放來源" value={source} disabled={isRef || scoreOnly} onChange={(e) => changeSource(e.target.value)}>
+              {!isRef && !scoreOnly && <option value="input">原曲</option>}
+              {!isRef && !scoreOnly && stemNames.map((n) => <option key={n} value={n}>{sourceLabel(n)}</option>)}
+              <option value="synth">{referencePlaybackBlocked ? '參考譜僅供預覽' : playerReady ? '樂譜合成音' : '合成音載入中'}</option>
             </select>
           </label>
           <select className="tselect" aria-label="播放速度" title="播放速度" value={speed} onChange={(e) => changeSpeed(Number(e.target.value))}>
@@ -725,7 +1200,7 @@ export function ScorePage({ project, onAttachReference }: {
 
         <span className="spacer" />
 
-        {!isRef && (
+        {!isRef && !scoreOnly && (
           <div className="tgroup">
             <span className={`lowcount ${shownLows.length ? '' : 'none'}`} title="低信心音（橘色）"><I.warn />{shownLows.length}</span>
             <button className="tbtn" disabled={!shownLows.length} onClick={() => jumpLow(-1)} aria-label="上一個低信心音" title="上一個低信心音"><I.left /></button>
@@ -733,12 +1208,13 @@ export function ScorePage({ project, onAttachReference }: {
           </div>
         )}
         <div className="tgroup">
-          <div className="seg" role="group" aria-label="譜表">
-            {STAFF.map((s) => (
-              <button key={s.id} className={staff === s.id ? 'on' : ''} aria-pressed={staff === s.id}
-                onClick={() => applyDisplay(s.id, zoom)}>{s.label}</button>
+          {loadedUrl === scoreUrl && staffOptions.length > 0 && <div className="seg" role="group" aria-label="譜表">
+            {staffOptions.map((mode) => (
+              <button key={mode} className={displayedStaff === mode ? 'on' : ''} aria-pressed={displayedStaff === mode}
+                title={mode === 'numbered' ? '以數字顯示單旋律譜' : undefined}
+                onClick={() => applyDisplay(mode, zoom)}>{STAFF[mode].label}</button>
             ))}
-          </div>
+          </div>}
           <div className="zoom">
             <button className="tbtn" onClick={() => zoomStep(-1)} disabled={zoom <= ZOOMS[0]} aria-label="縮小" title="縮小"><I.zoomOut /></button>
             <span className="mono">{Math.round(zoom * 100)}%</span>
@@ -747,24 +1223,28 @@ export function ScorePage({ project, onAttachReference }: {
         </div>
         <div className="tgroup">
           <button className={`tbtn text ${panel === 'edit' ? 'on' : ''}`} aria-pressed={panel === 'edit'} disabled={isRef}
-            onClick={() => togglePanel('edit')} title={isRef ? '參考譜不可編輯' : '編輯吉他音符'}>
+            onClick={() => togglePanel('edit')} title="編輯音符">
             <I.edit />改音{corrDirty > 0 && <span className="count">{corrDirty}</span>}
           </button>
-          <button className={`tbtn text ${panel === 'align' ? 'on' : ''}`} aria-pressed={panel === 'align'} disabled={isRef}
+          <button className={`tbtn text ${panel === 'region' ? 'on' : ''}`} aria-pressed={panel === 'region'} disabled={isRef}
+            onClick={() => togglePanel('region')}><I.layers />選區</button>
+          {!scoreOnly && <button className={`tbtn text ${panel === 'align' ? 'on' : ''}`} aria-pressed={panel === 'align'} disabled={isRef}
             onClick={() => togglePanel('align')} title={isRef ? '參考譜不與錄音同步' : '樂譜與錄音對齊'}>
             <I.align />對齊{(dirty || saved?.stale || alignError) && <span className={`dot ${alignError || saved?.stale ? 'bad' : ''}`} />}
-          </button>
-          <a className="tbtn" href={scoreUrl ?? undefined} download={isRef ? reference?.filename : view === 'fixed' ? 'corrected.gp' : gpFile}
-            aria-label="下載目前的樂譜" title="下載目前的樂譜"><I.download /></a>
+          </button>}
+          <button className={`tbtn text ${panel === 'mix' ? 'on' : ''}`} aria-pressed={panel === 'mix'}
+            onClick={() => togglePanel('mix')}><I.headphones />混音</button>
+          <button className={`tbtn text ${panel === 'export' ? 'on' : ''}`} aria-pressed={panel === 'export'}
+            onClick={() => togglePanel('export')}><I.download />分譜</button>
         </div>
       </div>
 
-      {!isRef && (
+      {!isRef && project.waveform && (
         <Timeline wave={project.waveform} duration={duration} barSecs={barSecs} lows={lowSecs} anchors={anchorSecs}
           range={rangeSecs} span={editSpan} time={time} onSeek={seekSec} onSelect={setRangeFromSeconds} />
       )}
 
-      <audio ref={audio} src={audioSrc} preload="auto"
+      {!scoreOnly && <audio ref={audio} src={audioSrc} preload="auto"
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
           el.playbackRate = speed; el.defaultPlaybackRate = speed;
@@ -773,21 +1253,28 @@ export function ScorePage({ project, onAttachReference }: {
         }}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onEnded={(e) => {
-          if (loopRef.current && !rangeRef.current) { e.currentTarget.currentTime = 0; void e.currentTarget.play(); }
-          else setPlaying(false);
-        }} />
+          const el = e.currentTarget;
+          const m = mapRef.current, r = rangeRef.current;
+          const start = m && r ? Math.max(0, tickToSec(m, r.startTick)) : 0;
+          if (loopRef.current && start < el.duration) {
+            el.currentTime = start;
+            playRecording(el);
+          } else setPlaying(false);
+        }} />}
 
       <div className={`ws-body ${panel ? 'has-insp' : ''}`}>
         <aside className="rail" aria-label="樂譜與軌道">
           <div className="rail-h">樂譜</div>
           <button className={`rail-row ${view === 'tx' ? 'sel' : ''}`} aria-pressed={view === 'tx'} onClick={() => switchView('tx')}>
-            <I.score /><span className="rr-main"><span className="rr-name">轉譜結果</span><span className="rr-meta">{gpFile}</span></span>
+            <I.score /><span className="rr-main"><span className="rr-name">{scoreOnly ? '匯入樂譜' : '轉譜結果'}</span><span className="rr-meta">{scoreOnly ? project.meta.filename : transcriptionFile}</span></span>
           </button>
+          {project.meta.original && <a className="rail-row" href={api.fileUrl(pid, encPath(project.meta.original))}
+            download={project.meta.filename}><I.download />下載原始檔</a>}
           {fixedPath && (
             <button className={`rail-row ${view === 'fixed' ? 'sel' : ''}`} aria-pressed={view === 'fixed'} onClick={() => switchView('fixed')}>
               <I.corrected />
               <span className="rr-main"><span className="rr-name">修正版</span>
-                <span className={`rr-meta ${fixedStale ? 'warn' : ''}`}>{fixedStale ? '有新儲存的修改尚未匯出' : '最近一次匯出'}</span></span>
+                <span className={`rr-meta ${fixedStale ? 'warn' : ''}`}>{fixedStale ? '譜面待更新' : '已儲存的修改'}</span></span>
             </button>
           )}
           {reference ? (
@@ -799,10 +1286,22 @@ export function ScorePage({ project, onAttachReference }: {
           ) : (
             <button className="rail-row add" disabled={attaching} onClick={() => refInput.current?.click()}>
               <I.plus /><span className="rr-main"><span className="rr-name">{attaching ? '上傳中…' : '附加參考譜'}</span>
-                <span className="rr-meta">.gp .gp3 .gp4 .gp5 .gpx</span></span>
+                <span className="rr-meta">Guitar Pro、MusicXML</span></span>
             </button>
           )}
-          <input ref={refInput} type="file" accept=".gp,.gp3,.gp4,.gp5,.gpx" hidden onChange={(e) => void attach(e.target.files?.[0])} />
+          {isRef && reference && (
+            <>
+              <button className="rail-row add" disabled={attaching} onClick={() => refInput.current?.click()}>
+                <I.refresh />更換參考譜
+              </button>
+              <button className="rail-row add" disabled={attaching} onClick={() => void removeReference()}>
+                <I.trash />移除參考譜
+              </button>
+            </>
+          )}
+          {(isRef || !reference) && <button className="rail-row add" onClick={onImportScore}><I.file />從 PDF 加入參考譜</button>}
+          <input ref={refInput} type="file" accept={REFERENCE_FORMATS.join(',')} aria-label="附加參考譜" hidden
+            onChange={(e) => void attach(e.target.files?.[0])} />
           {attachError && <div className="msg bad rail-msg" role="alert"><I.error />{attachError}</div>}
 
           <div className="rail-h">軌道</div>
@@ -824,29 +1323,58 @@ export function ScorePage({ project, onAttachReference }: {
         </aside>
 
         <div className="stage">
+          {!panel && reviewNotice}
           {loadError && <div className="msg bad stage-msg" role="alert"><I.error />{loadError}</div>}
-          {!ready && !loadError && <div className="stage-busy" role="status">繪製中…</div>}
+          {playError && <div className="msg bad stage-msg" role="alert"><I.error />{playError}</div>}
+          {referencePlaybackBlocked && <div className="msg stage-msg" role="status"><I.info />這份參考譜的反覆記號無法可靠地播放，仍可看譜及下載原檔。</div>}
+          {!scoreReady && !loadError && <div className="stage-busy" role="status">繪製中…</div>}
           <div className="scorewrap" ref={wrap}><div className="page" ref={host} /></div>
         </div>
 
-        <aside className="insp" hidden={!panel} aria-label={panel === 'edit' ? '改音' : '對齊'}>
+        <aside className="insp" hidden={!panel} aria-label="審譜工具">
           <div className="insp-tabs" role="tablist">
-            <button role="tab" aria-selected={panel === 'edit'} className={panel === 'edit' ? 'on' : ''} onClick={() => setPanel('edit')}>
+            <button role="tab" aria-selected={panel === 'edit'} className={panel === 'edit' ? 'on' : ''} disabled={isRef} onClick={() => setPanel('edit')}>
               <I.edit />改音
             </button>
-            <button role="tab" aria-selected={panel === 'align'} className={panel === 'align' ? 'on' : ''} onClick={() => setPanel('align')}>
+            <button role="tab" aria-selected={panel === 'region'} className={panel === 'region' ? 'on' : ''} disabled={isRef} onClick={() => setPanel('region')}>
+              <I.layers />選區
+            </button>
+            {!scoreOnly && <button role="tab" aria-selected={panel === 'align'} className={panel === 'align' ? 'on' : ''} disabled={isRef} onClick={() => setPanel('align')}>
               <I.align />對齊
+            </button>}
+            <button role="tab" aria-selected={panel === 'mix'} className={panel === 'mix' ? 'on' : ''} onClick={() => setPanel('mix')}>
+              <I.headphones />混音
+            </button>
+            <button role="tab" aria-selected={panel === 'export'} className={panel === 'export' ? 'on' : ''} onClick={() => setPanel('export')}>
+              <I.download />分譜
             </button>
             <span className="spacer" />
             <button className="tbtn" onClick={() => setPanel(null)} aria-label="關閉面板" title="關閉"><I.close /></button>
           </div>
           <div className="insp-body" hidden={panel !== 'edit'}>
-            <CorrectionPanel key={`${pid}|${JSON.stringify(project.manifest?.stages?.export ?? null)}`}
-              projectId={pid} active={panel === 'edit'} guitars={guitars}
-              trackId={corrTrack ?? guitars[0]?.id ?? null} setTrackId={setCorrTrack} bar={corrBar} setBar={setCorrBar}
-              bars={bars} playheadBar={map ? barAtSec(map, time) : null} focus={focus}
-              onListen={listenBar} onDirty={setCorrDirty} onSaved={() => setFixedStale(true)}
-              onExported={(path) => { setFixedPath(path); setFixedStale(false); setFixedRev((n) => n + 1); }} />
+            <CorrectionPanel key={`${pid}|${scoreVersion}`}
+              projectId={pid} active={active && panel === 'edit' && !reviewBusy} guitars={reviewTracks} cacheEpoch={cacheEpoch}
+              trackId={editorTrack} setTrackId={setCorrTrack} bar={corrBar} setBar={setCorrBar}
+              bars={bars} playheadBar={scoreReady ? barIdx : null} focus={focus}
+              onListen={listenBar} onDirty={setCorrDirty} onSaved={() => void refreshEditedScore()}
+              onExported={showEditedScore} />
+          </div>
+          <div className="insp-body" hidden={panel !== 'region'}>
+            <div className="al">
+              {corrDirty > 0 && <p className="al-state">先儲存或還原「改音」的草稿，再修改選區或軌道。</p>}
+              {!review && !reviewError && <p className="al-state" role="status">載入修訂譜…</p>}
+              {review && <>
+                <RegionReview projectId={pid} review={review}
+                  blocked={corrDirty > 0 || reviewBusy} trackId={editorTrack} setTrackId={setCorrTrack} newTrackId={newTrackId}
+                  range={rangeBars} playhead={barIdx} barCount={barTotal} stems={stemNames} scoreOnly={scoreOnly}
+                  boundaries={regionBoundaries} onSelect={setBarRange} onBusy={setReviewBusy}
+                  onChange={() => refreshEditedScore(undefined, true)} />
+                <details>
+                  <summary>新增樂器軌</summary>
+                  <ReviewTrackForm review={review} disabled={reviewBusy || corrDirty > 0} submit={addTrack} />
+                </details>
+              </>}
+            </div>
           </div>
           <div className="insp-body" hidden={panel !== 'align'}>
             <div className="al">
@@ -855,6 +1383,7 @@ export function ScorePage({ project, onAttachReference }: {
                   ? <>依節拍偵測推估{offset ? `，整體位移 ${fmtDelta(offset)}` : ''}</>
                   : <>{anchors.length} 個錨點，其餘位置依節奏推估</>}
               </div>
+              <p className="al-state">先點選譜上的拍，再把錄音移到同一拍，最後設為錨點。</p>
               {saved?.stale && <div className="msg warn"><I.warn />樂譜重新產生過，舊對齊已失效。</div>}
               {alignError && (
                 <div className="msg bad" role="alert"><I.error />{alignError}
@@ -884,6 +1413,11 @@ export function ScorePage({ project, onAttachReference }: {
                     </button>
                   ))}
                 </div>
+              )}
+              {selPredicted != null && source !== 'synth' && (
+                <button className="btn" onClick={() => seekSec(selPredicted, false)}>
+                  <I.target />跳到推估位置
+                </button>
               )}
               <button className="btn primary block" disabled={!canAnchor} onClick={addAnchor} title="A 鍵">
                 <I.anchor />{selAnchor ? '更新錨點' : '設為錨點'}<kbd>A</kbd>
@@ -925,6 +1459,85 @@ export function ScorePage({ project, onAttachReference }: {
               </div>
             </div>
           </div>
+          {panel === 'mix' && <div className="insp-body">
+            <section className="al" aria-label="樂譜混音">
+              {source !== 'synth' && <button className="btn" onClick={() => changeSource('synth')}>切換到樂譜合成音</button>}
+              <div className="mix-controls">
+                <label><input type="checkbox" checked={mix.followVisible}
+                  onChange={(event) => setMix({ ...mix, followVisible: event.target.checked })} />跟隨顯示的軌道</label>
+                <label><input type="checkbox" checked={metronome}
+                  onChange={(event) => setMetronome(event.target.checked)} />節拍器</label>
+                <button type="button" className="btn link" onClick={() => { setMix(DEFAULT_MIX); setMetronome(false); }}>重設</button>
+              </div>
+              {tracks.map((track) => {
+                const settings = mix.tracks[track.index];
+                const change = (value: TrackMix) => setMix((current) => ({
+                  ...current, tracks: { ...current.tracks, [track.index]: { ...current.tracks[track.index], ...value } },
+                }));
+                const name = track.name || `軌道 ${track.index + 1}`;
+                return <div className="mix-track" key={track.index} role="group" aria-label={name}>
+                  <strong title={name}>{name}</strong>
+                  <button type="button" className={`tbtn text ${settings?.muted ? 'on' : ''}`}
+                    aria-pressed={settings?.muted ?? false} onClick={() => change({ muted: !settings?.muted })}>靜音</button>
+                  <button type="button" className={`tbtn text ${mix.solo === track.index ? 'on' : ''}`}
+                    aria-pressed={mix.solo === track.index}
+                    onClick={() => setMix({ ...mix, solo: mix.solo === track.index ? null : track.index })}>獨奏</button>
+                  <label>
+                    <input type="range" min={0} max={100} value={settings?.volume ?? 100} aria-label={`${name}音量`}
+                      onChange={(event) => change({ volume: Number(event.target.value) })} />
+                    <span>{settings?.volume ?? 100}%</span>
+                  </label>
+                </div>;
+              })}
+            </section>
+          </div>}
+          <div className="insp-body" hidden={panel !== 'export'}>
+            <div className="al">
+              <label className="al">
+                分譜軌道
+                <select value={partTrack ?? ''} disabled={!scoreReady || exporting}
+                  onChange={(event) => {
+                    setPartTrack(event.target.value === '' ? null : Number(event.target.value));
+                    setPartVoice(0);
+                  }}>
+                  <option value="">選擇軌道</option>
+                  {tracks.map((track) => <option key={track.index} value={track.index}>{track.name || `軌道 ${track.index + 1}`}</option>)}
+                </select>
+              </label>
+              {availableVoices.size > 1 && <label className="al">
+                匯出聲部
+                <select value={exportVoice ?? 0} disabled={!scoreReady || exporting}
+                  onChange={(event) => setPartVoice(Number(event.target.value))}>
+                  <option value={0}>整條軌道</option>
+                  {[...availableVoices].sort((left, right) => left - right).map((voice) =>
+                    <option key={voice} value={voice}>第 {voice} 聲部</option>)}
+                </select>
+              </label>}
+              <button className="btn primary block" disabled={!scoreReady || !part || exporting} onClick={() => void exportPart('gp')}>
+                <I.download />下載分譜 Guitar Pro
+              </button>
+              <button className="btn block" disabled={!scoreReady || !part || exporting} onClick={() => void exportPart('mid')}>
+                <I.download />下載分譜 MIDI
+              </button>
+              {!isRef && (
+                <button className="btn block" disabled={!scoreReady || !canExportPartXml || exporting} onClick={() => void exportPart('musicxml')}>
+                  <I.download />下載分譜 MusicXML
+                </button>
+              )}
+              {exporting && <span className="al-state" role="status">正在產生分譜…</span>}
+              {exportError && <div className="msg bad" role="alert"><I.error />{exportError}</div>}
+              {!isRef && (corrDirty > 0 || fixedStale) && (
+                <div className="al-state" role="status">有改音尚未寫入修正版。請在「改音」儲存並匯出，再選擇修正版下載分譜。</div>
+              )}
+              {scoreUrl && fullScoreFile && <a className="btn block" href={scoreUrl} download={fullScoreFile}><I.download />下載整份樂譜</a>}
+              {xmlVersion && <button className="btn block" disabled={!scoreReady || exporting} onClick={() => void exportPart('musicxml', true)}>
+                <I.download />下載整份 MusicXML
+              </button>}
+              {!isRef && !scoreOnly && <ContributionExport key={`${pid}:${review?.score_hash}:${review?.revision}`}
+                projectId={pid} version={review} disabled={corrDirty > 0 || !review?.revision} />}
+            </div>
+          </div>
+          {panel && reviewNotice}
         </aside>
       </div>
 
@@ -944,6 +1557,12 @@ export function ScorePage({ project, onAttachReference }: {
       </div>
     </div>
   );
+}
+
+function clearScoreHighlight(at: alphaTab.AlphaTabApi) {
+  const beat = at.tracks[0]?.staves[0]?.bars[0]?.voices[0]?.beats[0];
+  if (beat) at.highlightPlaybackRange(beat, beat);
+  else at.clearPlaybackRangeHighlight();
 }
 
 function Timeline({ wave, duration, barSecs, lows, anchors, range, span, time, onSeek, onSelect }: {

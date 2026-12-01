@@ -11,55 +11,101 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"unsafe"
 
 	"bandscribe/internal/gui"
 	"bandscribe/internal/pipeline"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"golang.org/x/sys/windows"
 )
 
 //go:embed icon.png
 var windowIcon []byte
 
 func main() {
+	var logPath string
 	if cache, err := os.UserCacheDir(); err == nil {
 		dir := filepath.Join(cache, "BandScribe")
 		if err := os.MkdirAll(dir, 0o755); err == nil {
 			if file, err := os.Create(filepath.Join(dir, "backend.log")); err == nil {
 				defer file.Close()
 				log.SetOutput(file)
+				logPath = file.Name()
 			}
 		}
 	}
 	if err := run(); err != nil {
 		log.Print(err)
+		message := err.Error()
+		if logPath != "" {
+			message += "\r\n\r\n詳細記錄：" + logPath
+		}
+		nativeMessage(0, "BandScribe 啟動失敗", message, 0x10)
 		os.Exit(1)
 	}
 }
 
+func nativeMessage(owner uintptr, title, message string, style uintptr) uintptr {
+	caption, _ := windows.UTF16PtrFromString(title)
+	text, _ := windows.UTF16PtrFromString(message)
+	result, _, err := windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW").Call(
+		owner, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(caption)), style,
+	)
+	if result == 0 {
+		log.Printf("Show native dialog: %v", err)
+	}
+	return result
+}
+
 func run() error {
+	ctx, cancel := context.WithCancel(context.Background())
+	app := &desktopApp{ctx: ctx, tab: "import", recentLimit: 12}
+	mygo.BindAs("BandScribePanel", &panelBridge{app: app})
+	mygo.App.WhenReady(func() {
+		app.window = mygo.NewWindow(mygo.WindowOptions{
+			Title: "BandScribe", Width: 1400, Height: 900, MinWidth: 740, MinHeight: 540,
+			Content: ui.View(app.view),
+		})
+		if err := app.window.SetIcon(windowIcon); err != nil {
+			log.Printf("Set window icon: %v", err)
+		}
+		app.window.OnClose(app.close)
+		app.window.OnFileDrop(func(event *mygo.FileDropEvent) {
+			if app.api != nil && (app.tab == "import" || app.tab == "queue") {
+				app.acceptAudio(event.Paths, app.tab == "queue" || len(event.Paths) > 1)
+			}
+		})
+		app.initialize()
+	})
+	err := mygo.App.Run()
+	cancel()
+	app.work.Wait()
+	if app.api != nil {
+		app.api.close()
+	}
+	return err
+}
+
+func startBackend(ctx context.Context) (*desktopAPI, error) {
 	root := pipeline.AppRoot()
 	dist := filepath.Join(root, "gui", "dist")
-	if _, err := os.Stat(filepath.Join(dist, "index.html")); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	runtime, err := pipeline.Open(ctx, root)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer runtime.Close()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return err
+		runtime.Close()
+		return nil, err
 	}
-	defer listener.Close()
 	host := listener.Addr().String()
 	backend, err := gui.Open(runtime, os.Getenv("BANDSCRIBE_PROJECTS"), dist, host)
 	if err != nil {
-		return err
+		listener.Close()
+		runtime.Close()
+		return nil, err
 	}
-	defer backend.Close()
 	var requests sync.RWMutex
 	server := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -79,8 +125,7 @@ func run() error {
 			log.Print(err)
 		}
 	}()
-	defer func() {
-		cancel()
+	close := func() {
 		shutdown, done := context.WithTimeout(context.Background(), 5*time.Second)
 		defer done()
 		if err := server.Shutdown(shutdown); err != nil {
@@ -88,16 +133,11 @@ func run() error {
 			server.Close()
 		}
 		requests.Lock()
-		requests.Unlock()
-	}()
-	mygo.App.WhenReady(func() {
-		window := mygo.NewWindow(mygo.WindowOptions{
-			Title: "BandScribe", Width: 1400, Height: 900, URL: "http://" + host,
-		})
-		if err := window.SetIcon(windowIcon); err != nil {
-			log.Printf("Set window icon: %v", err)
-		}
-	})
+		defer requests.Unlock()
+		backend.Close()
+		runtime.Close()
+	}
 	log.Print("Desktop listening on http://" + host)
-	return mygo.App.Run()
+	return &desktopAPI{base: "http://" + host, dist: dist, close: close,
+		client: &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 4}}}, nil
 }

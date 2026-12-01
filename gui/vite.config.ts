@@ -1,9 +1,18 @@
+import { cp } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { alphaTab } from '@coderline/alphatab-vite';
 
 export default defineConfig({
-  plugins: [react(), alphaTab()],
+  plugins: [react(), alphaTab(), {
+    name: 'bundle-pdf-resources',
+    apply: 'build',
+    async writeBundle({ dir }) {
+      await Promise.all(['cmaps', 'iccs', 'standard_fonts', 'wasm'].map((folder) =>
+        cp(resolve('node_modules/pdfjs-dist', folder), resolve(dir ?? 'dist', 'pdf', folder), { recursive: true })));
+    },
+  }],
   server: {
     host: '127.0.0.1',
     port: 5173,

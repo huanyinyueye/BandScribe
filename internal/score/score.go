@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 
 	"bandscribe/internal/pyfmt"
 	"bandscribe/internal/rat"
 )
 
 const SchemaVersion = 1
+const EditedTiming = "edited_timing"
 
 type Bar struct {
 	Index       int
@@ -25,6 +27,27 @@ type Bar struct {
 	Section     *string
 	Confident   bool
 	BeatTimes   []float64
+	Key         *KeySignature
+	RepeatStart bool
+	RepeatCount int
+	Endings     EndingMask
+}
+
+type KeySignature struct {
+	Fifths int    `json:"fifths"`
+	Mode   string `json:"mode"`
+}
+
+type EndingMask uint8
+
+func (endings EndingMask) Labels() []string {
+	var labels []string
+	for bit := range 8 {
+		if endings&(1<<bit) != 0 {
+			labels = append(labels, strconv.Itoa(bit+1))
+		}
+	}
+	return labels
 }
 
 // BeatQ is the length of one tracked beat in quarter notes.
@@ -46,6 +69,49 @@ type Note struct {
 	Flags    []string
 	Onset    float64
 	Offset   float64
+	Voice    int
+}
+
+func (n Note) VoiceNumber() int {
+	return max(1, n.Voice)
+}
+
+type Accent string
+
+const (
+	NoAccent      Accent = ""
+	AccentNormal  Accent = "accent"
+	AccentMarcato Accent = "marcato"
+)
+
+const staccatoFlag = "staccato"
+
+type Articulations struct {
+	Staccato bool
+	Accent   Accent
+}
+
+func (n Note) Articulations() Articulations {
+	marks := Articulations{Staccato: slices.Contains(n.Flags, staccatoFlag)}
+	switch {
+	case slices.Contains(n.Flags, string(AccentMarcato)):
+		marks.Accent = AccentMarcato
+	case slices.Contains(n.Flags, string(AccentNormal)):
+		marks.Accent = AccentNormal
+	}
+	return marks
+}
+
+func (n *Note) SetArticulations(marks Articulations) {
+	n.Flags = slices.DeleteFunc(slices.Clone(n.Flags), func(flag string) bool {
+		return flag == staccatoFlag || flag == string(AccentNormal) || flag == string(AccentMarcato)
+	})
+	if marks.Staccato {
+		n.Flags = append(n.Flags, staccatoFlag)
+	}
+	if marks.Accent != NoAccent {
+		n.Flags = append(n.Flags, string(marks.Accent))
+	}
 }
 
 type Track struct {
@@ -96,17 +162,21 @@ func (s Score) KeyMode() string {
 }
 
 type rawBar struct {
-	Index       int       `json:"index"`
-	Numerator   int       `json:"numerator"`
-	Denominator int       `json:"denominator"`
-	StartBeat   int       `json:"start_beat"`
-	StartQ      string    `json:"start_q"`
-	BPM         float64   `json:"bpm"`
-	StartTime   float64   `json:"start_time"`
-	EndTime     float64   `json:"end_time"`
-	Section     *string   `json:"section"`
-	Confident   *bool     `json:"confident"`
-	BeatTimes   []float64 `json:"beat_times"`
+	Index       int           `json:"index"`
+	Numerator   int           `json:"numerator"`
+	Denominator int           `json:"denominator"`
+	StartBeat   int           `json:"start_beat"`
+	StartQ      string        `json:"start_q"`
+	BPM         float64       `json:"bpm"`
+	StartTime   float64       `json:"start_time"`
+	EndTime     float64       `json:"end_time"`
+	Section     *string       `json:"section"`
+	Confident   *bool         `json:"confident"`
+	BeatTimes   []float64     `json:"beat_times"`
+	Key         *KeySignature `json:"key,omitempty"`
+	RepeatStart bool          `json:"repeat_start,omitempty"`
+	RepeatCount int           `json:"repeat_count,omitempty"`
+	Endings     EndingMask    `json:"alternate_endings,omitempty"`
 }
 
 type rawNote struct {
@@ -123,6 +193,7 @@ type rawNote struct {
 	Flags    []string `json:"flags"`
 	Onset    float64  `json:"onset"`
 	Offset   float64  `json:"offset"`
+	Voice    int      `json:"voice,omitempty"`
 }
 
 type rawTrack struct {
@@ -170,12 +241,18 @@ func Parse(data []byte) (*Score, error) {
 		if b.Numerator <= 0 || b.Denominator <= 0 {
 			return nil, fmt.Errorf("bar %d: bad time signature %d/%d", b.Index, b.Numerator, b.Denominator)
 		}
+		if b.Key != nil && (b.Key.Fifths < -7 || b.Key.Fifths > 7 || (b.Key.Mode != "major" && b.Key.Mode != "minor")) {
+			return nil, fmt.Errorf("bar %d: bad key signature %d %q", b.Index, b.Key.Fifths, b.Key.Mode)
+		}
+		if b.RepeatCount < 0 || int64(b.RepeatCount) > (1<<53)-1 {
+			return nil, fmt.Errorf("bar %d: invalid repeat count %d", b.Index, b.RepeatCount)
+		}
 		confident := true
 		if b.Confident != nil {
 			confident = *b.Confident
 		}
 		s.Bars = append(s.Bars, Bar{b.Index, b.Numerator, b.Denominator, b.StartBeat, q, b.BPM,
-			b.StartTime, b.EndTime, b.Section, confident, b.BeatTimes})
+			b.StartTime, b.EndTime, b.Section, confident, b.BeatTimes, b.Key, b.RepeatStart, b.RepeatCount, b.Endings})
 	}
 	for _, t := range r.Tracks {
 		if !kinds[t.Kind] {
@@ -202,8 +279,11 @@ func Parse(data []byte) (*Score, error) {
 			if n.Bar < 0 || n.Bar >= len(s.Bars) {
 				return nil, fmt.Errorf("track %s note %d: bar %d out of range", t.ID, i, n.Bar)
 			}
+			if n.Voice < 0 || n.Voice > 2 {
+				return nil, fmt.Errorf("track %s note %d: voice %d out of range", t.ID, i, n.Voice)
+			}
 			tr.Notes = append(tr.Notes, Note{n.Bar, pos, dur, n.Pitch, n.Velocity, n.Conf,
-				n.LowConf, n.Sources, n.String, n.Fret, n.Flags, n.Onset, n.Offset})
+				n.LowConf, n.Sources, n.String, n.Fret, n.Flags, n.Onset, n.Offset, n.Voice})
 		}
 		s.Tracks = append(s.Tracks, tr)
 	}
@@ -227,7 +307,8 @@ func (s Score) MarshalJSON() ([]byte, error) {
 			beatTimes[index] = pyfmt.Round(beat, 4)
 		}
 		data.Bars = append(data.Bars, rawBar{bar.Index, bar.Numerator, bar.Denominator, bar.StartBeat,
-			bar.StartQ.String(), bar.BPM, bar.StartTime, bar.EndTime, bar.Section, new(bar.Confident), beatTimes})
+			bar.StartQ.String(), bar.BPM, bar.StartTime, bar.EndTime, bar.Section, new(bar.Confident), beatTimes, bar.Key,
+			bar.RepeatStart, bar.RepeatCount, bar.Endings})
 	}
 	for _, track := range s.Tracks {
 		grid := make([][3]int, 0, len(track.Grid))
@@ -242,7 +323,7 @@ func (s Score) MarshalJSON() ([]byte, error) {
 		for _, note := range track.Notes {
 			raw.Notes = append(raw.Notes, rawNote{note.Bar, note.PosQ.String(), note.DurQ.String(), note.Pitch,
 				note.Velocity, pyfmt.Round(note.Conf, 4), note.LowConf, array(note.Sources), note.String,
-				note.Fret, array(note.Flags), pyfmt.Round(note.Onset, 4), pyfmt.Round(note.Offset, 4)})
+				note.Fret, array(note.Flags), pyfmt.Round(note.Onset, 4), pyfmt.Round(note.Offset, 4), note.Voice})
 		}
 		data.Tracks = append(data.Tracks, raw)
 	}

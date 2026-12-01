@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -23,8 +24,18 @@ type Runtime struct {
 }
 
 type Device struct {
-	Backend string `json:"backend"`
-	Name    string `json:"name"`
+	Backend     string `json:"backend"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+func (rt *Runtime) PreferredDevice() Device {
+	for _, backend := range []string{"cuda", "cpu"} {
+		if index := slices.IndexFunc(rt.Devices, func(device Device) bool { return device.Backend == backend }); index >= 0 {
+			return rt.Devices[index]
+		}
+	}
+	return Device{Backend: "cpu", Name: "CPU"}
 }
 
 func Open(ctx context.Context, candidates ...string) (*Runtime, error) {
@@ -83,11 +94,8 @@ func (rt *Runtime) Run(ctx context.Context, req Request) (map[string]string, err
 		return nil, err
 	}
 	backends := []string{"cpu"}
-	for _, dev := range rt.Devices {
-		if dev.Backend == "cuda" {
-			backends = []string{"cuda", "cpu"}
-			break
-		}
+	if rt.PreferredDevice().Backend == "cuda" {
+		backends = []string{"cuda", "cpu"}
 	}
 	started := time.Now()
 	var failed []error

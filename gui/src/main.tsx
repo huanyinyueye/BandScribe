@@ -1,10 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
 import './styles.css';
 
-createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+const root = createRoot(document.getElementById('root')!);
+const desktop = new URLSearchParams(location.search).has('desktop');
+const entry = desktop
+  ? import('./DesktopPanel').then(({ DesktopPanel }) => DesktopPanel)
+  : import('./App').then(({ App }) => App);
+
+void entry.then((View) => root.render(<React.StrictMode><View /></React.StrictMode>));

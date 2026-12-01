@@ -141,16 +141,18 @@ func writeGPIF(g *gScore) (*node, error) {
 		if needsFingering && len(saved) == 0 {
 			st.tuning = append([]float64(nil), stringed...)
 		}
-		var assigner *fingering
+		var assigners [2]*fingering
 		for _, bar := range st.bars {
 			active := w.bar(bars, bar)
 			for _, v := range active {
+				assigner := assigners[v.index]
 				if needsFingering && assigner == nil {
 					a, err := newFingering(stringed)
 					if err != nil {
 						return nil, err
 					}
 					assigner = a
+					assigners[v.index] = a
 				}
 				voices.add("Voice").setAttr("id", strconv.Itoa(v.id)).add("Beats").setText(beatIDs(v))
 				for _, b := range v.beats {
@@ -259,7 +261,7 @@ func (w *writer) track(parent *node, tr *gTrack) {
 	cs.add("Parameters").setText("0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 1 0.5 0.5 0.9375 0.5 0.5 0.5")
 	t.add("ForcedSound").setText("-1")
 	mc := t.add("MidiConnection")
-	mc.add("Port").setText("1")
+	mc.add("Port").setText(strconv.Itoa(tr.port))
 	mc.add("PrimaryChannel").setText(strconv.Itoa(tr.primary))
 	mc.add("SecondaryChannel").setText(strconv.Itoa(tr.secondary))
 	mc.add("ForeOneChannelPerString").setText("false")
@@ -428,10 +430,9 @@ func tuningInstrument(st *gStaff, strings int) string {
 func (w *writer) masterBar(parent *node, g *gScore, mb *masterBar) error {
 	m := parent.add("MasterBar")
 	key := m.add("Key")
-	first := g.tracks[0].staff.bars[mb.index]
-	key.add("AccidentalCount").setText(jsString(first.ks))
+	key.add("AccidentalCount").setText(jsString(mb.fifths))
 	mode := "Major"
-	if first.minor {
+	if mb.minor {
 		mode = "Minor"
 	}
 	key.add("Mode").setText(mode)
@@ -450,6 +451,16 @@ func (w *writer) masterBar(parent *node, g *gScore, mb *masterBar) error {
 		s.add("Letter").setCData("")
 		s.add("Text").setCData(*mb.section)
 	}
+	if mb.repeatStart || mb.repeatCount > 0 {
+		repeat := m.add("Repeat").setAttr("start", strconv.FormatBool(mb.repeatStart)).
+			setAttr("end", strconv.FormatBool(mb.repeatCount > 0))
+		if mb.repeatCount > 0 {
+			repeat.setAttr("count", strconv.Itoa(mb.repeatCount))
+		}
+	}
+	if mb.endings != 0 {
+		m.add("AlternateEndings").setText(strings.Join(mb.endings.Labels(), " "))
+	}
 	return nil
 }
 
@@ -457,9 +468,9 @@ func (w *writer) bar(parent *node, bar *gBar) []*gVoice {
 	b := parent.add("Bar").setAttr("id", strconv.Itoa(bar.id))
 	slots := []string{"-1", "-1", "-1", "-1"}
 	var active []*gVoice
-	for i, v := range bar.voices {
-		if i < 4 && len(v.beats) > 0 {
-			slots[i] = strconv.Itoa(v.id)
+	for _, v := range bar.voices {
+		if v.index < len(slots) && len(v.beats) > 0 {
+			slots[v.index] = strconv.Itoa(v.id)
 			active = append(active, v)
 		}
 	}
@@ -545,6 +556,9 @@ func (w *writer) note(parent *node, n *gNote) error {
 		property(props, "Tone", "Step", str(jsString(n.tone)))
 		property(props, "Midi", "Number", str(jsString(n.realValue())))
 	}
+	if n.accentFlags != 0 {
+		el.add("Accent").setText(strconv.Itoa(n.accentFlags))
+	}
 	if n.tieDestination != nil || n.tieDest {
 		el.add("Tie").setAttr("origin", strconv.FormatBool(n.tieDestination != nil)).
 			setAttr("destination", strconv.FormatBool(n.tieDest))
@@ -552,6 +566,9 @@ func (w *writer) note(parent *node, n *gNote) error {
 	art := "0"
 	if n.perc >= 0 {
 		art = jsString(n.perc)
+		if index, known := drumArticulationIndexes[key(n.perc)]; known {
+			art = strconv.Itoa(index)
+		}
 	}
 	el.add("InstrumentArticulation").setText(art)
 	return nil

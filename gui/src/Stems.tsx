@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, Config, Project } from './api';
-import { familyLabel, fmtTime } from './App';
+import { api, Config, Project, Waveform } from './api';
+import { familyLabel, fmtTime } from './display';
 import { familyIcon, I } from './icons';
 
 const ORDER = ['vocals', 'guitar', 'piano', 'other', 'bass', 'drums'];
@@ -12,8 +12,9 @@ function heatColor(v: number, active: boolean): string {
   return `hsl(${hue} 70% 45%)`;
 }
 
-export function StemsPage({ project, config, running, onOverride, onRerun }: {
-  project: Project; config: Config; running: boolean;
+export function StemsPage({ project, waveform, config, running, overrideBusy = false, onOverride, onRerun }: {
+  project: Project; waveform: Waveform; config: Pick<Config, 'stem_overrides'>; running: boolean;
+  overrideBusy?: boolean;
   onOverride: (stem: string, state: string | null) => Promise<void>; onRerun: () => void;
 }) {
   const stems = project.stems?.stems ?? {};
@@ -23,8 +24,11 @@ export function StemsPage({ project, config, running, onOverride, onRerun }: {
   const [time, setTime] = useState(0);
   const [muted, setMuted] = useState<Record<string, boolean>>({});
   const [solo, setSolo] = useState<string | null>(null);
-  const duration = project.waveform.duration;
-  const dirty = JSON.stringify(config.stem_overrides ?? {}) !== JSON.stringify(project.config?.stem_overrides ?? {});
+  const duration = waveform.duration;
+  const selected = config.stem_overrides ?? {};
+  const applied: Record<string, string> = project.manifest?.config?.stem_overrides ?? project.config?.stem_overrides ?? {};
+  const dirty = Object.keys(selected).length !== Object.keys(applied).length ||
+    Object.entries(selected).some(([stem, state]) => applied[stem] !== state);
 
   // Mute / solo.
   useEffect(() => {
@@ -101,7 +105,7 @@ export function StemsPage({ project, config, running, onOverride, onRerun }: {
                   <button className={`tbtn text sm ${muted[n] ? 'on' : ''}`} aria-pressed={!!muted[n]} title="靜音"
                     onClick={() => setMuted({ ...muted, [n]: !muted[n] })}>M</button>
                   <label className="check">
-                    <input type="checkbox" checked={absent}
+                    <input type="checkbox" checked={absent} disabled={overrideBusy}
                       onChange={(e) => void onOverride(n, e.target.checked ? 'absent' : null)} />
                     這軌其實不是{familyLabel(n)}（不要轉譜）
                   </label>

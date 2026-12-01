@@ -135,11 +135,15 @@ func stereo(samples Samples, isFLAC bool) (Samples, error) {
 }
 
 func readFLAC(ctx context.Context, path string) (Samples, error) {
-	stream, err := flac.Open(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return Samples{}, err
 	}
-	defer stream.Close()
+	defer file.Close()
+	stream, err := flac.New(file)
+	if err != nil {
+		return Samples{}, err
+	}
 	info := stream.Info
 	if info.NChannels == 0 || info.SampleRate == 0 || info.BitsPerSample == 0 || info.BitsPerSample > 32 {
 		return Samples{}, fmt.Errorf("invalid FLAC stream metadata")

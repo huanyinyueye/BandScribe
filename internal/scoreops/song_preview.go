@@ -41,8 +41,8 @@ func barNotes(track *score.Track, bar int) []NoteTarget {
 	return notes
 }
 
-// Preview is a dry run with the note-level detail a person checks before applying a song edit.
-type Preview struct {
+// SongPreview is a dry run with the note-level detail a person checks before applying a song edit.
+type SongPreview struct {
 	EditResult
 	TrackChanges []TrackPreview `json:"track_changes"`
 }
@@ -86,24 +86,24 @@ const previewSamples = 4
 
 // PreviewEdit validates an edit without saving it (the same dry run as Edit) and lists what it
 // changes on each track.
-func PreviewEdit(project string, request EditRequest) (Preview, error) {
+func PreviewEdit(project string, request EditRequest) (SongPreview, error) {
 	request.DryRun = true
 	result, err := Edit(project, request)
 	if err != nil {
-		return Preview{}, err
+		return SongPreview{}, err
 	}
 	current, err := readVersion(project, request.Version)
 	if err != nil {
-		return Preview{}, err
+		return SongPreview{}, err
 	}
 	draft, err := cloneScore(current.Score)
 	if err != nil {
-		return Preview{}, err
+		return SongPreview{}, err
 	}
 	if err := operations[request.Operation](draft, request.Options); err != nil {
-		return Preview{}, err
+		return SongPreview{}, err
 	}
-	preview := Preview{EditResult: result, TrackChanges: []TrackPreview{}}
+	preview := SongPreview{EditResult: result, TrackChanges: []TrackPreview{}}
 	for _, id := range result.Changes.Tracks {
 		before, after := findTrack(current.Score, id), findTrack(draft, id)
 		if before == nil || after == nil {

@@ -6,6 +6,12 @@
       "runtimeExecutable": "py",
       "runtimeArgs": ["-m", "uv", "run", "bandscribe", "gui", "--no-window", "--port", "8765"],
       "port": 8765
+    },
+    {
+      "name": "ui-mockup",
+      "runtimeExecutable": "py",
+      "runtimeArgs": ["-m", "http.server", "8799", "--bind", "127.0.0.1", "--directory", "docs/plans"],
+      "port": 8799
     }
   ]
 }

@@ -202,6 +202,7 @@ type KeyboardReport struct {
 	Pedals        []score.PedalSpan `json:"pedals"`
 	Transposition int               `json:"transposition"`
 	Presets       map[string]int    `json:"presets"`
+	BarLengths    []string          `json:"bar_lengths,omitempty"` // quarter notes per bar, for pedal end positions
 }
 
 type HandRange struct {
@@ -236,6 +237,9 @@ func Keyboard(project, trackID string) (KeyboardReport, error) {
 	}
 	report.GrandStaff, report.SplitPitch, report.Notes = track.GrandStaff(), track.HandSplit(), len(track.Notes)
 	report.Transposition = track.Transposition()
+	for _, bar := range record.Score.Bars {
+		report.BarLengths = append(report.BarLengths, bar.LengthQ().String())
+	}
 	if report.Pedals, err = track.SustainPedals(record.Score.Bars); err != nil {
 		return report, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}

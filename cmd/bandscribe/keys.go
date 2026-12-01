@@ -18,7 +18,7 @@ func runKeys(args []string) error {
 	}
 	flags := flag.NewFlagSet("keys show", flag.ContinueOnError)
 	track := flags.String("track", "", "staff track ID, for example piano")
-	hands := flags.Bool("hands", false, "include the per-note L/R hand string")
+	hands := flags.Bool("hands", false, "include the per-note L/R hand string and bar lengths")
 	if err := flags.Parse(args[2:]); err != nil {
 		return err
 	}
@@ -30,7 +30,7 @@ func runKeys(args []string) error {
 		return err
 	}
 	if !*hands {
-		report.Hands = ""
+		report.Hands, report.BarLengths = "", nil
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")

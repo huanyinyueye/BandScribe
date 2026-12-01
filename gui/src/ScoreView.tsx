@@ -8,6 +8,15 @@ import { ContributionExport } from './ContributionExport';
 import { familyIcon, I, NoteGlyph } from './icons';
 import { normalizeSinglePassRepeat } from './playbackRepeats';
 import PracticePanel, { CountIn } from './PracticePanel';
+import SongScoreEditor from './SongScoreEditor';
+import TechniqueEditor from './TechniqueEditor';
+import KeyboardEditor from './KeyboardEditor';
+import DrumNoteEditor from './DrumNoteEditor';
+import NotationMarksEditor from './NotationMarksEditor';
+import PdfExport from './PdfExport';
+import BackingTrackExport from './BackingTrackExport';
+import { applyDownloadedSoundFont } from './soundfont';
+import SoundFontSetup from './SoundFontSetup';
 import { beatSeconds, playCountIn } from './practice';
 import { readReference } from './reference';
 import { RegionReview } from './RegionReview';
@@ -105,8 +114,8 @@ function updateNotation(at: alphaTab.AlphaTabApi, mode: StaffMode, tracks: reado
 
 // tx = this run's transcription, fixed = the last exported corrected .gp, ref = the user's reference score.
 type View = 'tx' | 'fixed' | 'ref';
-type Panel = 'edit' | 'region' | 'align' | 'mix' | 'practice' | 'export';
-const PANEL_TITLES: Record<Panel, string> = { edit: '改音', region: '選區', align: '對齊', mix: '混音', practice: '練習', export: '分譜' };
+type Panel = 'edit' | 'region' | 'align' | 'song' | 'marks' | 'mix' | 'practice' | 'export';
+const PANEL_TITLES: Record<Panel, string> = { edit: '改音', region: '選區', align: '對齊', song: '樂曲', marks: '奏法與記號', mix: '混音', practice: '練習', export: '匯出' };
 type TrackMix = { muted?: boolean; volume?: number };
 type Mix = { followVisible: boolean; solo: number | null; tracks: Record<number, TrackMix> };
 const DEFAULT_MIX: Mix = { followVisible: true, solo: null, tracks: {} };
@@ -361,6 +370,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const shownTrack = visible?.length === 1 ? reviewTracks.find((track) => track.name === tracks[visible[0]]?.name) : undefined;
   const editorTrack = reviewTracks.some((track) => track.id === corrTrack) ? corrTrack
     : shownTrack?.id ?? reviewTracks[0]?.id ?? null;
+  const editTrack = review?.tracks.find((track) => track.id === editorTrack);
 
   const map = useMemo(() => (base && view !== 'ref' ? buildMap(base, offset, anchors) : null), [base, offset, anchors, view]);
   const mapRef = useRef(map);
@@ -463,6 +473,8 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       display: { layoutMode: alphaTab.LayoutMode.Page, scale: zoom },
     } as any);
     atRef.current = at;
+    const soundFontAbort = new AbortController();
+    applyDownloadedSoundFont(at, soundFontAbort.signal);
     at.scoreLoaded.on((score) => {
       const isRef = viewRef.current === 'ref';
       const summary = viewRef.current === 'fixed' ? reviewTracksRef.current : project.score?.tracks ?? [];
@@ -561,7 +573,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     });
     at.error.on((e: any) => setLoadError(String(e?.message ?? e)));
     setAtGen((g) => g + 1);
-    return () => { at.destroy(); atRef.current = null; loadedScore.current = null; };
+    return () => { soundFontAbort.abort(); at.destroy(); atRef.current = null; loadedScore.current = null; };
   }, [pid, transcriptionFile, scoreVersion]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -1292,6 +1304,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
             onClick={() => togglePanel('align')} title={isRef ? '參考譜不與錄音同步' : '對齊：樂譜與錄音'} aria-label="對齊">
             <I.align />{(dirty || saved?.stale || alignError) && <span className={`dot ${alignError || saved?.stale ? 'bad' : ''}`} />}
           </button>}
+          <button className={`tbtn ${panel === 'song' ? 'on' : ''}`} aria-pressed={panel === 'song'} disabled={isRef}
+            onClick={() => togglePanel('song')} title="樂曲：移調、調弦、和弦與歌詞" aria-label="樂曲"><I.song /></button>
+          <button className={`tbtn ${panel === 'marks' ? 'on' : ''}`} aria-pressed={panel === 'marks'} disabled={isRef}
+            onClick={() => togglePanel('marks')} title="奏法與記號：推弦、滑音、力度、鼓的奏法" aria-label="奏法與記號"><I.note /></button>
           <button className={`tbtn ${panel === 'mix' ? 'on' : ''}`} aria-pressed={panel === 'mix'}
             onClick={() => togglePanel('mix')} title="混音：各軌音量" aria-label="混音"><I.sliders /></button>
           <button className={`tbtn ${panel === 'practice' ? 'on' : ''}`} aria-pressed={panel === 'practice'}
@@ -1504,6 +1520,39 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               </div>
             </div>
           </div>
+          <div className="insp-body" hidden={panel !== 'song'}>
+            {review ? <div className="al">
+              <SongScoreEditor projectId={pid} version={review} tracks={review.tracks} trackId={editorTrack}
+                tunings={review.tunings}
+                firstBar={rangeBars ? rangeBars[0] : barIdx} lastBar={rangeBars ? rangeBars[1] : barIdx}
+                barCount={review.bars.length} disabled={corrDirty > 0 || reviewBusy} onBusy={setReviewBusy}
+                onChanged={async () => { await refreshEditedScore(undefined, true); }} />
+              {editTrack?.kind === 'staff' && <KeyboardEditor projectId={pid} version={review} track={editTrack}
+                firstBar={rangeBars ? rangeBars[0] : barIdx} lastBar={rangeBars ? rangeBars[1] : barIdx}
+                disabled={corrDirty > 0 || reviewBusy} onBusy={setReviewBusy}
+                onChanged={async () => { await refreshEditedScore(undefined, true); }} />}
+            </div> : <p className="al-state" role="status">{reviewError ?? '載入修訂譜…'}</p>}
+          </div>
+          <div className="insp-body" hidden={panel !== 'marks'}>
+            {review && editTrack ? <div className="al">
+              {editTrack.kind === 'drums'
+                ? <DrumNoteEditor projectId={pid} version={review} trackId={editTrack.id}
+                    selection={rangeBars ? { first: rangeBars[0], last: rangeBars[1] } : { first: barIdx, last: barIdx }}
+                    disabled={corrDirty > 0 || reviewBusy} onBusy={setReviewBusy}
+                    onSaved={() => { void refreshEditedScore(undefined, true); }} />
+                : <TechniqueEditor projectId={pid} version={review} track={editTrack}
+                    bar={rangeBars ? rangeBars[0] : barIdx} barCount={review.bars.length}
+                    selection={rangeBars ? { first: rangeBars[0], last: rangeBars[1] } : undefined}
+                    disabled={corrDirty > 0 || reviewBusy} onBusy={setReviewBusy}
+                    onChanged={async () => { await refreshEditedScore(undefined, true); }} />}
+              <NotationMarksEditor projectId={pid} version={review} trackId={editTrack.id}
+                trackKind={editTrack.kind as 'tab' | 'staff' | 'drums'} keyboard={editTrack.family === 'piano'}
+                bar={rangeBars ? rangeBars[0] : barIdx} barMarks={(review.bars[rangeBars ? rangeBars[0] : barIdx] as any)?.marks}
+                selection={rangeBars ? { first: rangeBars[0], last: rangeBars[1] } : undefined}
+                disabled={corrDirty > 0 || reviewBusy} onBusy={setReviewBusy}
+                onSaved={() => { void refreshEditedScore(undefined, true); }} />
+            </div> : <p className="al-state" role="status">{reviewError ?? (review ? '先在左側選一條軌道。' : '載入修訂譜…')}</p>}
+          </div>
           {panel === 'mix' && <div className="insp-body">
             <section className="al" aria-label="樂譜混音">
               {source !== 'synth' && <button className="btn" onClick={() => changeSource('synth')}>切換到樂譜合成音</button>}
@@ -1537,6 +1586,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
             </section>
           </div>}
           <div className="insp-body" hidden={panel !== 'practice'}>
+            <SoundFontSetup onReady={() => atRef.current?.loadSoundFont('/api/soundfont/file', false)} />
             <PracticePanel countIn={countIn} onCountIn={setCountIn} playing={playing} hasRange={!!range} loop={loop}
               time={time} speed={speed} onSpeed={changeSpeed} onLoop={setLoop} />
           </div>
@@ -1582,6 +1632,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               {xmlVersion && <button className="btn block" disabled={!scoreReady || exporting} onClick={() => void exportPart('musicxml', true)}>
                 <I.download />下載整份 MusicXML
               </button>}
+              <PdfExport score={scoreReady ? atRef.current?.score ?? null : null}
+                tracks={tracks.map((track) => ({ index: track.index, name: track.name }))}
+                defaultTrack={partTrack} title={project.meta.name} disabled={exporting} />
+              {!isRef && !scoreOnly && <BackingTrackExport projectId={pid} disabled={exporting} />}
               {!isRef && review && <RevisionExports projectId={pid} version={review}
                 disabled={reviewBusy || corrDirty > 0 || exporting} />}
               {!isRef && !scoreOnly && <ContributionExport key={`${pid}:${review?.score_hash}:${review?.revision}`}

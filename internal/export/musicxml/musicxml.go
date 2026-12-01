@@ -31,10 +31,6 @@ type drumDisplay struct {
 	head   string
 }
 
-var drums = map[int]drumDisplay{36: {"F", 4, ""}, 38: {"C", 5, ""}, 42: {"G", 5, "x"}, 44: {"D", 4, "x"},
-	46: {"G", 5, "circle-x"}, 43: {"A", 4, ""}, 47: {"D", 5, ""}, 50: {"E", 5, ""}, 49: {"A", 5, "x"},
-	51: {"F", 5, "x"}, 52: {"B", 5, "x"}, 55: {"B", 5, "x"}}
-
 func itoa(i int) *string { return x.Str(strconv.Itoa(i)) }
 
 func pyDiv(a, b int) int { return int(math.Floor(float64(a) / float64(b))) }
@@ -83,10 +79,7 @@ func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chor
 	}
 	head := ""
 	if t.Kind == "drums" {
-		d, ok := drums[n.Pitch]
-		if !ok {
-			d = drumDisplay{"C", 5, ""}
-		}
+		d := drumDisplayOf(n.Pitch)
 		head = d.head
 		up := el.Sub("unpitched", nil)
 		up.Sub("display-step", x.Str(d.step))
@@ -119,7 +112,7 @@ func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chor
 	}
 	writeTechniqueNotehead(el, head, techniques)
 	technical := t.Kind == "tab" && n.String != nil
-	marks := b.Articulations(n)
+	marks := drumArticulations(t, b, n, b.Articulations(n))
 	starts, stops := links.start[n], links.stop[n]
 	if tieFrom || tieTo || technical || marks != (score.Articulations{}) || len(techniques)+len(starts)+len(stops) > 0 {
 		notations := el.Sub("notations", nil)
@@ -154,6 +147,7 @@ func writeVoice(measure *x.Element, track *score.Track, beats []layout.Beat, voi
 			rhythm(el, beat)
 			continue
 		}
+		writeFlams(measure, track, beat, voice, partID)
 		for i, n := range beat.Notes {
 			note(measure, track, beat, n, i > 0, voice, octaveShift, partID, links)
 		}
@@ -223,7 +217,7 @@ func build(s *score.Score) (*x.Element, error) {
 		initialKey.Mode = "major"
 	}
 	for i := 1; i <= len(s.Tracks); i++ {
-		t := &s.Tracks[i-1]
+		t := drumTrack(&s.Tracks[i-1], s.Bars)
 		partID := "P" + strconv.Itoa(i)
 		part := root.Sub("part", nil, "id", partID)
 		lay := layout.TrackVoices(t, s.Bars)

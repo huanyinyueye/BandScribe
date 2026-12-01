@@ -46,6 +46,9 @@ func command(ctx context.Context, args []string) error {
 	if args[0] == "keys" {
 		return runKeys(args[1:])
 	}
+	if args[0] == "drums" {
+		return runDrums(args[1:])
+	}
 	if args[0] != "transcribe" {
 		return fmt.Errorf("unknown command %q", args[0])
 	}

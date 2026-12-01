@@ -103,6 +103,7 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 		return nil, apiError(http.StatusForbidden, "shutdown is unavailable")
 	}))
 	server.registerPracticeRoutes(router)
+	server.registerDrumRoutes(router)
 	router.Handle("GET /", http.FileServer(http.Dir(dist)))
 	guard := http.NewCrossOriginProtection().Handler(router)
 	server.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

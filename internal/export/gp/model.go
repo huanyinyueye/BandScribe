@@ -94,6 +94,7 @@ type gBeat struct {
 	valLookup         map[float64]*gNote
 	instrument        bool
 	instrumentProgram int
+	grace             bool
 }
 
 type gNote struct {
@@ -108,6 +109,7 @@ type gNote struct {
 	tieDest        bool
 	tieOrigin      *gNote
 	tieDestination *gNote
+	drum           *score.Note
 }
 
 type gScore struct {
@@ -280,7 +282,7 @@ func build(s *score.Score) (*gScore, error) {
 	}
 	channel := 0
 	for ti := range s.Tracks {
-		t := &s.Tracks[ti]
+		t := drumTrack(&s.Tracks[ti], s.Bars)
 		tr := &gTrack{index: ti, name: t.Name, shortName: utf16Slice(t.Name, 6), sent: t, port: 1}
 		perc := t.Kind == "drums"
 		stringed := t.Kind == "tab"
@@ -398,7 +400,7 @@ func (bar *gBar) addVoice(index int, beats []layout.Beat, id *ids) error {
 			id.note++
 			switch track.Kind {
 			case "drums":
-				n.perc = float64(sn.Pitch)
+				n.perc, n.drum = drumPerc(sn), sn
 			case "tab":
 				if sn.Fret == nil {
 					n.fretNull = true
@@ -417,6 +419,7 @@ func (bar *gBar) addVoice(index int, beats []layout.Beat, id *ids) error {
 			}
 			beat.addNote(n)
 		}
+		addFlamGrace(voice, beat, id)
 	}
 	return nil
 }

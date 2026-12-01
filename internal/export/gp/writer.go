@@ -485,6 +485,7 @@ func (w *writer) beat(parent *node, b *gBeat, rhythms *node) {
 	n := parent.add("Beat").setAttr("id", strconv.Itoa(b.id))
 	n.add("Dynamic").setText("F")
 	writeSongBeat(n, b)
+	writeDrumBeat(n, b)
 	if b.text != "" {
 		n.add("FreeText").setCData(b.text)
 	}
@@ -571,6 +572,7 @@ func (w *writer) note(parent *node, n *gNote) error {
 			art = strconv.Itoa(index)
 		}
 	}
+	writeDrumNote(el, n)
 	el.add("InstrumentArticulation").setText(art)
 	return nil
 }

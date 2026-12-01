@@ -247,6 +247,7 @@ func refinger(track *score.Track, bars []score.Bar) error {
 				original.LowConf = true
 				original.Conf = min(original.Conf, 0.2)
 			}
+			separateStrings(track, bars, tuning.Strings, options.MaxFret)
 			return nil
 		}
 		for _, note := range result.Unplaced {
@@ -311,6 +312,7 @@ type SongDetails struct {
 	Chords      []score.Chord `json:"chords"`
 	Suggestions []score.Chord `json:"suggestions"`
 	Lyrics      []LyricTarget `json:"lyrics"`
+	Notes       []NoteTarget  `json:"notes"`
 }
 
 func QuerySong(project string, query SongQuery) (SongDetails, error) {
@@ -328,6 +330,7 @@ func QuerySong(project string, query SongQuery) (SongDetails, error) {
 	details := SongDetails{
 		Version: query.Version, Capo: track.Capo, Strings: nonNil(track.Tuning), Chords: []score.Chord{},
 		ChordSlots: []string{}, Suggestions: []score.Chord{}, Lyrics: []LyricTarget{},
+		Notes: barNotes(track, query.Bar),
 	}
 	if track.Kind != "drums" {
 		voices := layout.TrackVoices(track, record.Score.Bars)[query.Bar]
@@ -631,27 +634,12 @@ func pasteLyrics(sheet *score.Score, data json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	indices := vocalNotes(track, first, last, max(1, options.Voice))
-	var lyrics []*score.Lyric
-	for _, word := range strings.Fields(options.Text) {
-		if word == "_" {
-			lyrics = append(lyrics, nil)
-			continue
-		}
-		syllables := strings.FieldsFunc(word, func(char rune) bool { return char == '-' || char == '‐' })
-		for index, text := range syllables {
-			mark := "middle"
-			switch {
-			case len(syllables) == 1:
-				mark = "single"
-			case index == 0:
-				mark = "begin"
-			case index+1 == len(syllables):
-				mark = "end"
-			}
-			lyrics = append(lyrics, &score.Lyric{Text: text, Syllabic: mark})
-		}
-	}
+	// A sung line takes one syllable per onset: when the transcription holds two notes at the
+	// same position, the syllable goes on the highest one (vocalNotes sorts it first).
+	indices := slices.CompactFunc(vocalNotes(track, first, last, max(1, options.Voice)), func(left, right int) bool {
+		return track.Notes[left].Bar == track.Notes[right].Bar && track.Notes[left].PosQ.Equal(track.Notes[right].PosQ)
+	})
+	lyrics := splitLyrics(options.Text)
 	if len(lyrics) == 0 || len(lyrics) > len(indices) {
 		return fmt.Errorf("%w: %d syllables for %d vocal notes in the range", ErrInvalid, len(lyrics), len(indices))
 	}

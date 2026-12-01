@@ -201,6 +201,12 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 	if len(s.Bars) == 0 || len(tracks) == 0 {
 		return nil, errors.New("list index out of range")
 	}
+	layouts := make([]voiceLayout, len(tracks))
+	for k, tr := range tracks {
+		if layouts[k], err = trackLayout(tr.src, s.Bars); err != nil {
+			return nil, err
+		}
+	}
 
 	w := &writer{}
 	w.byteSizeString("FICHIER GUITAR PRO v5.10", 30)
@@ -216,11 +222,7 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 	for _, v := range notice {
 		w.intByteSizeString(v)
 	}
-	w.i32(0) // lyrics track
-	for range 5 {
-		w.i32(1)
-		w.i32(0)
-	}
+	w.writeLyrics(tracks, layouts)
 	w.i32(100) // RSE master volume
 	w.i32(0)
 	w.raw(make([]byte, 11)) // master equalizer
@@ -347,7 +349,7 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 		w.i32(int64(tr.channel + 1))
 		w.i32(int64(tr.effect + 1))
 		w.i32(24) // frets
-		w.i32(0)  // capo
+		w.i32(int64(tr.src.Capo))
 		w.raw([]byte{0xff, 0, 0, 0, 0x43, 0, 0, 0, 0})
 		if len(tr.tuning) == 0 {
 			return nil, fmt.Errorf("writing track %d: list index out of range", k+1)
@@ -367,34 +369,6 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 	}
 	w.raw([]byte{0})
 
-	type voiceLayout struct {
-		bars     [][2][]layout.Beat
-		previous [2]map[*score.Note]position
-	}
-	layouts := make([]voiceLayout, len(tracks))
-	for k, tr := range tracks {
-		twoVoices := slices.ContainsFunc(tr.src.Notes, func(note score.Note) bool { return note.VoiceNumber() == 2 })
-		importedStaff := tr.src.Kind == "staff" && slices.ContainsFunc(tr.src.Notes, func(note score.Note) bool {
-			return slices.Contains(note.Sources, "import")
-		})
-		if twoVoices || importedStaff {
-			bars := layout.TrackVoices(tr.src, s.Bars)
-			if err := layout.CheckEditedTiming(tr.src, s.Bars, bars); err != nil {
-				return nil, err
-			}
-			layouts[k].bars = bars
-			layouts[k].previous[0] = make(map[*score.Note]position)
-			if twoVoices {
-				layouts[k].previous[1] = make(map[*score.Note]position)
-			}
-		} else {
-			bars := make([][2][]layout.Beat, len(s.Bars))
-			for index, beats := range layout.Track(tr.src, s.Bars) {
-				bars[index][0] = beats
-			}
-			layouts[k].bars = bars
-		}
-	}
 	lastBPM := songTempo
 	for i := range s.Bars {
 		bpm := tempoList[i]
@@ -414,7 +388,7 @@ func encode(s *score.Score, rep *Report) ([]byte, error) {
 					if mix {
 						lastBPM = bpm
 					}
-					if err := w.beat(tr, lb, mix, bpm, rep, previous); err != nil {
+					if err := w.beat(tr, lb, mix, bpm, rep, previous, chordAt(tr.src, i, voice, layouts[k].bars[i], j)); err != nil {
 						return nil, fmt.Errorf("writing track %d, measure %d, voice %d: %w", k+1, i+1, voice+1, err)
 					}
 					if previous != nil {
@@ -436,16 +410,20 @@ func (w *writer) emptyVoice() {
 	w.raw([]byte{0x40, 0, 0, 0, 0, 0})
 }
 
-func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report, previous map[*score.Note]position) error {
+func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report, previous map[*score.Note]position, chord *score.Chord) error {
 	var flags byte
 	tap := !lb.Rest && beatTap(lb)
+	wide := !lb.Rest && beatWideVibrato(lb)
 	if lb.Dots != 0 {
 		flags |= 0x01
+	}
+	if chord != nil {
+		flags |= 0x02
 	}
 	if lb.Text != "" {
 		flags |= 0x04
 	}
-	if tap {
+	if tap || wide {
 		flags |= 0x08
 	}
 	if mix {
@@ -471,11 +449,24 @@ func (w *writer) beat(tr track, lb *layout.Beat, mix bool, bpm int, rep *Report,
 	if lb.Tuplet != nil {
 		w.i32(int64(lb.Tuplet[0]))
 	}
+	if chord != nil {
+		w.writeChord(chord, len(tr.tuning))
+	}
 	if lb.Text != "" {
 		w.intByteSizeString(lb.Text)
 	}
-	if tap {
-		w.raw([]byte{0x20, 0, 1})
+	if tap || wide {
+		var effects byte
+		if wide {
+			effects |= 0x02
+		}
+		if tap {
+			effects |= 0x20
+		}
+		w.raw([]byte{effects, 0})
+		if tap {
+			w.raw([]byte{1})
+		}
 	}
 	if mix {
 		w.raw(bytes.Repeat([]byte{0xff}, 23)) // instrument, RSE instrument, volume..tremolo unchanged

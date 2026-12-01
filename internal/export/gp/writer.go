@@ -267,7 +267,7 @@ func (w *writer) track(parent *node, tr *gTrack) {
 	mc.add("ForeOneChannelPerString").setText("false")
 	t.add("PlaybackState").setText("Default")
 	t.add("AudioEngineState").setText("MIDI")
-	t.add("Lyrics").setAttr("dispatched", "true")
+	writeSongLyrics(t, tr)
 	w.staff(t.add("Staves"), tr.staff)
 	sounds := t.add("Sounds")
 	autos := t.add("Automations")
@@ -348,7 +348,7 @@ func articulationNode(parent *node, a drumArticulation) {
 
 func (w *writer) staff(parent *node, st *gStaff) {
 	props := parent.add("Staff").add("Properties")
-	property(props, "CapoFret", "Fret", str("0"))
+	property(props, "CapoFret", "Fret", str(jsString(st.capo)))
 	property(props, "FretCount", "Fret", str("24"))
 	tuning, name := st.tuning, st.tuningName
 	if len(tuning) == 0 {
@@ -379,8 +379,7 @@ func (w *writer) staff(parent *node, st *gStaff) {
 	property(props, "PartialCapoFret", "Fret", str("0"))
 	property(props, "PartialCapoStringFlags", "Bitset", str(strings.Repeat("0", len(st.tuning))))
 	property(props, "TuningFlat", "Enable", nil)
-	props.add("Property").setAttr("name", "DiagramCollection").add("Items")
-	props.add("Property").setAttr("name", "DiagramWorkingSet").add("Items")
+	writeSongChords(props, st.track.sent)
 }
 
 func tuningInstrument(st *gStaff, strings int) string {
@@ -485,6 +484,7 @@ var noteValues = map[int]string{1: "Whole", 2: "Half", 4: "Quarter", 8: "Eighth"
 func (w *writer) beat(parent *node, b *gBeat, rhythms *node) {
 	n := parent.add("Beat").setAttr("id", strconv.Itoa(b.id))
 	n.add("Dynamic").setText("F")
+	writeSongBeat(n, b)
 	if b.text != "" {
 		n.add("FreeText").setCData(b.text)
 	}
@@ -556,6 +556,7 @@ func (w *writer) note(parent *node, n *gNote) error {
 		property(props, "Tone", "Step", str(jsString(n.tone)))
 		property(props, "Midi", "Number", str(jsString(n.realValue())))
 	}
+	writeNoteTechniques(el, props, n)
 	if n.accentFlags != 0 {
 		el.add("Accent").setText(strconv.Itoa(n.accentFlags))
 	}

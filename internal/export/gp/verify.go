@@ -396,6 +396,7 @@ func readTrackNode(t *node) *gTrack {
 				continue
 			}
 			for _, props := range childElements(staves[0], "Properties") {
+				st.capo = readCapo(props)
 				for _, p := range childElements(props, "Property") {
 					if v, _ := p.attr("name"); v != "Tuning" {
 						continue

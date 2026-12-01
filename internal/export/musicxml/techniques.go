@@ -128,7 +128,7 @@ func writeTechniqueNotations(notations *x.Element, marks []score.Technique, star
 					kind = "artificial"
 				}
 				technical.Sub("harmonic", nil).Sub(kind, nil)
-			case score.Vibrato:
+			case score.Vibrato, score.WideVibrato:
 				technical.Sub("smear", nil)
 			case score.Tap:
 				technical.Sub("tap", x.Str("T"))

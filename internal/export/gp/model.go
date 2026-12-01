@@ -61,6 +61,7 @@ type gStaff struct {
 	showTab    bool
 	showStd    bool
 	tuning     []float64
+	capo       float64
 	tuningName string
 	bars       []*gBar
 }
@@ -121,12 +122,12 @@ func (n *gNote) isStringed() bool { return !isNaN(n.str) && (n.fretNull || !isNa
 func (n *gNote) isPiano() bool    { return !n.isStringed() && !isNaN(n.octave) && !isNaN(n.tone) }
 func (n *gNote) isPerc() bool     { return !isNaN(n.perc) }
 
-// stringTuning is Note.stringTuning (capo 0): an index outside the tuning reads `undefined`.
+// stringTuning is Note.stringTuning (capo plus open string): an index outside the tuning reads `undefined`.
 func stringTuning(st *gStaff, s float64) float64 {
 	if len(st.tuning) > 0 && s >= 0 {
 		idx := float64(len(st.tuning)) - (s - 1) - 1
 		if idx >= 0 && idx < float64(len(st.tuning)) && idx == math.Trunc(idx) {
-			return st.tuning[int(idx)]
+			return st.capo + st.tuning[int(idx)]
 		}
 		return nan
 	}
@@ -307,6 +308,7 @@ func build(s *score.Score) (*gScore, error) {
 				st.tuning = append(st.tuning, float64(p))
 			}
 			st.tuningName = t.TuningName()
+			st.capo = float64(t.Capo)
 			st.showTab = true
 		}
 		g.tracks = append(g.tracks, tr)

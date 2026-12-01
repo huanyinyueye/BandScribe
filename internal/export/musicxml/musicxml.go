@@ -76,7 +76,7 @@ func drumInstrumentID(partID string, pitch int) string {
 	return partID + "-Drum" + strconv.Itoa(pitch)
 }
 
-func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chord bool, voice, octaveShift int, partID string) {
+func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chord bool, voice, octaveShift int, partID string, links techniqueLinks) {
 	el := measure.Sub("note", nil)
 	if chord {
 		el.Sub("chord", nil)
@@ -113,12 +113,15 @@ func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chor
 	}
 	el.Sub("voice", itoa(voice))
 	rhythm(el, b)
-	if head != "" {
-		el.Sub("notehead", x.Str(head))
+	techniques := n.Techniques
+	if tieFrom {
+		techniques = nil
 	}
+	writeTechniqueNotehead(el, head, techniques)
 	technical := t.Kind == "tab" && n.String != nil
 	marks := b.Articulations(n)
-	if tieFrom || tieTo || technical || marks != (score.Articulations{}) {
+	starts, stops := links.start[n], links.stop[n]
+	if tieFrom || tieTo || technical || marks != (score.Articulations{}) || len(techniques)+len(starts)+len(stops) > 0 {
 		notations := el.Sub("notations", nil)
 		if tieFrom {
 			notations.Sub("tied", nil, "type", "stop")
@@ -126,27 +129,15 @@ func note(measure *x.Element, t *score.Track, b layout.Beat, n *score.Note, chor
 		if tieTo {
 			notations.Sub("tied", nil, "type", "start")
 		}
-		if technical {
-			tech := notations.Sub("technical", nil)
-			tech.Sub("string", itoa(*n.String))
-			tech.Sub("fret", optInt(n.Fret))
-		}
-		if marks != (score.Articulations{}) {
-			articulations := notations.Sub("articulations", nil)
-			if marks.Staccato {
-				articulations.Sub("staccato", nil)
-			}
-			switch marks.Accent {
-			case score.AccentNormal:
-				articulations.Sub("accent", nil)
-			case score.AccentMarcato:
-				articulations.Sub("strong-accent", nil)
-			}
-		}
+		writeTechniqueNotations(notations, techniques, starts, stops, n, technical, marks)
 	}
+	if !tieFrom {
+		writeLyric(el, n.Lyric)
+	}
+	writeTechniquePlayback(el, techniques)
 }
 
-func writeVoice(measure *x.Element, track *score.Track, beats []layout.Beat, voice, octaveShift int, partID string) {
+func writeVoice(measure *x.Element, track *score.Track, beats []layout.Beat, voice, octaveShift int, partID string, links techniqueLinks) {
 	for _, beat := range beats {
 		if beat.Text != "" {
 			direction := measure.Sub("direction", nil, "placement", "above")
@@ -161,7 +152,7 @@ func writeVoice(measure *x.Element, track *score.Track, beats []layout.Beat, voi
 			continue
 		}
 		for i, n := range beat.Notes {
-			note(measure, track, beat, n, i > 0, voice, octaveShift, partID)
+			note(measure, track, beat, n, i > 0, voice, octaveShift, partID, links)
 		}
 	}
 }
@@ -236,6 +227,7 @@ func build(s *score.Score) (*x.Element, error) {
 		if err := layout.CheckEditedTiming(t, s.Bars, lay); err != nil {
 			return nil, err
 		}
+		links := findTechniqueLinks(lay)
 		sign, line, octaveChange := clef(t)
 		octaveShift := 0
 		if octaveChange == -1 {
@@ -280,6 +272,9 @@ func build(s *score.Score) (*x.Element, error) {
 					if octaveChange != 0 {
 						c.Sub("clef-octave-change", itoa(octaveChange))
 					}
+					if t.Kind == "tab" && len(t.Tuning) > 0 {
+						writeTabTuning(attrs, t)
+					}
 				}
 			}
 			startEnding := bar.Endings != 0 && (bi == 0 || bars[bi-1].Endings != bar.Endings || bars[bi-1].RepeatCount > 0)
@@ -316,7 +311,8 @@ func build(s *score.Score) (*x.Element, error) {
 				d := measure.Sub("direction", nil, "placement", "above")
 				d.Sub("direction-type", nil).Sub("rehearsal", x.Str(*bar.Section))
 			}
-			writeVoice(measure, t, voices[0], 1, octaveShift, partID)
+			writeHarmonies(measure, t.Chords, bar.Index)
+			writeVoice(measure, t, voices[0], 1, octaveShift, partID, links)
 			if len(voices[1]) > 0 {
 				cursor := 0
 				for _, beat := range voices[0] {
@@ -325,7 +321,7 @@ func build(s *score.Score) (*x.Element, error) {
 				if cursor > 0 {
 					measure.Sub("backup", nil).Sub("duration", itoa(cursor))
 				}
-				writeVoice(measure, t, voices[1], 2, octaveShift, partID)
+				writeVoice(measure, t, voices[1], 2, octaveShift, partID, links)
 			}
 			endEnding := bar.Endings != 0 && (bi+1 == len(bars) || bars[bi+1].Endings != bar.Endings || bar.RepeatCount > 0)
 			if bar.RepeatCount > 0 || endEnding {

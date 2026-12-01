@@ -23,6 +23,7 @@ const (
 	NaturalHarmonic    TechniqueKind = "natural_harmonic"
 	ArtificialHarmonic TechniqueKind = "artificial_harmonic"
 	Vibrato            TechniqueKind = "vibrato"
+	WideVibrato        TechniqueKind = "wide_vibrato"
 	PalmMute           TechniqueKind = "palm_mute"
 	GhostNote          TechniqueKind = "ghost_note"
 	LetRing            TechniqueKind = "let_ring"
@@ -72,7 +73,9 @@ func (kind TechniqueKind) group() string {
 		return "hammer-on or pull-off"
 	case NaturalHarmonic, ArtificialHarmonic:
 		return "harmonic"
-	case Vibrato, PalmMute, GhostNote, LetRing, DeadNote, Tap:
+	case Vibrato, WideVibrato:
+		return "vibrato"
+	case PalmMute, GhostNote, LetRing, DeadNote, Tap:
 		return string(kind)
 	}
 	return ""
@@ -80,7 +83,7 @@ func (kind TechniqueKind) group() string {
 
 func (kind TechniqueKind) SupportsTrack(track *Track) bool {
 	return kind == GhostNote || kind == DeadNote && track.Kind != "drums" ||
-		kind == Vibrato && track.Kind != "drums" || kind.group() != "" && track.Kind == "tab"
+		(kind == Vibrato || kind == WideVibrato) && track.Kind != "drums" || kind.group() != "" && track.Kind == "tab"
 }
 
 func ValidateTechniques(techniques []Technique) error {

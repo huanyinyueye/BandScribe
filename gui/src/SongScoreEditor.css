@@ -1,25 +1,71 @@
-.song-score-fields {
-  border: 0;
-  padding: 8px 0 0;
-  margin: 0;
+.song-score-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   min-inline-size: 0;
 }
 
+.song-score-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .song-score-form {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   min-inline-size: 0;
 }
 
-.song-score-form > button {
-  justify-self: start;
+.song-score-form > .btn {
+  align-self: flex-start;
 }
 
-.song-chord-suggestions {
-  display: flex;
-  flex-wrap: wrap;
+.song-score-label {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  list-style: none;
-  padding: 0;
-  margin: 0;
+}
+
+.song-score-editor .seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+}
+
+.song-score-shift {
+  width: 52px;
+  border: 0;
+  border-left: 1px solid var(--line-2);
+  border-right: 1px solid var(--line-2);
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--ink);
+  text-align: center;
+}
+
+.song-score-syllable {
+  flex: 1;
+  min-width: 80px;
+}
+
+.song-score-editor textarea {
+  resize: vertical;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.song-score-editor input[aria-invalid="true"] {
+  border-color: var(--bad);
 }

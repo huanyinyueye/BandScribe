@@ -1,0 +1,262 @@
+[
+{
+"revision": 42,
+"operation": "set-tuning",
+"tracks": [
+"bass"
+]
+},
+{
+"revision": 41,
+"operation": "undo",
+"tracks": [
+"bass"
+]
+},
+{
+"revision": 40,
+"operation": "set-tuning",
+"tracks": [
+"bass"
+]
+},
+{
+"revision": 39,
+"operation": "undo",
+"tracks": [
+"bass"
+]
+},
+{
+"revision": 38,
+"operation": "set-tuning",
+"tracks": [
+"bass"
+]
+},
+{
+"revision": 37,
+"operation": "set_techniques",
+"tracks": [
+"bass"
+]
+},
+{
+"revision": 36,
+"operation": "set-tuning",
+"tracks": [
+"bass"
+]
+},
+{
+"revision": 35,
+"operation": "apply-chords",
+"tracks": [
+"bass"
+]
+},
+{
+"revision": 34,
+"operation": "set_techniques",
+"tracks": [
+"vocals"
+]
+},
+{
+"revision": 33,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 32,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 31,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 30,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 29,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 28,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 27,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 26,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 25,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 24,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 23,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 22,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 21,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 20,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 19,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 18,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 17,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 16,
+"operation": "set_techniques",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 15,
+"operation": "set-lyric",
+"tracks": [
+"vocals"
+]
+},
+{
+"revision": 14,
+"operation": "paste-lyrics",
+"tracks": [
+"vocals"
+]
+},
+{
+"revision": 13,
+"operation": "undo",
+"tracks": [
+"vocals"
+]
+},
+{
+"revision": 12,
+"operation": "paste-lyrics",
+"tracks": [
+"vocals"
+]
+},
+{
+"revision": 11,
+"operation": "set-chord",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 10,
+"operation": "apply-chords",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 9,
+"operation": "set-tuning",
+"tracks": [
+"guitar"
+]
+},
+{
+"revision": 8,
+"operation": "undo",
+"tracks": [
+"bass",
+"guitar",
+"other",
+"piano",
+"vocals"
+]
+},
+{
+"revision": 7,
+"operation": "transpose-song",
+"tracks": [
+"bass",
+"guitar",
+"other",
+"piano",
+"vocals"
+]
+}
+]

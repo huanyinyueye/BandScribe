@@ -1,0 +1,336 @@
+{
+ "expected": {
+  "Vocals": {
+   "capo": 0,
+   "chords": 0,
+   "diagrams": 0,
+   "lyrics": 27,
+   "bar41lyrics": "響 け 君 こ の 声 Ring ing bloom 光 の 中",
+   "techniques": {
+    "wide_vibrato": 1
+   }
+  },
+  "Guitar (combined)": {
+   "capo": 2,
+   "chords": 64,
+   "diagrams": 64,
+   "bar41chord": {
+    "bar": 40,
+    "pos_q": "0/1",
+    "name": "Fmaj7",
+    "frets": [
+     0,
+     1,
+     2,
+     3,
+     3,
+     -1,
+     -1,
+     -1
+    ]
+   },
+   "lyrics": 0,
+   "bar41lyrics": "",
+   "techniques": {
+    "palm_mute": 73,
+    "vibrato": 6,
+    "let_ring": 6,
+    "ghost_note": 1,
+    "dead_note": 1,
+    "slide_up": 1,
+    "natural_harmonic": 1,
+    "hammer_on": 1,
+    "bend_release": 1,
+    "wide_vibrato": 1,
+    "slide_out_down": 1,
+    "artificial_harmonic": 1,
+    "pull_off": 1,
+    "slide_in_below": 1,
+    "tap": 1,
+    "pre_bend": 1,
+    "bend": 1,
+    "slide_out_up": 1,
+    "slide_in_above": 1,
+    "pre_bend_release": 1,
+    "slide_down": 1
+   }
+  },
+  "Piano": {
+   "capo": 0,
+   "chords": 0,
+   "diagrams": 0,
+   "lyrics": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  },
+  "Other (unidentified)": {
+   "capo": 0,
+   "chords": 0,
+   "diagrams": 0,
+   "lyrics": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  },
+  "Bass": {
+   "capo": 2,
+   "chords": 18,
+   "diagrams": 18,
+   "lyrics": 0,
+   "bar41lyrics": "",
+   "techniques": {
+    "slide_in_below": 1,
+    "vibrato": 1
+   }
+  },
+  "Drums": {
+   "capo": 0,
+   "chords": 0,
+   "diagrams": 0,
+   "lyrics": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  }
+ }
+}
+{
+ "file": "corrected.gp",
+ "tracks": {
+  "Vocals": {
+   "capo": 0,
+   "tuning": "",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 27,
+   "bar41lyrics": "響 け 君 こ の 声 Ring- ing bloom 光 の 中",
+   "techniques": {
+    "vibrato:2": 1
+   }
+  },
+  "Guitar (combined)": {
+   "capo": 2,
+   "tuning": "64 59 55 50 45 40 35 30",
+   "chordBeats": 64,
+   "chordNames": 28,
+   "bar41chord": {
+    "name": "Fmaj7",
+    "strings": [
+     0,
+     1,
+     2,
+     3,
+     3,
+     -1,
+     -1,
+     -1
+    ],
+    "firstFret": 1
+   },
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {
+    "palm_mute": 73,
+    "vibrato:1": 6,
+    "let_ring": 6,
+    "bend:4": 1,
+    "vibrato:2": 1,
+    "hammer_pull_origin": 2,
+    "harmonic:1": 1,
+    "slide_out:2": 2,
+    "dead_note": 1,
+    "ghost_note": 1,
+    "tap(beat)": 1,
+    "bend:6": 1,
+    "slide_in:1": 1,
+    "harmonic:2": 1,
+    "slide_out:4": 1,
+    "bend:8": 1,
+    "slide_in:2": 1,
+    "slide_out:3": 1,
+    "bend:2": 1
+   }
+  },
+  "Piano": {
+   "capo": 0,
+   "tuning": "",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  },
+  "Other (unidentified)": {
+   "capo": 0,
+   "tuning": "",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  },
+  "Bass": {
+   "capo": 2,
+   "tuning": "41 36 31 24",
+   "chordBeats": 18,
+   "chordNames": 11,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {
+    "vibrato:1": 1,
+    "slide_in:1": 1
+   }
+  },
+  "Drums": {
+   "capo": 0,
+   "tuning": "0 0 0 0 0 0",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  }
+ }
+}
+{
+ "file": "revision-42.gp5",
+ "tracks": {
+  "Vocals": {
+   "capo": 0,
+   "tuning": "96 84 72 60 48 36 24",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 27,
+   "bar41lyrics": "? ? ? ? ? ? Ring- ing bloom ? ? ?",
+   "techniques": {
+    "beat-vibrato:1": 1
+   }
+  },
+  "Piano": {
+   "capo": 0,
+   "tuning": "96 84 72 60 48 36 24",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  },
+  "Other (unidentified)": {
+   "capo": 0,
+   "tuning": "96 84 72 60 48 36 24",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  },
+  "Bass": {
+   "capo": 2,
+   "tuning": "41 36 31 24",
+   "chordBeats": 18,
+   "chordNames": 11,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {
+    "vibrato:1": 1,
+    "slide_in:1": 1
+   }
+  },
+  "Drums": {
+   "capo": 0,
+   "tuning": "0 0 0 0 0 0",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  }
+ }
+}
+{
+ "file": "revision-42.musicxml",
+ "tracks": {
+  "Vocals": {
+   "capo": 0,
+   "tuning": "",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 27,
+   "bar41lyrics": "響 け 君 こ の 声 Ring ing bloom 光 の 中",
+   "techniques": {
+    "vibrato:1": 1
+   }
+  },
+  "Guitar (combined)": {
+   "capo": 2,
+   "tuning": "64 59 55 50 45 40 35 30",
+   "chordBeats": 64,
+   "chordNames": 22,
+   "bar41chord": {
+    "name": "Fmaj7",
+    "strings": [
+     0,
+     1,
+     2,
+     3,
+     3,
+     -1,
+     -1,
+     -1
+    ],
+    "firstFret": 1
+   },
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {
+    "palm_mute": 73,
+    "vibrato:1": 7,
+    "let_ring": 6,
+    "bend:4": 1,
+    "harmonic:1": 1,
+    "dead_note": 1,
+    "ghost_note": 1,
+    "tap(beat)": 1,
+    "bend:6": 1,
+    "bend:8": 1,
+    "bend:2": 1
+   }
+  },
+  "Piano": {
+   "capo": 0,
+   "tuning": "",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  },
+  "Other (unidentified)": {
+   "capo": 0,
+   "tuning": "",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  },
+  "Bass": {
+   "capo": 2,
+   "tuning": "41 36 31 24",
+   "chordBeats": 18,
+   "chordNames": 9,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {
+    "vibrato:1": 1
+   }
+  },
+  "Drums": {
+   "capo": 0,
+   "tuning": "0 0 0 0 0 0",
+   "chordBeats": 0,
+   "chordNames": 0,
+   "lyricBeats": 0,
+   "bar41lyrics": "",
+   "techniques": {}
+  }
+ }
+}

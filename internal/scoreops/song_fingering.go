@@ -7,6 +7,9 @@ import (
 	"bandscribe/internal/score"
 )
 
+// handSpan is how many frets a fretting hand reaches without shifting position.
+const handSpan = 4
+
 type noteSpan struct {
 	index      int
 	start, end rat.Q
@@ -51,6 +54,12 @@ func separateStrings(track *score.Track, bars []score.Bar, tuning []int, maxFret
 				if distance := absInt(fret - *note.Fret); best == 0 || distance < bestDistance {
 					best, bestDistance = candidate, distance
 				}
+			}
+			// A player keeps the hand where it is: switch strings only within reach, otherwise
+			// pick the new note on the same string and let it cut the ringing one.
+			earlier := slices.ContainsFunc(blocking, func(previous *noteSpan) bool { return previous.start.Less(current.start) })
+			if best != 0 && earlier && bestDistance > handSpan {
+				best = 0
 			}
 			if best != 0 {
 				note.String, note.Fret = new(best), new(note.Pitch-tuning[best-1])

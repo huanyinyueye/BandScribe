@@ -80,7 +80,7 @@ func transposeSong(sheet *score.Score, data json.RawMessage) error {
 			note.Pitch = pitch
 		}
 		if track.Kind == "tab" {
-			if err := refinger(track, sheet.Bars); err != nil {
+			if err := shiftFingering(track, sheet.Bars, shift); err != nil {
 				return err
 			}
 		}
@@ -105,6 +105,9 @@ func transposeSong(sheet *score.Score, data json.RawMessage) error {
 		tonic := fifths * 7
 		if sheet.KeyMode() == "minor" {
 			tonic += 9
+		}
+		if previous, ok := sheet.Key["tonic"].(float64); ok {
+			sheet.Key["tonic"] = float64(((int(previous)+shift)%12 + 12) % 12)
 		}
 		if _, exists := sheet.Key["name"]; exists {
 			sheet.Key["name"] = strings.TrimSpace(score.PitchClassName(tonic, fifths < 0) + " " + sheet.KeyMode())
@@ -194,6 +197,56 @@ func setTuning(sheet *score.Score, data json.RawMessage) error {
 		track.Chords[index].Frets = nil
 	}
 	refreshChordDiagrams(track, sheet.Bars, 0, len(sheet.Bars)-1)
+	return nil
+}
+
+// shiftFingering keeps every TAB note on its string and moves the fret with the
+// transpose, the way a player moves the same shapes. Only notes whose fret would
+// leave the neck get a new string (the nearest fret on another string), and only
+// if that fails does the whole track go back to refinger.
+func shiftFingering(track *score.Track, bars []score.Bar, shift int) error {
+	tuning := track.SoundingTuning()
+	maxFret := tab.DefaultOptions().MaxFret - track.Capo
+	for index := range track.Notes {
+		note := &track.Notes[index]
+		if note.String == nil || note.Fret == nil || *note.String < 1 || *note.String > len(tuning) {
+			return refinger(track, bars)
+		}
+		if fret := *note.Fret + shift; fret >= 0 && fret <= maxFret {
+			note.Fret = new(fret)
+			continue
+		}
+		nearest := func() (int, int) {
+			best, bestFret := -1, 0
+			for string, open := range tuning {
+				fret := note.Pitch - open
+				if fret < 0 || fret > maxFret {
+					continue
+				}
+				if best < 0 || absInt(fret-*note.Fret) < absInt(bestFret-*note.Fret) {
+					best, bestFret = string, fret
+				}
+			}
+			return best, bestFret
+		}
+		best, bestFret := nearest()
+		if best < 0 {
+			// Off the neck on every string: move it by octaves into range and leave it for review.
+			lowest, highest := slices.Min(tuning), slices.Max(tuning)+maxFret
+			for note.Pitch > highest && note.Pitch-12 >= 0 {
+				note.Pitch -= 12
+			}
+			for note.Pitch < lowest {
+				note.Pitch += 12
+			}
+			note.LowConf, note.Conf = true, min(note.Conf, 0.2)
+			if best, bestFret = nearest(); best < 0 {
+				return refinger(track, bars)
+			}
+		}
+		note.String, note.Fret = new(best+1), new(bestFret)
+	}
+	separateStrings(track, bars, tuning, maxFret)
 	return nil
 }
 

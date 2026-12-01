@@ -33,6 +33,7 @@ type Bar struct {
 	RepeatCount  int
 	Endings      EndingMask
 	WrittenTempo bool
+	Marks        *BarMarks
 }
 
 type KeySignature struct {
@@ -75,6 +76,7 @@ type Note struct {
 	Lyric               *Lyric
 	Techniques          []Technique
 	TechniqueCandidates []TechniqueCandidate
+	Marks               *NoteMarks
 }
 
 func (n Note) VoiceNumber() int {
@@ -90,14 +92,16 @@ const (
 )
 
 const staccatoFlag = "staccato"
+const tenutoFlag = "tenuto"
 
 type Articulations struct {
 	Staccato bool
 	Accent   Accent
+	Tenuto   bool
 }
 
 func (n Note) Articulations() Articulations {
-	marks := Articulations{Staccato: slices.Contains(n.Flags, staccatoFlag)}
+	marks := Articulations{Staccato: slices.Contains(n.Flags, staccatoFlag), Tenuto: slices.Contains(n.Flags, tenutoFlag)}
 	switch {
 	case slices.Contains(n.Flags, string(AccentMarcato)):
 		marks.Accent = AccentMarcato
@@ -109,10 +113,13 @@ func (n Note) Articulations() Articulations {
 
 func (n *Note) SetArticulations(marks Articulations) {
 	n.Flags = slices.DeleteFunc(slices.Clone(n.Flags), func(flag string) bool {
-		return flag == staccatoFlag || flag == string(AccentNormal) || flag == string(AccentMarcato)
+		return flag == staccatoFlag || flag == tenutoFlag || flag == string(AccentNormal) || flag == string(AccentMarcato)
 	})
 	if marks.Staccato {
 		n.Flags = append(n.Flags, staccatoFlag)
+	}
+	if marks.Tenuto {
+		n.Flags = append(n.Flags, tenutoFlag)
 	}
 	if marks.Accent != NoAccent {
 		n.Flags = append(n.Flags, string(marks.Accent))
@@ -186,6 +193,7 @@ type rawBar struct {
 	RepeatCount  int           `json:"repeat_count,omitempty"`
 	Endings      EndingMask    `json:"alternate_endings,omitempty"`
 	WrittenTempo bool          `json:"written_tempo,omitempty"`
+	Marks        *BarMarks     `json:"marks,omitempty"`
 }
 
 type rawNote struct {
@@ -206,6 +214,7 @@ type rawNote struct {
 	Lyric               *Lyric               `json:"lyric,omitempty"`
 	Techniques          []Technique          `json:"techniques,omitempty"`
 	TechniqueCandidates []TechniqueCandidate `json:"technique_candidates,omitempty"`
+	Marks               *NoteMarks           `json:"marks,omitempty"`
 }
 
 type rawTrack struct {
@@ -261,6 +270,9 @@ func Parse(data []byte) (*Score, error) {
 		if b.RepeatCount < 0 || int64(b.RepeatCount) > (1<<53)-1 {
 			return nil, fmt.Errorf("bar %d: invalid repeat count %d", b.Index, b.RepeatCount)
 		}
+		if err := bar.Marks.Validate(bar); err != nil {
+			return nil, fmt.Errorf("bar %d: %w", b.Index, err)
+		}
 		s.Bars = append(s.Bars, bar)
 	}
 	for _, t := range r.Tracks {
@@ -310,9 +322,13 @@ func Parse(data []byte) (*Score, error) {
 			if err := ValidateTechniqueCandidates(n.TechniqueCandidates); err != nil {
 				return nil, fmt.Errorf("track %s note %d: %w", t.ID, i, err)
 			}
-			tr.Notes = append(tr.Notes, Note{n.Bar, pos, dur, n.Pitch, n.Velocity, n.Conf,
+			note := Note{n.Bar, pos, dur, n.Pitch, n.Velocity, n.Conf,
 				n.LowConf, n.Sources, n.String, n.Fret, n.Flags, n.Onset, n.Offset, n.Voice,
-				n.Lyric, n.Techniques, n.TechniqueCandidates})
+				n.Lyric, n.Techniques, n.TechniqueCandidates, n.Marks}
+			if err := note.Marks.Validate(&tr, note); err != nil {
+				return nil, fmt.Errorf("track %s note %d: %w", t.ID, i, err)
+			}
+			tr.Notes = append(tr.Notes, note)
 		}
 		s.Tracks = append(s.Tracks, tr)
 	}
@@ -348,7 +364,7 @@ func (s Score) MarshalJSON() ([]byte, error) {
 			raw.Notes = append(raw.Notes, rawNote{note.Bar, note.PosQ.String(), note.DurQ.String(), note.Pitch,
 				note.Velocity, pyfmt.Round(note.Conf, 4), note.LowConf, array(note.Sources), note.String,
 				note.Fret, array(note.Flags), pyfmt.Round(note.Onset, 4), pyfmt.Round(note.Offset, 4), note.Voice,
-				note.Lyric, note.Techniques, note.TechniqueCandidates})
+				note.Lyric, note.Techniques, note.TechniqueCandidates, note.Marks})
 		}
 		data.Tracks = append(data.Tracks, raw)
 	}
@@ -383,7 +399,7 @@ func (raw rawBar) toBar() (Bar, error) {
 		StartTime: raw.StartTime, EndTime: raw.EndTime, Section: raw.Section,
 		Confident: raw.Confident == nil || *raw.Confident, Confidence: raw.Confidence,
 		BeatTimes: raw.BeatTimes, Key: raw.Key, RepeatStart: raw.RepeatStart,
-		RepeatCount: raw.RepeatCount, Endings: raw.Endings, WrittenTempo: raw.WrittenTempo,
+		RepeatCount: raw.RepeatCount, Endings: raw.Endings, WrittenTempo: raw.WrittenTempo, Marks: raw.Marks,
 	}, nil
 }
 
@@ -394,7 +410,7 @@ func (bar Bar) raw() rawBar {
 	}
 	return rawBar{bar.Index, bar.Numerator, bar.Denominator, bar.StartBeat,
 		bar.StartQ.String(), bar.BPM, bar.StartTime, bar.EndTime, bar.Section, new(bar.Confident), bar.Confidence, beatTimes, bar.Key,
-		bar.RepeatStart, bar.RepeatCount, bar.Endings, bar.WrittenTempo}
+		bar.RepeatStart, bar.RepeatCount, bar.Endings, bar.WrittenTempo, bar.Marks}
 }
 
 func object(values map[string]any) map[string]any {

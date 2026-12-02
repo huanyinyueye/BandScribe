@@ -8,6 +8,10 @@ const midi = (value: number) => Number.isInteger(value) && value >= 0 && value <
 const regularOttava: model.Ottavia = 2;
 const normalAccent: model.AccentuationType = 1;
 const heavyAccent: model.AccentuationType = 2;
+const onBeatGrace: model.GraceType = 1;
+const beforeBeatGrace: model.GraceType = 2;
+// Layout writes off-grid imported rhythms exactly in 1/48-quarter units; even units always fit.
+const exactRhythmTicks = quarter / 24;
 export const maxEditableTracks = 24;
 
 type ImportKey = { fifths: number; mode: 'major' | 'minor' };
@@ -17,6 +21,7 @@ type ImportBar = Omit<BarInfo, 'beat_times'> & {
 type ImportNote = {
   bar: number; pos_q: string; dur_q: string; voice: number; pitch: number; velocity: number;
   string?: number; fret?: number; onset: number; offset: number; sources: string[]; flags: string[];
+  marks?: { grace: { interval: number; on_beat?: true } };
 };
 type ImportTrack = {
   id: string; name: string; kind: 'tab' | 'staff' | 'drums'; family: string; midi_program: number;
@@ -199,9 +204,19 @@ function importVoiceTrack(
     for (const voice of voicesByBar[index]) {
       const voiceNumber = voiceNumbers?.get(voice.index) ?? voice.index + 1;
       let endOfPrevious = 0;
+      let grace: model.Beat | undefined;
+      const graceError = { name, reason: `第 ${index + 1} 小節的裝飾音無法完整轉入` };
       for (const beat of voice.beats) {
-        if (!beat.notes.length) continue;
-        if (beat.graceType !== 0) return { name, reason: `第 ${index + 1} 小節含裝飾音` };
+        if (!beat.notes.length) {
+          if (grace) return graceError;
+          continue;
+        }
+        if (beat.graceType !== 0) {
+          if (grace || (beat.graceType !== beforeBeatGrace && beat.graceType !== onBeatGrace)) return graceError;
+          grace = beat;
+          continue;
+        }
+        const fresh: ImportNote[] = [];
         const start = beat.displayStart, duration = beat.displayDuration, end = start + duration;
         if (!Number.isInteger(start) || !Number.isInteger(duration) || duration <= 0 || start < endOfPrevious || end > barLength) {
           return { name, reason: `第 ${index + 1} 小節的音符時值無法完整轉入` };
@@ -254,16 +269,40 @@ function importVoiceTrack(
             onset: bar.start_time + start * secondsPerTick, offset, sources: ['import'], flags,
           };
           result.notes.push(imported);
+          fresh.push(imported);
           if (note.tieDestination) ties.set(note, { note: imported, duration, end: barStart + end });
         }
+        if (grace) {
+          // The score keeps one grace note per main note; on tab it stays on the main note's string.
+          for (const note of grace.notes) {
+            const pitch = note.realValueWithoutHarmonic;
+            const string = tab ? tuning.length + 1 - note.string : undefined;
+            const target = tab
+              ? fresh.find((main) => main.string === string)
+              : [...fresh].sort((left, right) => Math.abs(left.pitch - pitch) - Math.abs(right.pitch - pitch))[0];
+            if (!target || target.marks || !midi(pitch) || Math.abs(pitch - target.pitch) > 24 ||
+                (drums && !note.isPercussion) ||
+                (string != null && (note.fret < 0 || note.fret > 24 || tuning[string - 1] + note.fret !== pitch))) {
+              return graceError;
+            }
+            target.marks = { grace: { interval: pitch - target.pitch,
+              ...(grace.graceType === onBeatGrace ? { on_beat: true as const } : {}) } };
+          }
+          grace = undefined;
+        }
       }
+      if (grace) return graceError;
     }
     for (const [cell, ticks] of beats) {
       if ([...ticks].every((tick) => tick % (quarter / 8) === 0)) continue;
-      if (![...ticks].every((tick) => (tick * 6) % beatLength === 0)) {
+      if ([...ticks].every((tick) => (tick * 6) % beatLength === 0)) {
+        result.grid.push([index, cell, 6]);
+        continue;
+      }
+      // Mixed straight and triplet values in one beat are written exactly instead of on a grid.
+      if (![...ticks].every((tick) => tick % exactRhythmTicks === 0)) {
         return { name, reason: `第 ${index + 1} 小節的節奏超出可編輯格線` };
       }
-      result.grid.push([index, cell, 6]);
     }
     barStart += barLength;
   }

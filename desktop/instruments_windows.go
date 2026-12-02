@@ -18,8 +18,6 @@ import (
 // /api/settings/instruments routes like the rest of the desktop app.
 
 func init() {
-	icons["up"] = icon(`<path d="M12 19V5M6 11l6-6 6 6"/>`)
-	icons["down"] = icon(`<path d="M12 5v14M6 13l6 6 6-6"/>`)
 	icons["expand"] = icon(`<path d="M9 6l6 6-6 6"/>`)
 	icons["collapse"] = icon(`<path d="M6 9l6 6 6-6"/>`)
 	icons["instruments"] = icon(`<path d="M14 4l6 6M17 7l-7.5 7.5M9.5 14.5a3.5 3.5 0 1 1-5 5 3.5 3.5 0 0 1 5-5z"/><path d="M6 17l1 1"/>`)
@@ -30,16 +28,6 @@ func init() {
 	icons["n-drums"] = icon(`<ellipse cx="12" cy="9" rx="8" ry="3"/><path d="M4 9v6c0 1.7 3.6 3 8 3s8-1.3 8-3V9"/>`)
 	icons["n-numbered"] = icon(`<path d="M5 8l2-1.5V17M11 8.5a2 2 0 1 1 3.5 1.4L11 17h4M18 7h3l-1.8 3a2 2 0 1 1-1.7 3.4"/>`)
 	icons["n-grand"] = icon(`<path d="M7 4h14M7 7h14M7 10h14M7 14h14M7 17h14M7 20h14"/><path d="M5 4c-2 1-1 6-2.5 8C4 14 3 19 5 20"/>`)
-	// note values for the quantize grid
-	icons["g-auto"] = icon(`<path d="M5 19l9-9M14 5l1 2 2 1-2 1-1 2-1-2-2-1 2-1zM18 12l.7 1.3L20 14l-1.3.7L18 16l-.7-1.3L16 14l1.3-.7z"/>`)
-	icons["g-4"] = icon(`<ellipse cx="9.5" cy="17" rx="3" ry="2.2" fill="currentColor" transform="rotate(-20 9.5 17)"/><path d="M12.3 16V4"/>`)
-	icons["g-8"] = icon(`<ellipse cx="9.5" cy="17" rx="3" ry="2.2" fill="currentColor" transform="rotate(-20 9.5 17)"/><path d="M12.3 16V4c0 3 5 4 4 8"/>`)
-	icons["g-16"] = icon(`<ellipse cx="9.5" cy="17" rx="3" ry="2.2" fill="currentColor" transform="rotate(-20 9.5 17)"/><path d="M12.3 16V4c0 2.5 5 3 4 6.5M12.3 8c0 2.5 5 3 4 6.5"/>`)
-	icons["g-32"] = icon(`<ellipse cx="9.5" cy="18" rx="3" ry="2.2" fill="currentColor" transform="rotate(-20 9.5 18)"/><path d="M12.3 17V3c0 2 5 2.5 4 5.5M12.3 6.5c0 2 5 2.5 4 5.5M12.3 10c0 2 5 2.5 4 5.5"/>`)
-	// triplets
-	icons["t-auto"] = icons["g-auto"]
-	icons["t-prefer"] = icon(`<path d="M4 9V6h16v3"/><path d="M9.5 11.5h3.5l-2 2.5a2.2 2.2 0 1 1-2 3.4"/><path d="M15 17h4"/>`)
-	icons["t-avoid"] = icon(`<path d="M4 9V6h16v3"/><path d="M9.5 11.5h3.5l-2 2.5a2.2 2.2 0 1 1-2 3.4"/><path d="M4 21L20 4"/>`)
 	// families
 	icons["f-vocals"] = icon(`<path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/>`)
 	icons["f-guitar"] = icon(`<path d="M20 3 11 12M17.5 2.5l4 4M12 12c-3.5-2-7 0-7.6 2.7S6 20 9 20s5-2 5-4.5c0-1.4-.7-2.6-2-3.5z"/>`)
@@ -49,18 +37,13 @@ func init() {
 	icons["f-other"] = icon(`<path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>`)
 }
 
-var notationChoices = []iconOption{
-	{"staff", "n-staff", "五線譜"}, {"tab", "n-tab", "TAB 譜"}, {"drums", "n-drums", "鼓譜"},
-	{"numbered", "n-numbered", "簡譜"}, {"grand_staff", "n-grand", "大譜表（左右手兩行）"},
-}
-
-var gridChoices = []iconOption{
-	{"auto", "g-auto", "量化：自動"}, {"1/4", "g-4", "量化到四分音符"}, {"1/8", "g-8", "量化到八分音符"},
-	{"1/16", "g-16", "量化到十六分音符"}, {"1/32", "g-32", "量化到三十二分音符"},
-}
-
-var tripletChoices = []iconOption{
-	{"auto", "t-auto", "三連音：自動判斷"}, {"prefer", "t-prefer", "偏好三連音"}, {"avoid", "t-avoid", "避免三連音"},
+// notationChoices are the notations worth choosing between per instrument;
+// keyboards and drums have one that fits, so they get none.
+var notationChoices = map[string][]iconOption{
+	"guitar": {{"tab", "n-tab", "TAB 譜"}, {"staff", "n-staff", "五線譜"}},
+	"bass":   {{"tab", "n-tab", "TAB 譜"}, {"staff", "n-staff", "五線譜"}},
+	"vocals": {{"staff", "n-staff", "五線譜"}, {"numbered", "n-numbered", "簡譜"}},
+	"other":  {{"staff", "n-staff", "五線譜"}, {"numbered", "n-numbered", "簡譜"}},
 }
 
 type instrumentSettingsDoc struct {
@@ -181,16 +164,6 @@ func (app *desktopApp) instrumentRow(c *ui.Context, page *instrumentsPage, index
 				ui.Text(c, instrumentSummary(page, item)).FontSize(12.5).TextColor(pal.textVar).TruncateMiddle()
 			})
 			switchControl(c, "inst-on-"+family, &item.Enabled, "轉譜"+name, disabled, changed)
-			iconButton(c, "up", name+"往前移", disabled || index == 0, func() {
-				list := page.draft.Instruments
-				list[index-1], list[index] = list[index], list[index-1]
-				changed()
-			})
-			iconButton(c, "down", name+"往後移", disabled || index == len(page.draft.Instruments)-1, func() {
-				list := page.draft.Instruments
-				list[index+1], list[index] = list[index], list[index+1]
-				changed()
-			})
 			tip, glyph := "展開"+name+"設定", "expand"
 			if open {
 				tip, glyph = "收合"+name+"設定", "collapse"
@@ -228,14 +201,8 @@ func instrumentSummary(page *instrumentsPage, item *instrumentsettings.Instrumen
 	if item.SplitPoint != nil {
 		parts = append(parts, "分手點 "+noteName(*item.SplitPoint))
 	}
-	on := 0
-	for _, technique := range item.Techniques {
-		if technique.Enabled {
-			on++
-		}
-	}
-	if on > 0 {
-		parts = append(parts, fmt.Sprintf("建議 %d 種奏法", on))
+	if techniquesOn(item) {
+		parts = append(parts, "標出奏法建議")
 	}
 	return strings.Join(parts, "　")
 }
@@ -267,6 +234,10 @@ func fieldLabel(c *ui.Context, text string) {
 	ui.Text(c, text).Width(96).TextColor(c.Theme().TextMuted)
 }
 
+// instrumentDetails asks only what is the instrument's own: how it is
+// written, the guitar's tuning and capo, the keyboard's split point, and
+// whether to suggest techniques. The quantize grid, triplets and confidence
+// thresholds stay in the settings file and are left to the transcriber.
 func (app *desktopApp) instrumentDetails(c *ui.Context, page *instrumentsPage, item *instrumentsettings.Instrument, disabled bool) {
 	family := item.Family
 	name := instrumentsettings.Label(instrumentsettings.Families, family)
@@ -277,69 +248,57 @@ func (app *desktopApp) instrumentDetails(c *ui.Context, page *instrumentsPage, i
 			build()
 		})
 	}
-	ui.Row(c).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
-		iconChoice(c, family+"-notation", notationChoices, item.Notation, disabled, func(value string) {
-			item.Notation = value
-			changed()
-		}).Label(name + "預設記譜")
-		iconChoice(c, family+"-grid", gridChoices, item.Quantization.Grid, disabled, func(value string) {
-			item.Quantization.Grid = value
-			changed()
-		}).Label(name + "量化格線")
-		iconChoice(c, family+"-triplets", tripletChoices, item.Quantization.Triplets, disabled, func(value string) {
-			item.Quantization.Triplets = value
-			changed()
-		}).Label(name + "三連音")
-	})
-	field(fmt.Sprintf("低信心 %.2f", item.LowConfidence), func() {
-		ui.Slider(c.Key("conf-"+family), &item.LowConfidence, 0, 1).Step(.05).Label(name + "低信心門檻").Width(240).
-			Disabled(disabled).OnChange(changed)
-		hint(c, "信心低於門檻的音會標成待審。")
-	})
+	if choices := notationChoices[family]; choices != nil {
+		field("記譜", func() {
+			iconChoice(c, family+"-notation", choices, item.Notation, disabled, func(value string) {
+				item.Notation = value
+				changed()
+			}).Label(name + "預設記譜")
+		})
+	}
 	if family == "guitar" || family == "bass" {
 		app.tuningFields(c, page, item, disabled, field)
 	}
 	if family == "piano" && item.SplitPoint != nil {
-		split := float64(*item.SplitPoint)
-		field("分手點 "+noteName(*item.SplitPoint), func() {
-			ui.Slider(c.Key("split-"+family), &split, 36, 84).Step(1).Label("鍵盤分手點").Width(240).Disabled(disabled).OnChange(func() {
-				value := int(split)
+		field("分手點", func() {
+			stepper(c, "split-"+family, "鍵盤分手點", *item.SplitPoint, noteName(*item.SplitPoint), 36, 84, disabled, func(value int) {
 				item.SplitPoint = &value
 				changed()
 			})
 			hint(c, "分手點以上的音給右手（高音譜），以下給左手（低音譜）。")
 		})
 	}
-	if family == "drums" {
-		drumMapFields(c, page, item, disabled, field)
-	}
-	techniques := instrumentsettings.Techniques(family)
-	if len(techniques) == 0 {
-		return
-	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(6, 0, 0, 0).Children(func() {
-		subheading(c, "奏法偵測")
-		hint(c, "偵測到的奏法只會列為建議，由你在審譜時確認後才寫進譜面。門檻越高，建議越少但越可靠。")
-	})
-	for _, option := range techniques {
-		technique := item.Techniques[option.ID]
-		on, threshold := technique.Enabled, technique.Confidence
-		ui.Row(c.Key("tech-" + family + option.ID)).Gap(12).AlignItems(ui.Center).Children(func() {
-			switchControl(c, "tech-on-"+family+option.ID, &on, option.Label, disabled, func() {
-				technique.Enabled = on
-				item.Techniques[option.ID] = technique
+	if len(instrumentsettings.Techniques(family)) > 0 {
+		on := techniquesOn(item)
+		ui.Row(c.Key("tech-" + family)).Gap(12).AlignItems(ui.Center).Children(func() {
+			switchControl(c, "tech-on-"+family, &on, "標出"+name+"奏法建議", disabled, func() {
+				if item.Techniques == nil {
+					item.Techniques = map[string]instrumentsettings.Technique{}
+				}
+				for _, id := range instrumentsettings.TechniqueNames(family) {
+					technique, ok := item.Techniques[id]
+					if !ok {
+						technique.Confidence = 0.8
+					}
+					technique.Enabled = on
+					item.Techniques[id] = technique
+				}
 				changed()
 			})
-			ui.Text(c, option.Label).Width(120).TextColor(map[bool]ui.Color{true: pal.text, false: pal.textVar}[on])
-			ui.Slider(c.Key("tech-conf-"+family+option.ID), &threshold, 0, 1).Step(.05).Label(option.Label + "信心門檻").
-				Width(200).Disabled(disabled || !on).OnChange(func() {
-				technique.Confidence = threshold
-				item.Techniques[option.ID] = technique
-				changed()
-			})
-			muted(c, fmt.Sprintf("%.2f", threshold))
+			ui.Text(c, "標出奏法建議").TextColor(map[bool]ui.Color{true: pal.text, false: pal.textVar}[on])
+			hint(c, "推弦、滑音、悶音這類奏法只列為建議，審譜時確認後才寫進譜面。")
 		})
 	}
+}
+
+// techniquesOn is whether any technique of the instrument is suggested.
+func techniquesOn(item *instrumentsettings.Instrument) bool {
+	for _, technique := range item.Techniques {
+		if technique.Enabled {
+			return true
+		}
+	}
+	return false
 }
 
 // standardTunings are what a string count starts from in a custom tuning.
@@ -410,42 +369,16 @@ func (app *desktopApp) tuningFields(c *ui.Context, page *instrumentsPage, item *
 			}
 		})
 	}
+	if family != "guitar" {
+		return
+	}
 	field("移調夾", func() {
-		stepper(c, "capo-"+family, name+"移調夾格數", item.Capo, 0, 12, disabled, func(value int) {
+		stepper(c, "capo-"+family, name+"移調夾格數", item.Capo, strconv.Itoa(item.Capo), 0, 12, disabled, func(value int) {
 			item.Capo = value
 			changed()
 		})
 		hint(c, "TAB 的格數從移調夾算起，0 表示不夾。")
 	})
-}
-
-func drumMapFields(c *ui.Context, page *instrumentsPage, item *instrumentsettings.Instrument, disabled bool, field func(string, func())) {
-	changed := func() { page.dirty = true }
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(6, 0, 0, 0).Children(func() {
-		subheading(c, "鼓組對應")
-		hint(c, "左邊是辨識出的聲部，右邊是寫進譜面的 GM 鼓組音。預設為 GM 標準對應。")
-	})
-	targets := make([]selectOption, 0, len(instrumentsettings.DrumVoices))
-	for _, voice := range instrumentsettings.DrumVoices {
-		targets = append(targets, selectOption{strconv.Itoa(voice.Pitch), fmt.Sprintf("%s（%d）", voice.Label, voice.Pitch)})
-	}
-	for _, voice := range instrumentsettings.DrumVoices {
-		key := strconv.Itoa(voice.Pitch)
-		current, ok := item.DrumMap[key]
-		if !ok {
-			current = voice.Pitch
-		}
-		field(voice.Label, func() {
-			choice(c, voice.Label+"寫成", strconv.Itoa(current), targets, disabled, func(value string) {
-				pitch, _ := strconv.Atoi(value)
-				if item.DrumMap == nil {
-					item.DrumMap = map[string]int{}
-				}
-				item.DrumMap[key] = pitch
-				changed()
-			}).MaxWidth(240)
-		})
-	}
 }
 
 func (app *desktopApp) saveInstruments(page *instrumentsPage) {

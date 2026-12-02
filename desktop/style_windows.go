@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -587,11 +586,11 @@ func switchControl(c *ui.Context, key string, on *bool, label string, disabled b
 	})
 }
 
-// stepper is a number between minus and plus icon buttons.
-func stepper(c *ui.Context, key, label string, value, low, high int, disabled bool, change func(int)) ui.Element {
+// stepper is a value between minus and plus icon buttons, shown as text.
+func stepper(c *ui.Context, key, label string, value int, text string, low, high int, disabled bool, change func(int)) ui.Element {
 	return ui.Row(c.Key("step-" + key)).Gap(2).Padding(4).Radius(24).Background(pal.s3).AlignItems(ui.Center).Label(label).Children(func() {
 		iconButton(c, "minus", label+"減一", disabled || value <= low, func() { change(value - 1) })
-		ui.Text(c, strconv.Itoa(value)).FontSize(16).FontWeight(600).Width(32).TextAlign(ui.Center)
+		ui.Text(c, text).FontSize(16).FontWeight(600).Width(44).TextAlign(ui.Center)
 		iconButton(c, "add", label+"加一", disabled || value >= high, func() { change(value + 1) })
 	})
 }

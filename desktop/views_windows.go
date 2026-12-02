@@ -87,7 +87,7 @@ var pageHints = map[string]string{
 	"queue":       "一次加入多份音檔，依序處理。已有可用樂譜時，會保留並沿用既有結果。",
 	"export":      "預設音訊模型僅供非商業使用。匯出前請比對原音並校對譜面。",
 	"models":      "第一次轉譜會自動下載並準備所需模型，也可在這裡先準備。",
-	"instruments": "各樂器的弦數、調弦、量化與奏法提示門檻。轉譜與命令列都會套用這裡的預設值。",
+	"instruments": "各樂器的記譜、調弦和奏法建議。格線、三連音和信心門檻交給轉譜自動判斷。轉譜與命令列都會套用這裡的預設值。",
 }
 
 // projectPages are the pages about the open project, which show its name

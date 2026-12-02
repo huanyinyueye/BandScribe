@@ -39,6 +39,11 @@ export const reviewApi = {
     request<ScoreStep>(`${scoreBase(projectId)}/undo`, json({ score_hash: version.score_hash, revision: version.revision })),
   redo: (projectId: string, version: ReviewVersion) =>
     request<ScoreStep>(`${scoreBase(projectId)}/redo`, json({ score_hash: version.score_hash, revision: version.revision })),
+  // Any score operation of `bandscribe-cli score ops`, applied as one revision.
+  edit: (projectId: string, version: ReviewVersion, operation: string, options: Record<string, unknown>) =>
+    request<ScoreStep>(`${scoreBase(projectId)}/edit`, json({
+      score_hash: version.score_hash, revision: version.revision, operation, options,
+    })),
   // Guitar Pro style paste: the notes of source bars over the bars from `first` of a track of the same kind.
   pasteBars: (projectId: string, version: ReviewVersion, paste: {
     track_id: string; source_track_id: string; source_first: number; source_last: number; first: number;

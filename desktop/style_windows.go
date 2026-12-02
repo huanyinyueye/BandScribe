@@ -57,6 +57,7 @@ var icons = map[string]*ui.SVG{
 	"settings":  icon(`<path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/>`),
 	"progress":  icon(`<path d="M3 12h4l2-5 4 10 2-5h6"/>`),
 	"score":     icon(`<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>`),
+	"split":     icon(`<path d="M12 3v6M12 9l-6 6v6M12 9l6 6v6"/>`),
 	"stems":     icon(`<path d="M5 4v16M10 8v8M15 5v14M20 9v6"/>`),
 	"export":    icon(`<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>`),
 	"models":    icon(`<path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>`),

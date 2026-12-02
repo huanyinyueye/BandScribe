@@ -618,3 +618,9 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
   .ws-body > .rail { display: none; }
   .pos > span:nth-child(n + 3):not(.pos-range) { display: none; }
 }
+
+.pos-note.rerun svg { color: var(--accent); animation: spin 1.6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.trk-row .trk-split { position: absolute; right: 8px; top: 4px; color: var(--faint); opacity: 0; transition: opacity .15s; }
+.trk-row:hover .trk-split, .trk-row .trk-split:focus-visible { opacity: 1; }
+.trk-row .rail-row { padding-right: 40px; }

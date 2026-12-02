@@ -2,6 +2,7 @@ package symbolic
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"bandscribe/internal/analysis"
@@ -25,6 +26,10 @@ type Config struct {
 	BassTuning         string             `json:"bass_tuning"`
 	MaxSpan            int                `json:"max_span"`
 	GuitarDP           map[string]float64 `json:"guitar_dp"`
+	// SplitGuitars writes the guitar as a rhythm and a lead track split by
+	// register (score.SplitRegister) instead of one combined track. Off by
+	// default: it cannot tell whether a song really has two guitars.
+	SplitGuitars bool `json:"split_guitars,omitempty"`
 	// Per-family preferences from the instrument settings. CustomStrings is
 	// read when a family's tuning key is "custom" (MIDI, highest first).
 	CustomStrings map[string][]int               `json:"custom_strings,omitempty"`
@@ -325,6 +330,17 @@ func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) err
 		if info, exists := tabInfo[definition.family]; exists {
 			track.TuningKey, track.Tuning, track.Capo = &info.Tuning, info.Strings, info.Capo
 			track.Info["tuning_name"] = info.Name
+		}
+		if definition.family == "guitar" && input.Config.SplitGuitars {
+			if low, high := score.SplitRegister(track.Notes); len(low) >= max(1, len(track.Notes)/20) && len(high) >= max(1, len(track.Notes)/20) {
+				lead := track
+				lead.ID, lead.Name, lead.Notes, lead.Info = "guitar-2", "Guitar 2 (lead)", high, maps.Clone(track.Info)
+				lead.Grid = maps.Clone(track.Grid)
+				track.Name, track.Notes = "Guitar 1 (rhythm)", low
+				built.Tracks = append(built.Tracks, track, lead)
+				quantization[definition.family] = stats
+				continue
+			}
 		}
 		built.Tracks = append(built.Tracks, track)
 		quantization[definition.family] = stats

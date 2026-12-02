@@ -67,6 +67,7 @@ func command(ctx context.Context, args []string) error {
 	noCache := flags.Bool("no-cache", false, "ignore cached stems")
 	transcriber := flags.String("transcriber", "", "muscriptor_medium or basic_pitch")
 	instruments := flags.String("instruments", "", "comma-separated instrument families")
+	splitGuitars := flags.Bool("split-guitars", false, "write the guitar as rhythm and lead tracks split by register")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "Usage: bandscribe transcribe <audio> [options]")
 		flags.PrintDefaults()
@@ -98,6 +99,7 @@ func command(ctx context.Context, args []string) error {
 		return err
 	}
 	config.Strict, config.ReuseCache, config.Title = *strict, !*noCache, *title
+	config.SplitGuitars = *splitGuitars
 	if *guitar != "" {
 		config.GuitarTuning = *guitar
 	}

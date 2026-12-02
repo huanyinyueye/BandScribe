@@ -1,0 +1,44 @@
+{
+ "parts": [
+  "Guitar 1 (rhythm)",
+  "Guitar 2 (lead)"
+ ],
+ "reference": [
+  "GT1 Distortion Guitar (1815 notes)",
+  "GT2 Distortion Guitar (1631 notes)",
+  "GT3 Distortion Guitar (267 notes)"
+ ],
+ "together": {
+  "p": 0.621,
+  "r": 0.72,
+  "f": 0.667,
+  "n_ref": 3713,
+  "n_est": 4306
+ },
+ "per_part": {
+  "Guitar 1 (rhythm)": {
+   "GT1": 0.086,
+   "GT2": 0.632,
+   "GT3": 0.0
+  },
+  "Guitar 2 (lead)": {
+   "GT1": 0.642,
+   "GT2": 0.003,
+   "GT3": 0.163
+  }
+ },
+ "assignment": {
+  "GT1": {
+   "Guitar 1 (rhythm)": 184,
+   "Guitar 2 (lead)": 1168
+  },
+  "GT2": {
+   "Guitar 1 (rhythm)": 1151,
+   "Guitar 2 (lead)": 0
+  },
+  "GT3": {
+   "Guitar 1 (rhythm)": 0,
+   "Guitar 2 (lead)": 170
+  }
+ }
+}

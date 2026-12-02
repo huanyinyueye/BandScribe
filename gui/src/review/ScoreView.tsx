@@ -286,6 +286,8 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     seconds: number; bars: [number, number] | null; sheetTick: number | null; sheetRange: Range | null;
   } | null>(null);
   const pid = project.meta.id;
+  // A rerun of this song: the previous score stays readable, edits wait for the new one.
+  const rerunning = !!project.job && ['queued', 'running'].includes(project.job.status);
   const scoreOnly = project.meta.kind === 'score';
 
   const stems = project.stems?.stems ?? {};
@@ -1190,6 +1192,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const barsText = (first: number, last: number) => (first === last ? `第 ${first + 1} 小節` : `第 ${first + 1}–${last + 1} 小節`);
   const editBlocked = () => {
     if (isRef) { notify('參考譜不能修改', 'warn'); return true; }
+    if (rerunning) { notify('重新轉譜中：完成後換成新的譜，現在只能看', 'warn'); return true; }
     if (!review || reviewBusy) return true;
     if (corrDirty > 0) { notify('先儲存或還原改音草稿', 'warn'); return true; }
     return false;
@@ -1240,6 +1243,23 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   editKeys.current = isRef ? null : {
     undo: () => void stepHistory('undo'), redo: () => void stepHistory('redo'),
     copy: copyBars, paste: () => void pasteBars(),
+  };
+
+  // Split a combined guitar into rhythm and lead by register, or merge the two back; both undo with Ctrl+Z.
+  const splitTrack = async (trackId: string, partner?: string) => {
+    if (editBlocked() || !review) return;
+    setReviewBusy(true);
+    try {
+      await reviewApi.edit(pid, review, partner ? 'merge-tracks' : 'split-guitar',
+        partner ? { track_id: trackId, other_track_id: partner } : { track_id: trackId });
+      setVisible(null);
+      await refreshEditedScore(undefined, true);
+      notify(partner ? '已合併吉他' : '已分成節奏與主奏兩軌');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '無法分開這一軌', 'warn');
+    } finally {
+      setReviewBusy(false);
+    }
   };
 
   const regionBoundaries = (first: number, last: number) => {
@@ -1370,6 +1390,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           <span className="pos-time" title="時間">{fmtPrecise(time)}</span>
           <span title="速度"><NoteGlyph value={1} size={12} />{tempo ? Math.round(tempo) : '–'}</span>
           <span title="拍號">{meter ? `${meter[0]}/${meter[1]}` : '–'}</span>
+          {rerunning && <span className="pos-note rerun" title="重新轉譜中：完成後會換成新的譜，現在只能看"><I.refresh size={13} /></span>}
           {isRef
             ? <span className="pos-note" title={referencePlaybackBlocked ? '參考譜僅供預覽' : '參考譜唯讀，可用合成音試聽'}><I.lock size={12} /></span>
             : <span title="調">{summary?.key?.name ?? '–'}</span>}
@@ -1547,6 +1568,11 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               ...current, tracks: { ...current.tracks, [t.index]: { ...current.tracks[t.index], ...value } },
             }));
             const silent = settings.muted || (typeof mix.solo === 'number' && mix.solo !== t.index) || mix.solo === 'rec';
+            const edited = isRef ? undefined : reviewTracks.find((item) => item.name === t.name);
+            const splitFrom = edited?.info?.split_from_name;
+            const partner = splitFrom ? reviewTracks.find((item) => item.id !== edited!.id && item.info?.split_from_name === splitFrom) : undefined;
+            const firstOfPair = !!partner && reviewTracks.indexOf(edited!) < reviewTracks.indexOf(partner);
+            const canSplit = !!review && edited?.kind === 'tab' && edited.family === 'guitar' && !splitFrom;
             return (
               <div key={t.index} className={`trk-row ${sel ? 'sel' : ''} ${silent ? 'quiet' : ''}`} style={{ ['--tc' as string]: trackColor(t.index) }}>
                 <button className={`rail-row ${sel ? 'sel' : ''} ${visible && visible.length > 1 && visible.includes(t.index) ? 'part' : ''}`}
@@ -1555,6 +1581,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
                   <span className="rr-name">{name}</span>
                   {low != null && <span className="rr-low" title="低信心音比例">{low}%</span>}
                 </button>
+                {(canSplit || firstOfPair) && <button type="button" className="tbtn sm trk-split" disabled={reviewBusy}
+                  onClick={() => void splitTrack(edited!.id, firstOfPair ? partner!.id : undefined)}
+                  title={firstOfPair ? '合併回一軌吉他' : '分開吉他：依音域分成節奏（低音和弦）與主奏（高音）兩軌'}
+                  aria-label={firstOfPair ? '合併吉他' : '分開吉他'}>{firstOfPair ? <I.layers size={14} /> : <I.split size={14} />}</button>}
                 <MixButtons mix={settings} solo={mix.solo === t.index} name={name}
                   onMute={() => change({ muted: !settings.muted })}
                   onSolo={() => setMix({ ...mix, solo: mix.solo === t.index ? null : t.index })}

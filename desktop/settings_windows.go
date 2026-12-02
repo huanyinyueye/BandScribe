@@ -98,6 +98,15 @@ func (app *desktopApp) projectSettings(c *ui.Context, disabled bool) {
 				cfg.Instruments = changedList(cfg.Instruments, family, on)
 			})
 		}
+		if slices.Contains(cfg.Instruments, "guitar") {
+			// Off by default: the split goes by register and cannot tell whether there really are two guitars.
+			ui.Row(c.Key("split-guitars")).Gap(6).AlignItems(ui.Center).
+				Tooltip("把吉他依音域分成節奏（低音和弦）與主奏（高音旋律）兩軌。適合兩把吉他一高一低的編曲；同音域的兩把吉他分不開，只有一把時也可能被拆開。審譜時可再合併。").
+				Children(func() {
+					ui.Icon(c, icons["split"]).Size(16, 16).TextColor(theme.TextMuted)
+					ui.Checkbox(c, &cfg.SplitGuitars, "分開吉他").Disabled(disabled)
+				})
+		}
 	})
 	toggle, tip := "expand", "展開進階設定"
 	if app.advanced {

@@ -65,6 +65,9 @@ type desktopProject struct {
 		Filename string
 		Path     string
 	}
+	Stems *struct {
+		Stems map[string]struct{ Activity *stemActivity }
+	}
 	Score        json.RawMessage
 	ScoreVersion string `json:"score_version"`
 	Exports      []string
@@ -260,6 +263,9 @@ func (api *desktopAPI) run(ctx context.Context, id string, cfg pipeline.Config, 
 		"exports": cfg.Exports, "max_span": cfg.MaxSpan, "guitar_dp": cfg.GuitarDP}
 	if !reuse {
 		config["stem_overrides"] = cfg.StemOverrides
+	}
+	if cfg.StemsOnly {
+		config["stems_only"] = true
 	}
 	return apiJSON[*desktopJob](ctx, api, http.MethodPost, projectRoute(id)+"/run",
 		map[string]any{"config": config, "reuse_completed": reuse, "reuse_only": reuseOnly})

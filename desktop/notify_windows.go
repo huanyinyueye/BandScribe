@@ -85,6 +85,9 @@ func (app *desktopApp) announce(job *desktopJob, name string) {
 		return // the song on screen opens its review by itself
 	}
 	title, body := "轉譜完成", name+"：點這裡開始審譜"
+	if job.stemsOnly() {
+		title, body = "分軌完成", name+"：點這裡選要轉哪幾軌"
+	}
 	if !ok {
 		title, body = "轉譜失敗", name+"：點這裡查看原因"
 	}

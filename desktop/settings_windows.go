@@ -63,78 +63,23 @@ func profileSelect(c *ui.Context, value *string, disabled bool, change func()) {
 // projectSettings is the open song's transcription setup, shown on its card
 // above the start button: mode, instruments and their tunings up front, the
 // rest behind 進階.
+// projectSettings are the song's advanced settings, under the parts: the
+// mode, the title and the low-confidence threshold, and the models.
 func (app *desktopApp) projectSettings(c *ui.Context, disabled bool) {
 	cfg := &app.config
 	theme := c.Theme()
-	families := map[string]string{"vocals": "人聲", "drums": "鼓", "bass": "貝斯", "guitar": "吉他", "piano": "鋼琴", "other": "其他"}
-	labelled := func(label string, field func()) {
-		ui.Row(c.Key("field-" + label)).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).TextColor(theme.TextMuted)
-			field()
-		})
-	}
-	ui.Row(c).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
-		iconChoice(c, "profile", profileChoices, cfg.Profile, disabled, func(profile string) {
-			next := app.info.defaults(profile)
-			next.Title, next.StemOverrides = cfg.Title, cfg.StemOverrides
-			app.config = next
-		}).Label("轉譜模式")
-		// Each instrument is a toggle with its icon; the split sits next to the guitar.
-		ui.Row(c).Gap(2).Padding(4).Radius(24).Background(pal.s3).AlignItems(ui.Center).Label("要轉譜的樂器").Children(func() {
-			for _, family := range app.info.defaults("quality").Instruments {
-				on := slices.Contains(cfg.Instruments, family)
-				glyph := "f-" + family
-				if icons[glyph] == nil {
-					glyph = "f-other"
-				}
-				tip := families[family]
-				if on {
-					tip += "（轉譜，按一下略過）"
-				} else {
-					tip += "（略過，按一下轉譜）"
-				}
-				toggleButton(c, glyph, tip, on, disabled, func() {
-					cfg.Instruments = changedList(cfg.Instruments, family, !on)
-				})
-			}
-		})
-		if slices.Contains(cfg.Instruments, "guitar") {
-			// Off by default: the split goes by register and cannot tell whether there really are two guitars.
-			toggleButton(c, "split", "分開吉他：依音域分成節奏（低音和弦）與主奏（高音旋律）兩軌。同音域的兩把吉他分不開，只有一把時也可能被拆開；審譜時可再合併。",
-				cfg.SplitGuitars, disabled, func() { cfg.SplitGuitars = !cfg.SplitGuitars })
-		}
-		for _, tuning := range []struct {
-			instrument string
-			key        *string
-		}{{"guitar", &cfg.GuitarTuning}, {"bass", &cfg.BassTuning}} {
-			if !slices.Contains(cfg.Instruments, tuning.instrument) {
-				continue
-			}
-			label := families[tuning.instrument] + "調弦"
-			options := []selectOption{{"auto", "自動偵測"}}
-			for _, item := range app.info.Tunings {
-				if item.Instrument == tuning.instrument {
-					options = append(options, selectOption{item.Key, item.Name})
-				}
-			}
-			if len(cfg.CustomStrings[tuning.instrument]) > 0 {
-				options = append(options, selectOption{"custom", "自訂（樂器設定）"})
-			}
-			labelled(label, func() {
-				choice(c, label, *tuning.key, options, disabled, func(value string) { *tuning.key = value }).MaxWidth(240)
-			})
-		}
-	})
-	toggle, tip := "expand", "展開進階設定：標題、低信心門檻與模型"
-	if app.advanced {
-		toggle, tip = "collapse", "收合進階設定"
-	}
-	iconButton(c, toggle, tip, false, func() { app.advanced = !app.advanced })
-	if !app.advanced {
-		return
-	}
 	ui.Column(c).Gap(10).Padding(0, 0, 0, 24).Children(func() {
-		labelled("標題", func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "轉譜模式").TextColor(theme.TextMuted)
+			iconChoice(c, "profile", profileChoices, cfg.Profile, disabled, func(profile string) {
+				next := app.info.defaults(profile)
+				next.Title, next.StemOverrides, next.Instruments = cfg.Title, cfg.StemOverrides, cfg.Instruments
+				next.SplitGuitars = cfg.SplitGuitars
+				app.config = next
+			}).Label("轉譜模式")
+		})
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "標題").TextColor(theme.TextMuted)
 			ui.TextInput(c, &cfg.Title).Label("標題").Placeholder("預設為檔名").Width(360).Disabled(disabled)
 		})
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {

@@ -23,6 +23,7 @@ var pageNames = map[string]string{
 var statusNames = map[string]string{
 	"new": "尚未處理", "waiting": "等待處理", "uploading": "匯入音檔", "starting": "檢查既有結果",
 	"queued": "等待轉譜", "running": "轉譜中", "done": "已完成", "failed": "失敗", "cancelled": "已取消",
+	"stems": "已分軌，還沒選要轉哪幾軌",
 }
 
 var stageNames = map[string]string{
@@ -98,6 +99,7 @@ func (app *desktopApp) view(c *ui.Context) {
 	dark := c.Theme().Dark
 	c.SetTheme(styleTheme(c, dark))
 	app.syncShell()
+	app.autoStart()
 	if theme := fmt.Sprintf("%t|%s", dark, schemeID); theme != app.theme {
 		app.theme = theme
 		app.syncPanel()
@@ -402,6 +404,8 @@ func (app *desktopApp) recentRow(c *ui.Context, project projectMeta) {
 				shapeLoader(c, 26, false, ui.Color{})
 			case "done":
 				ui.Icon(c, icons["check"]).Size(18, 18).TextColor(colorDone)
+			case "stems":
+				ui.Icon(c, icons["stems"]).Size(18, 18).TextColor(pal.primary)
 			case "failed":
 				ui.Icon(c, icons["warn"]).Size(18, 18).TextColor(theme.Danger)
 			default:
@@ -517,47 +521,16 @@ func (app *desktopApp) projectBody(c *ui.Context, pending bool) {
 				ui.Text(c, *job.Error).TextColor(theme.Danger).Grow(1).MinWidth(0)
 			})
 		}
-		app.projectSettings(c, app.busy || app.preparing != "")
+		disabled := app.busy || app.preparing != ""
 		app.followSongProfile()
 		if app.songModelsView(c) {
 			return
 		}
-		missing, bytes, known := app.songModels()
-		ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
-			label, start := "開始轉譜", app.startRun
-			if project.hasResult() {
-				label = "重新轉譜"
-			}
-			if len(missing) > 0 {
-				// First run: fetch what this mode needs here, then go straight on.
-				label = fmt.Sprintf("下載模型並%s（%s）", label, modelSize(bytes))
-				start = func() { app.prepareModels(missing, app.startRun) }
-			}
-			button(c, buttonFilled, "play", label, true, (!known && app.modelError == "") || len(app.config.Instruments) == 0,
-				app.busy || app.preparing != "", start)
-			if app.modelError != "" {
-				if app.config.Profile != "lightweight" {
-					actionButton(c, "settings", "改用輕量模式", false, app.busy, func() {
-						next := app.info.defaults("lightweight")
-						next.Title, next.StemOverrides = app.config.Title, app.config.StemOverrides
-						app.config, app.modelError = next, ""
-					})
-				}
-				iconButton(c, "folder", "開啟模型資料夾，可手動放入模型檔", app.busy, func() {
-					desktopTask(app, func() (struct{}, error) {
-						return apiJSON[struct{}](app.ctx, app.api, http.MethodPost, "/api/models/open-folder", nil)
-					}, func(struct{}) {})
-				})
-			}
-			if app.rerun {
-				iconButton(c, "close", "不重新轉譜", false, func() { app.rerun = false })
-			}
-			if len(app.config.Instruments) == 0 {
-				muted(c, "至少選一種樂器")
-			} else if !project.hasResult() {
-				hint(c, "請確認你有權處理音檔。預設模型僅供非商業使用。")
-			}
-		})
+		if project.Stems == nil && !project.hasResult() {
+			app.separateView(c, disabled)
+		} else {
+			app.partsView(c, disabled)
+		}
 	}
 }
 

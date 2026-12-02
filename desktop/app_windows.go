@@ -31,6 +31,11 @@ type desktopApp struct {
 	advanced bool
 	rerun    bool // transcription settings shown again for a finished project
 
+	partsFor     string // project whose parts were last ticked from its separation
+	preview      string // stem being listened to
+	previewSeq   int
+	autoSeparate string // new song to separate as soon as its models are ready
+
 	running map[string]*runningJob // every transcription followed, by job ID
 	shell   shellState
 	theme   string // "dark" or "light", as last drawn
@@ -243,6 +248,10 @@ func (app *desktopApp) acceptAudio(paths []string, batch bool) {
 	}, func(project *desktopProject) {
 		if project != nil {
 			app.selectProject(project, previous, false)
+			if project.Stems == nil && !project.hasResult() {
+				// A new song starts straight away, once its models are known to be there.
+				app.autoSeparate = project.Meta.ID
+			}
 		}
 		app.loadRecent()
 	})
@@ -355,7 +364,9 @@ func (app *desktopApp) selectProject(project, previous *desktopProject, review b
 		cfg := app.info.defaults(profile.Profile)
 		cfg.StemOverrides = nil
 		_ = json.Unmarshal(project.Config, &cfg)
+		cfg.StemsOnly = false
 		app.config = cfg
+		app.stopPreview()
 	}
 	if !same || (app.project == previous && !app.jobPending()) {
 		app.setProject(project, false)
@@ -396,17 +407,24 @@ func (app *desktopApp) analyze() {
 	}, func(result quickAnalysis) { app.quick = &result })
 }
 
-func (app *desktopApp) startRun() {
+func (app *desktopApp) startRun()        { app.launch(false) }
+func (app *desktopApp) startSeparation() { app.launch(true) }
+
+// launch transcribes the open song, or only separates it so its parts can be
+// chosen from what is really there.
+func (app *desktopApp) launch(stemsOnly bool) {
 	if app.project == nil || app.project.Meta.Kind == "score" || app.jobPending() {
 		return
 	}
+	app.stopPreview()
 	id, config, name := app.projectID(), app.config, app.project.Meta.Name
+	config.StemsOnly = stemsOnly
 	var panel *mygo.WebView
 	if app.panelReady {
 		panel = app.panel
 	}
 	desktopTask(app, func() (*desktopJob, error) {
-		if !app.confirmDraft(panel, "重新轉譜", id) {
+		if !stemsOnly && !app.confirmDraft(panel, "重新轉譜", id) {
 			return nil, nil
 		}
 		project, err := app.api.project(app.ctx, id)

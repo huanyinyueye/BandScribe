@@ -23,6 +23,9 @@ type panelState struct {
 	Revision           int
 	ReviewSession      int
 	Sequence           int
+	// Theme is the appearance the shell draws in, "dark" or "light": the
+	// embedded WebView does not follow mygo.Theme on its own.
+	Theme string
 }
 
 var panelChanged = mygo.NewEvent[panelState]("bandscribe:panel")
@@ -67,6 +70,7 @@ func (app *desktopApp) syncPanel() {
 	state.Running = app.busy || app.jobPending()
 	state.HasResult = app.project.canReview()
 	state.ReviewSession = app.reviews[state.Project].session
+	state.Theme = app.theme
 	state.Sequence++
 	app.panelState = state
 	if app.panelReady {

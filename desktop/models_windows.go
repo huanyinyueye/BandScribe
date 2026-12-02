@@ -163,7 +163,7 @@ func (app *desktopApp) songModelsView(c *ui.Context) bool {
 		progress, name := app.prepareProgress()
 		ui.Column(c).Gap(10).Children(func() {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Image(c, ringSVG(int(progress*100), "#4f8bff", 9, true)).Size(26, 26)
+				ui.Image(c, ringSVG(int(progress*100), pal.primaryHex, 9, true)).Size(26, 26)
 				ui.Text(c, fmt.Sprintf("%.0f%%", progress*100)).FontSize(22).FontWeight(300)
 				text := "正在下載 " + name
 				if progress >= 1 {
@@ -285,7 +285,7 @@ func (app *desktopApp) modelRow(c *ui.Context, model pipeline.SetupModel, option
 		ui.Row(c).Size(26, 26).AlignItems(ui.Center).Justify(ui.Center).Tooltip(status).Label(status).Children(func() {
 			switch {
 			case model.ID == app.preparing:
-				heartbeat(c, 26)
+				shapeLoader(c, 26, false, ui.Color{})
 			case model.Cached:
 				ui.Icon(c, icons["check"]).Size(18, 18).TextColor(colorDone)
 			default:

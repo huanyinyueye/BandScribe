@@ -32,6 +32,8 @@ type desktopApp struct {
 	rerun    bool // transcription settings shown again for a finished project
 
 	running map[string]*runningJob // every transcription followed, by job ID
+	shell   shellState
+	theme   string // "dark" or "light", as last drawn
 	notice  *doneNotice
 
 	project      *desktopProject
@@ -94,6 +96,9 @@ func (app *desktopApp) update(apply func()) {
 		if app.ctx.Err() == nil {
 			apply()
 			app.window.Invalidate()
+			if app.shell.panel != nil {
+				app.shell.panel.Invalidate()
+			}
 		}
 	})
 }

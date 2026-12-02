@@ -139,8 +139,10 @@ func (app *desktopApp) notify(notice *doneNotice, id, title, body string) {
 	if app.window.IsFocused() {
 		return
 	}
+	app.window.FlashFrame(true)
+	image := noticeImage(notice.ok)
 	app.background(func() {
-		err := mygo.NewNotification(mygo.NotificationOptions{ID: id, Title: title, Body: body}).ShowContext(app.ctx)
+		err := mygo.NewNotification(mygo.NotificationOptions{ID: id, Title: title, Body: body, Image: image}).ShowContext(app.ctx)
 		if err != nil {
 			log.Printf("Show notification: %v", err)
 		}
@@ -165,8 +167,9 @@ func (app *desktopApp) openNotified(id string) {
 	})
 }
 
-// noticeView is the strip that slides up under the page when a run ends:
-// a check that draws itself, the song, and the way into its review.
+// noticeView is the card that springs up in the corner when a run ends: a
+// burst that pops in with a check drawing itself, the song, and the way into
+// its review.
 func (app *desktopApp) noticeView(c *ui.Context) {
 	notice := app.notice
 	if notice == nil {
@@ -174,83 +177,89 @@ func (app *desktopApp) noticeView(c *ui.Context) {
 	}
 	theme := c.Theme()
 	age := float32(time.Since(notice.at).Seconds())
-	if age < 1.2 {
+	if age < 1.4 {
 		c.After(16 * time.Millisecond)
 	}
 	ease := func(t float32) float32 {
 		t = max(0, min(1, t))
 		return 1 - float32(math.Pow(float64(1-t), 3))
 	}
-	slide := ease(age / 0.28)
-	color, glyph := colorDone, "check"
-	if !notice.ok {
-		color, glyph = theme.Danger, "warn"
+	// A spring that overshoots a little, for the card and the burst.
+	spring := func(t float32) float32 {
+		t = max(0, min(1, t))
+		return 1 - float32(math.Exp(-6*float64(t))*math.Cos(9*float64(t)))
 	}
-	ui.Column(c.Key("notice")).Height(64 * slide).Opacity(slide).Children(func() {
-		ui.Box(c).Height(1).Background(colorLine)
-		ui.Row(c).Grow(1).Padding(0, 20, 0, 28).Gap(14).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(34, 34).Children(func() {
-				ui.Image(c, arc(int(100*ease((age-0.1)/0.5)), notice.ok)).Size(34, 34).Absolute().Top(0).Left(0)
-				pop := ease((age - 0.5) / 0.25)
-				size := 18 * pop
-				ui.Row(c).Absolute().Top(0).Left(0).Size(34, 34).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Icon(c, icons[glyph]).Size(size, size).TextColor(color)
-				})
-			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				title := "轉譜完成"
-				switch {
-				case notice.batch && notice.ok:
-					title = "批次轉譜完成"
-				case notice.batch:
-					title = "批次轉譜失敗"
-				case !notice.ok:
-					title = "轉譜失敗"
-				}
-				ui.Text(c, title).FontWeight(600)
-				ui.Text(c, notice.name).FontSize(12).TextColor(theme.TextMuted).TruncateMiddle()
-			})
-			label, icon := "開始審譜", "score"
-			if !notice.ok || notice.batch {
-				label, icon = "查看", "open"
+	slide := spring(age / 0.55)
+	color := pal.ok
+	if !notice.ok {
+		color = pal.err
+	}
+	box := ui.Row(c.Key("notice")).Width(400).Padding(16).Gap(14).Radius(24).
+		Background(pal.s3).Shadow(0, 14, 36, 0, ui.RGBA(0, 0, 0, 0.35)).AlignItems(ui.Center).
+		Opacity(ease(age/0.25)).Translate(0, 36*(1-slide))
+	if isPanel(app.tab) {
+		// A WebView covers anything drawn over it: the card sits under it.
+		box.AlignSelf(ui.End).Margin(10, 24, 16, 0)
+	} else {
+		box.Absolute().Right(24).Bottom(24)
+	}
+	box.Children(func() {
+		pop, drawn := spring((age-0.1)/0.6), ease((age-0.45)/0.35)
+		ui.Box(c).Size(52, 52).Draw(func(p *ui.Painter, r ui.Rect) {
+			cx, cy, size := r.X+r.W/2, r.Y+r.H/2, r.W*pop
+			p.FillPath(loaderPath(ui.Rect{X: cx - size/2, Y: cy - size/2, W: size, H: size}, 0), color)
+			mark := &ui.Path{}
+			if notice.ok {
+				mark.MoveTo(cx-9, cy+1).LineTo(cx-3, cy+7).LineTo(cx+10, cy-7)
+			} else {
+				mark.MoveTo(cx, cy-9).LineTo(cx, cy+2).MoveTo(cx, cy+8).LineTo(cx, cy+8.5)
 			}
-			actionButton(c, icon, label, notice.ok && !notice.batch, app.busy, func() {
-				app.notice = nil
-				if notice.batch {
-					app.navigate("queue")
-				} else {
-					app.openProject(notice.project, true)
-				}
-			})
-			iconButton(c, "close", "關閉通知", false, func() { app.notice = nil })
+			if drawn > 0 {
+				p.StrokePath(mark.Trim(0, drawn), 3.2, pal.bg)
+			}
 		})
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			title := "轉譜完成"
+			switch {
+			case notice.batch && notice.ok:
+				title = "批次轉譜完成"
+			case notice.batch:
+				title = "批次轉譜失敗"
+			case !notice.ok:
+				title = "轉譜失敗"
+			}
+			ui.Text(c, title).FontSize(15).FontWeight(600)
+			ui.Text(c, notice.name).FontSize(12.5).TextColor(theme.TextMuted).TruncateMiddle()
+		})
+		label, icon := "開始審譜", "score"
+		if !notice.ok || notice.batch {
+			label, icon = "查看", "open"
+		}
+		actionButton(c, icon, label, notice.ok && !notice.batch, app.busy, func() {
+			app.notice = nil
+			if notice.batch {
+				app.navigate("queue")
+			} else {
+				app.openProject(notice.project, true)
+			}
+		})
+		iconButton(c, "close", "關閉通知", false, func() { app.notice = nil })
 	})
 }
 
 var arcs = map[string]*ui.SVG{}
 
-// arc is the completion circle drawn to percent, green for a finished run
-// and red for a failed one.
-func arc(percent int, ok bool) *ui.SVG {
-	percent = max(0, min(100, percent))
-	color := "#5fd08a"
-	if !ok {
-		color = "#ff6b6b"
-	}
-	return ringSVG(percent, color, 7, false)
-}
-
 // ringSVG draws a progress circle of the given stroke width on a 100-unit
 // box, optionally over a faint full track.
 func ringSVG(percent int, color string, width float64, track bool) *ui.SVG {
-	key := fmt.Sprintf("%d|%s|%g|%t", percent, color, width, track)
+	key := fmt.Sprintf("%d|%s|%g|%t|%s", percent, color, width, track, pal.trackHex)
 	if svg, ok := arcs[key]; ok {
 		return svg
 	}
 	r := 50 - width/2 - 1
 	body := ""
 	if track {
-		body = fmt.Sprintf(`<circle cx="50" cy="50" r="%g" stroke="#1f2226"/>`, r)
+		body = fmt.Sprintf(`<circle cx="50" cy="50" r="%g" stroke="%s"/>`, r, pal.trackHex)
 	}
 	switch {
 	case percent >= 100:

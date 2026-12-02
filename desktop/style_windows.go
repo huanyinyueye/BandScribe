@@ -2,44 +2,95 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"math"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
-// Style B (docs/plans/2026-12-01-ui-directions.html): near-black, thin lines
-// instead of cards, one blue accent, icons with their words on hover.
+// Style A (docs/plans/2026-12-02-ui-directions-v3.html): tonal cards on a
+// near-black (or soft lavender-white) surface, one violet primary, Material 3
+// Expressive state layers and shapes. gui/src/shared/styles.css carries the
+// same tokens for the WebView pages.
+type palette struct {
+	bg, s1, s2, s3, s4, line            ui.Color
+	text, textVar, faint                ui.Color
+	primary, onPrimary, pc, onPc        ui.Color
+	sc, onSc, tc, onTc                  ui.Color
+	ok, warn, err                       ui.Color
+	primaryHex, trackHex, okHex, errHex string
+}
+
+var paletteDark = palette{
+	bg: ui.Hex("#0f0e13"), s1: ui.Hex("#17151d"), s2: ui.Hex("#1e1b26"), s3: ui.Hex("#272331"), s4: ui.Hex("#302a3c"), line: ui.Hex("#2e2a38"),
+	text: ui.Hex("#ece7f3"), textVar: ui.Hex("#b4aec0"), faint: ui.Hex("#7a7387"),
+	primary: ui.Hex("#cdb4ff"), onPrimary: ui.Hex("#2f1a5c"), pc: ui.Hex("#4a3487"), onPc: ui.Hex("#eadcff"),
+	sc: ui.Hex("#3a3346"), onSc: ui.Hex("#e6dff2"), tc: ui.Hex("#5b2a44"), onTc: ui.Hex("#ffd8e8"),
+	ok: ui.Hex("#8fdc9a"), warn: ui.Hex("#ffb870"), err: ui.Hex("#ffb4ab"),
+	primaryHex: "#cdb4ff", trackHex: "#302a3c", okHex: "#8fdc9a", errHex: "#ffb4ab",
+}
+
+var paletteLight = palette{
+	bg: ui.Hex("#fdf8ff"), s1: ui.Hex("#f6eff9"), s2: ui.Hex("#f0e8f4"), s3: ui.Hex("#ebe2f0"), s4: ui.Hex("#e4dbea"), line: ui.Hex("#ddd3e3"),
+	text: ui.Hex("#1d1a22"), textVar: ui.Hex("#4b4455"), faint: ui.Hex("#7c7488"),
+	primary: ui.Hex("#6750a4"), onPrimary: ui.Hex("#ffffff"), pc: ui.Hex("#e9ddff"), onPc: ui.Hex("#22005d"),
+	sc: ui.Hex("#e8def8"), onSc: ui.Hex("#1d192b"), tc: ui.Hex("#ffd8e4"), onTc: ui.Hex("#31111d"),
+	ok: ui.Hex("#2e7d32"), warn: ui.Hex("#b26a00"), err: ui.Hex("#ba1a1a"),
+	primaryHex: "#6750a4", trackHex: "#e4dbea", okHex: "#2e7d32", errHex: "#ba1a1a",
+}
+
+// pal is the palette of the frame being built; view picks it from the
+// system appearance (or the user's choice, mygo.Theme.SetSource).
+var pal = paletteDark
+
+// The names the views use, kept in step with pal.
 var (
-	colorLine       = ui.Hex("#1f2226")
-	colorBone       = ui.Hex("#17191c")
-	colorFaint      = ui.Hex("#55595f")
-	colorAccent     = ui.Hex("#4f8bff")
-	colorDone       = ui.Hex("#5fd08a")
-	colorHover      = ui.Hex("#16181b")
-	colorAccentSoft = ui.RGBA(79, 139, 255, 0.14)
+	colorLine, colorBone, colorFaint, colorAccent, colorDone, colorHover, colorAccentSoft ui.Color
 )
 
-func styleTheme() *ui.Theme {
-	theme := ui.DarkTheme()
-	theme.Background = ui.Hex("#0c0d0f")
-	theme.Surface = ui.Hex("#16181b")
-	theme.SurfaceHover = ui.Hex("#1d2024")
-	theme.SurfacePressed = ui.Hex("#24282c")
-	theme.Border = ui.Hex("#2a2e33")
-	theme.Text = ui.Hex("#ececef")
-	theme.TextMuted = ui.Hex("#8d9199")
-	theme.Accent = colorAccent
-	theme.AccentHover = ui.Hex("#6b9dff")
-	theme.AccentPressed = ui.Hex("#3f78e8")
-	theme.AccentText = ui.Hex("#ffffff")
-	theme.InactiveAccent = colorAccent
-	theme.Danger = ui.Hex("#ff6b6b")
-	theme.Warning = ui.Hex("#ff9f43")
-	theme.Success = colorDone
-	theme.Selection = ui.RGBA(79, 139, 255, 0.35)
-	theme.Focus = ui.RGBA(79, 139, 255, 0.6)
-	theme.Radius = 8
+func init() { applyPalette(true) }
+
+func applyPalette(dark bool) {
+	pal = paletteLight
+	if dark {
+		pal = paletteDark
+	}
+	colorLine, colorBone, colorFaint = pal.line, pal.s2, pal.faint
+	colorAccent, colorDone = pal.primary, pal.ok
+	colorHover, colorAccentSoft = pal.text.Alpha(0.08), pal.sc
+}
+
+func styleTheme(dark bool) *ui.Theme {
+	applyPalette(dark)
+	theme := ui.LightTheme()
+	if dark {
+		theme = ui.DarkTheme()
+	}
+	theme.Background = pal.bg
+	theme.Surface = pal.s3
+	theme.SurfaceHover = pal.s4
+	theme.SurfacePressed = pal.s4.Mix(pal.text, 0.08)
+	theme.Border = pal.line
+	theme.Text = pal.text
+	theme.TextMuted = pal.textVar
+	theme.Accent = pal.primary
+	theme.AccentHover = pal.primary.Mix(pal.onPrimary, 0.08)
+	theme.AccentPressed = pal.primary.Mix(pal.onPrimary, 0.12)
+	theme.AccentText = pal.onPrimary
+	theme.InactiveAccent = pal.primary
+	theme.Danger = pal.err
+	theme.Warning = pal.warn
+	theme.Success = pal.ok
+	theme.Selection = pal.primary.Alpha(0.35)
+	theme.Focus = pal.primary.Alpha(0.7)
+	theme.Inverse = pal.text
+	theme.InverseText = pal.bg
+	theme.Radius = 12
 	return theme
 }
 
@@ -63,6 +114,7 @@ var icons = map[string]*ui.SVG{
 	"models":    icon(`<path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>`),
 	"about":     icon(`<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>`),
 	"preview":   icon(`<path d="M8 5v14l11-7z"/>`),
+	"play":      ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13c0 .6.6.9 1.1.6l10-6.5a.7.7 0 0 0 0-1.2l-10-6.5C8.6 4.6 8 4.9 8 5.5z"/></svg>`)),
 	"close":     icon(`<path d="M6 6l12 12M18 6 6 18"/>`),
 	"check":     icon(`<path d="M5 12.5l4.5 4.5L19 7.5"/>`),
 	"clock":     icon(`<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>`),
@@ -79,6 +131,7 @@ var icons = map[string]*ui.SVG{
 	"swap":      icon(`<path d="M5 8h13l-3-3M19 16H6l3 3"/>`),
 	"search":    icon(`<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>`),
 	"trash":     icon(`<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>`),
+	"theme":     icon(`<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/>`),
 	// pipeline stages
 	"load":       icon(`<path d="M3 12h1M7 8v8M11 5v14M15 9v6M19 11v2"/>`),
 	"beats":      icon(`<path d="M8 20 11 4h2l3 16M9.5 13h5M12 8l5-3"/>`),
@@ -91,44 +144,115 @@ var icons = map[string]*ui.SVG{
 	"exportfile": icon(`<path d="M6 3h9l4 4v14H6zM14 3v5h5"/>`),
 }
 
-// iconButton is a round 36 px button showing an icon; its words are a
-// tooltip and the accessible label.
-func iconButton(c *ui.Context, name, tip string, disabled bool, onClick func()) ui.Element {
-	button := ui.ButtonBase(c.Key("ib-"+name+tip)).Size(36, 36).Radius(18).Label(tip).Tooltip(tip).Disabled(disabled)
-	color := c.Theme().TextMuted
-	if button.Hovered() && !disabled {
-		button.Background(colorHover)
-		color = c.Theme().Text
+// pressRadius is a button's corner while pressed: Material 3 Expressive
+// squares a round button under the finger and springs it back.
+func pressRadius(button ui.Element, round, pressed float32, disabled bool) float32 {
+	target := round
+	if button.Pressed() && !disabled {
+		target = pressed
 	}
-	button.Children(func() { ui.Icon(c, icons[name]).Size(20, 20).TextColor(color) })
+	return button.AnimateTo("radius", target, ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.35}})
+}
+
+// iconButton is a round 40 px button showing an icon; its words are a
+// tooltip and the accessible label. Hover lays an 8% state layer on it, and
+// a press squares it.
+func iconButton(c *ui.Context, name, tip string, disabled bool, onClick func()) ui.Element {
+	button := ui.ButtonBase(c.Key("ib-"+name+tip)).Size(40, 40).Label(tip).Tooltip(tip).Disabled(disabled)
+	button.Radius(pressRadius(button, 20, 12, disabled))
+	color := pal.textVar
+	switch {
+	case disabled:
+		color = pal.text.Alpha(0.38)
+	case button.Pressed():
+		button.Background(pal.text.Alpha(0.12))
+		color = pal.text
+	case button.Hovered():
+		button.Background(pal.text.Alpha(0.08))
+		color = pal.text
+	}
+	button.Children(func() { ui.Icon(c, icons[name]).Size(22, 22).TextColor(color) })
 	return button.OnClick(onClick)
 }
 
-// actionButton is a text button led by an icon; primary fills it with the
-// accent.
-func actionButton(c *ui.Context, name, label string, primary, disabled bool, onClick func()) ui.Element {
-	theme := c.Theme()
-	button := ui.ButtonBase(c.Key("ab-"+label)).Height(34).Padding(0, 14, 0, 11).Gap(7).Radius(8).
-		Label(label).Disabled(disabled)
-	fg, bg := theme.Text, ui.Color{}
+// Button kinds of the component system.
+const (
+	buttonFilled = iota
+	buttonTonal
+	buttonOutlined
+	buttonText
+)
+
+// button is the text button of the component system: a pill led by an
+// icon. Large ones (56 px) are a page's main action. Disabled ones keep
+// their shape on a 10% gray with 38% text; loading ones show the shape
+// loader in place of the icon.
+func button(c *ui.Context, kind int, name, label string, large, disabled, loading bool, onClick func()) ui.Element {
+	height, pad, gap, iconSize, font := float32(40), float32(20), float32(8), float32(20), float32(14)
+	if large {
+		height, pad, gap, iconSize, font = 56, 28, 10, 24, 16
+	}
+	b := ui.ButtonBase(c.Key("btn-"+label)).Height(height).Padding(0, pad, 0, pad-4).Gap(gap).
+		Label(label).Disabled(disabled || loading)
+	b.Radius(pressRadius(b, height/2, height/5, disabled || loading))
+	fg, bg := pal.onPrimary, pal.primary
+	switch kind {
+	case buttonTonal:
+		fg, bg = pal.onSc, pal.sc
+	case buttonOutlined:
+		fg, bg = pal.textVar, ui.Color{}
+		b.Border(1, pal.line)
+	case buttonText:
+		fg, bg = pal.primary, ui.Color{}
+		b.Padding(0, 12, 0, 12)
+	}
 	switch {
-	case primary:
-		fg, bg = theme.AccentText, colorAccent
-		if button.Hovered() && !disabled {
-			bg = theme.AccentHover
+	case disabled:
+		fg = pal.text.Alpha(0.38)
+		if kind == buttonFilled || kind == buttonTonal {
+			bg = pal.text.Alpha(0.10)
 		}
-	default:
-		button.Border(1, colorLine)
-		if button.Hovered() && !disabled {
-			bg = colorHover
+	case b.Pressed():
+		bg = fg.Alpha(0.12).Over(orTransparent(bg))
+	case b.Hovered():
+		bg = fg.Alpha(0.08).Over(orTransparent(bg))
+		if kind == buttonFilled {
+			b.Shadow(0, 3, 10, 0, pal.primary.Alpha(0.3))
 		}
 	}
-	button.Background(bg)
-	button.Children(func() {
-		ui.Icon(c, icons[name]).Size(17, 17).TextColor(fg)
-		ui.Text(c, label).TextColor(fg)
+	b.Background(bg)
+	b.Children(func() {
+		switch {
+		case loading:
+			shapeLoader(c, iconSize, false, fg)
+		case name != "":
+			ui.Icon(c, icons[name]).Size(iconSize, iconSize).TextColor(fg)
+		}
+		ui.Text(c, label).FontSize(font).FontWeight(500).TextColor(fg)
 	})
-	return button.OnClick(onClick)
+	return b.OnClick(onClick)
+}
+
+func orTransparent(c ui.Color) ui.Color {
+	if c.A == 0 {
+		return pal.bg.Alpha(0)
+	}
+	return c
+}
+
+// actionButton is the usual button: filled when primary, tonal otherwise.
+func actionButton(c *ui.Context, name, label string, primary, disabled bool, onClick func()) ui.Element {
+	kind := buttonTonal
+	if primary {
+		kind = buttonFilled
+	}
+	return button(c, kind, name, label, false, disabled, false, onClick)
+}
+
+// card is the container of the component system: a tonal surface with large
+// rounded corners.
+func card(c *ui.Context) ui.Element {
+	return ui.Column(c).Background(pal.s2).Radius(24).Padding(20).Gap(14)
 }
 
 // hint is a small info icon whose sentence shows on hover, in place of a
@@ -137,35 +261,120 @@ func hint(c *ui.Context, text string) {
 	ui.Icon(c, icons["info"]).Size(16, 16).TextColor(colorFaint).Tooltip(text).Label(text)
 }
 
-// lubDub is the two-beat pulse scale at time t, a 1.4 s cycle.
-func lubDub(t time.Time) float32 {
-	phase := float64(t.UnixMilli()%1400) / 1400
-	keys := [][2]float64{{0, 1}, {0.10, 1.45}, {0.20, 1.05}, {0.28, 1.3}, {0.40, 1}, {1, 1}}
-	for i := 1; i < len(keys); i++ {
-		if phase <= keys[i][0] {
-			a, b := keys[i-1], keys[i]
-			f := (phase - a[0]) / (b[0] - a[0])
-			f = 0.5 - 0.5*math.Cos(math.Pi*f)
-			return float32(a[1] + (b[1]-a[1])*f)
+// The shape loader morphs through Material 3 Expressive's shapes while it
+// turns, in place of a spinner. Each shape is a radius per angle, so any
+// two morph by mixing their radii.
+const shapeSamples = 96
+
+var loaderShapes = func() [][]float32 {
+	polar := []func(t float64) float64{
+		func(t float64) float64 { return 1 + 0.13*math.Cos(10*t) }, // soft burst
+		func(t float64) float64 { return 1 + 0.08*math.Cos(9*t) },  // cookie
+		func(t float64) float64 { // pentagon
+			k := math.Pi / 5
+			a := math.Mod(math.Mod(t, 2*k)+2*k, 2*k) - k
+			return 0.86/math.Cos(a)*0.93 + 0.07
+		},
+		func(t float64) float64 { return 1 / math.Hypot(math.Cos(t), math.Sin(t)/0.62) }, // pill
+		func(t float64) float64 { return 1 + 0.07*math.Cos(8*t) },                        // sunny
+		func(t float64) float64 { return 1 + 0.12*math.Cos(4*t) },                        // four-leaf cookie
+		func(t float64) float64 { return 1 / math.Hypot(math.Cos(t)/0.78, math.Sin(t)) }, // oval
+	}
+	shapes := make([][]float32, len(polar))
+	for i, f := range polar {
+		radii, top := make([]float32, shapeSamples), 0.0
+		for j := range radii {
+			v := f(2 * math.Pi * float64(j) / shapeSamples)
+			radii[j], top = float32(v), max(top, v)
+		}
+		for j := range radii {
+			radii[j] /= float32(top)
+		}
+		shapes[i] = radii
+	}
+	return shapes
+}()
+
+// loaderPath is the loader's outline at time t inside a square r.
+func loaderPath(r ui.Rect, t float64) *ui.Path {
+	seg := t / 0.65
+	k := int(seg) % len(loaderShapes)
+	f := min(1, (seg-math.Floor(seg))*1.35)
+	if f < 0.5 {
+		f = 4 * f * f * f
+	} else {
+		f = 1 - math.Pow(-2*f+2, 3)/2
+	}
+	a, b := loaderShapes[k], loaderShapes[(k+1)%len(loaderShapes)]
+	rot := t*2.2 + f*0.6
+	cx, cy, radius := r.X+r.W/2, r.Y+r.H/2, min(r.W, r.H)/2
+	path := &ui.Path{}
+	for i := range shapeSamples {
+		v := float64(a[i] + (b[i]-a[i])*float32(f))
+		angle := 2*math.Pi*float64(i)/shapeSamples + rot
+		x, y := cx+float32(math.Cos(angle)*v)*radius, cy+float32(math.Sin(angle)*v)*radius
+		if i == 0 {
+			path.MoveTo(x, y)
+		} else {
+			path.LineTo(x, y)
 		}
 	}
-	return 1
+	return path.Close()
 }
 
-// heartbeat is the loading mark: a dot beating twice, then resting.
-func heartbeat(c *ui.Context, size float32) {
-	c.After(40 * time.Millisecond)
-	dot := size * 0.32 * lubDub(time.Now())
-	ui.Row(c).Size(size, size).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Box(c).Size(dot, dot).Radius(dot / 2).Background(colorAccent)
+// shapeLoader draws the loader size DIPs wide in color (the primary when
+// zero); contained sets it on a primary-container circle.
+func shapeLoader(c *ui.Context, size float32, contained bool, color ui.Color) ui.Element {
+	c.After(16 * time.Millisecond)
+	t := float64(time.Now().UnixMilli()%600000) / 1000
+	if color.A == 0 {
+		color = pal.primary
+	}
+	box := ui.Box(c).Size(size, size)
+	inset := size * 0.06
+	if contained {
+		box.Radius(size / 2).Background(pal.pc)
+		color, inset = pal.onPc, size*0.2
+	}
+	return box.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.FillPath(loaderPath(ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, t), color)
 	})
 }
 
-// loading centers a heartbeat over a short line saying what loads.
+// loading centers a contained shape loader over a short line saying what loads.
 func loading(c *ui.Context, text string) {
-	ui.Column(c).Grow(1).Padding(80, 0).Gap(14).AlignItems(ui.Center).Justify(ui.Center).Label(text).Children(func() {
-		heartbeat(c, 44)
+	ui.Column(c).Grow(1).Padding(80, 0).Gap(16).AlignItems(ui.Center).Justify(ui.Center).Label(text).Children(func() {
+		shapeLoader(c, 64, true, ui.Color{})
 		ui.Text(c, text).TextColor(c.Theme().TextMuted).FontSize(13)
+	})
+}
+
+// wavyProgress is Material 3 Expressive's progress line: the done part
+// waves, the rest is a flat track.
+func wavyProgress(c *ui.Context, value float64, label string) ui.Element {
+	value = max(0, min(1, value))
+	c.After(33 * time.Millisecond)
+	phase := float64(time.Now().UnixMilli()%100000) / 1000 * 4
+	return ui.Box(c).Height(14).Label(label).Draw(func(p *ui.Painter, r ui.Rect) {
+		mid := r.Y + r.H/2
+		end := r.X + 2 + (r.W-4)*float32(value)
+		if end+10 < r.X+r.W-2 {
+			track := (&ui.Path{}).MoveTo(min(r.X+r.W-2, end+10), mid).LineTo(r.X+r.W-2, mid)
+			p.StrokePath(track, 4, pal.s4)
+		}
+		if value <= 0 {
+			return
+		}
+		wave := &ui.Path{}
+		for x := r.X + 2; x <= end; x += 3 {
+			y := mid + float32(math.Sin(float64(x-r.X)/7+phase))*3
+			if x == r.X+2 {
+				wave.MoveTo(x, y)
+			} else {
+				wave.LineTo(x, y)
+			}
+		}
+		p.StrokePath(wave, 4, pal.primary)
 	})
 }
 
@@ -173,7 +382,7 @@ func loading(c *ui.Context, text string) {
 func bone(c *ui.Context, width, height float32) ui.Element {
 	c.After(60 * time.Millisecond)
 	phase := float64(time.Now().UnixMilli()%1400) / 1400
-	element := ui.Box(c).Height(height).Radius(6).Background(colorBone).
+	element := ui.Box(c).Height(height).Radius(height / 2).Background(colorBone).
 		Opacity(float32(0.55 + 0.45*(0.5-0.5*math.Cos(2*math.Pi*phase))))
 	if width > 0 {
 		element.Width(width)
@@ -183,13 +392,13 @@ func bone(c *ui.Context, width, height float32) ui.Element {
 	return element
 }
 
-// skeletonRows stands in for a list while it loads: an icon square, a
+// skeletonRows stands in for a list while it loads: an art square, a
 // title line and a shorter detail line per row.
 func skeletonRows(c *ui.Context, rows int) {
 	ui.Column(c).Gap(4).Label("讀取中").Children(func() {
 		for i := range rows {
-			ui.Row(c.Key(i)).Gap(12).Padding(10, 8).AlignItems(ui.Center).Children(func() {
-				bone(c, 36, 36)
+			ui.Row(c.Key(i)).Gap(14).Padding(8).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(48, 48).Radius(12).Background(colorBone)
 				ui.Column(c).Grow(1).Gap(8).Children(func() {
 					bone(c, 0, 12)
 					bone(c, 160, 10)
@@ -199,29 +408,49 @@ func skeletonRows(c *ui.Context, rows int) {
 	})
 }
 
-var rings = map[int]*ui.SVG{}
+// art is a list row's 48 px rounded square with an icon, tinted primary for
+// the selected row and tertiary otherwise.
+func art(c *ui.Context, name string, size float32, primary bool) {
+	bg, fg := pal.tc, pal.onTc
+	if primary {
+		bg, fg = pal.pc, pal.onPc
+	}
+	ui.Row(c).Size(size, size).Radius(size / 4).Background(bg).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Icon(c, icons[name]).Size(size*0.46, size*0.46).TextColor(fg)
+	})
+}
 
-// ring is the progress circle at percent, drawn once per whole percent.
-func ring(percent int) *ui.SVG {
-	percent = max(0, min(100, percent))
-	if svg, ok := rings[percent]; ok {
-		return svg
+func hexOf(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+
+// The appearance the user picked (system, light or dark) is kept next to
+// the app's other data and applied before the first window opens.
+func themeFile() string {
+	dir, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil {
+		return ""
 	}
-	const r, center = 92.0, 100.0
-	arc := ""
-	if percent >= 100 {
-		arc = fmt.Sprintf(`<circle cx="100" cy="100" r="%g" stroke="%s"/>`, r, "#4f8bff")
-	} else if percent > 0 {
-		angle := 2 * math.Pi * float64(percent) / 100
-		x, y := center+r*math.Sin(angle), center-r*math.Cos(angle)
-		large := 0
-		if percent > 50 {
-			large = 1
+	return filepath.Join(dir, "appearance")
+}
+
+func saveThemeSource(source mygo.ThemeSource) {
+	if file := themeFile(); file != "" {
+		if err := os.WriteFile(file, []byte(source), 0o644); err != nil {
+			log.Printf("Save appearance: %v", err)
 		}
-		arc = fmt.Sprintf(`<path d="M100 %g A%g %g 0 %d 1 %.2f %.2f" stroke="#4f8bff"/>`, center-r, r, r, large, x, y)
 	}
-	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none" stroke-width="4" stroke-linecap="round">` +
-		`<circle cx="100" cy="100" r="92" stroke="#1f2226"/>` + arc + `</svg>`))
-	rings[percent] = svg
-	return svg
+}
+
+func loadThemeSource() {
+	file := themeFile()
+	if file == "" {
+		return
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return
+	}
+	switch source := mygo.ThemeSource(strings.TrimSpace(string(data))); source {
+	case mygo.ThemeLight, mygo.ThemeDark, mygo.ThemeSystem:
+		mygo.Theme.SetSource(source)
+	}
 }

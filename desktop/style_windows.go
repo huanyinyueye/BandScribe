@@ -228,6 +228,7 @@ const (
 	buttonTonal
 	buttonOutlined
 	buttonText
+	buttonDanger // filled in the error color, for what throws work away
 )
 
 // button is the text button of the component system: a pill led by an
@@ -252,11 +253,13 @@ func button(c *ui.Context, kind int, name, label string, large, disabled, loadin
 	case buttonText:
 		fg, bg = pal.primary, ui.Color{}
 		b.Padding(0, 12, 0, 12)
+	case buttonDanger:
+		fg, bg = pal.bg, pal.err
 	}
 	switch {
 	case disabled:
 		fg = pal.text.Alpha(0.38)
-		if kind == buttonFilled || kind == buttonTonal {
+		if kind == buttonFilled || kind == buttonTonal || kind == buttonDanger {
 			bg = pal.text.Alpha(0.10)
 		}
 	case b.Pressed():

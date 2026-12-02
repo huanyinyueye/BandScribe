@@ -106,20 +106,14 @@ func (app *desktopApp) view(c *ui.Context) {
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(theme.Background).Children(func() {
 		app.rail(c)
 		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-			if app.err != "" {
-				ui.Row(c).Padding(10, 20, 10, 28).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icons["warn"]).Size(18, 18).TextColor(theme.Danger)
-					ui.Text(c, app.err).TextColor(theme.Danger).Grow(1).MinWidth(0)
-					iconButton(c, "close", "關閉訊息", false, func() { app.err = "" })
-				})
-				ui.Box(c).Height(1).Background(colorLine)
-			}
 			if isPanel(app.tab) {
 				app.panelView(c)
+				app.errorView(c)
 				app.noticeView(c)
 				return
 			}
 			defer app.noticeView(c)
+			defer app.errorView(c)
 			ui.Scroll(c.Key(app.tab)).Grow(1).Children(func() {
 				ui.Column(c).WidthPercent(100).MaxWidth(1060).Padding(28, 36).Gap(18).Children(func() {
 					ui.Column(c).Gap(4).Children(func() {

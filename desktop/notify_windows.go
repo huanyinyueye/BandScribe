@@ -278,3 +278,25 @@ func ringSVG(percent int, color string, width float64, track bool) *ui.SVG {
 	arcs[key] = svg
 	return svg
 }
+
+// errorView is the card that floats at the bottom of the page while app.err
+// is set, in place of a red bar across the top; it stays until closed.
+func (app *desktopApp) errorView(c *ui.Context) {
+	if app.err == "" {
+		return
+	}
+	box := ui.Row(c.Key("error")).MaxWidth(640).Padding(10, 10, 10, 14).Gap(12).Radius(20).
+		Background(pal.s3).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.32)).AlignItems(ui.Center).Label(app.err)
+	if isPanel(app.tab) {
+		box.AlignSelf(ui.Center).Margin(10, 24, 10, 24)
+	} else {
+		box.Absolute().Left(36).Right(36).Bottom(110)
+	}
+	box.Children(func() {
+		ui.Row(c).Size(36, 36).Radius(12).Background(pal.err.Alpha(0.2)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Icon(c, icons["warn"]).Size(20, 20).TextColor(pal.err)
+		})
+		ui.Text(c, app.err).FontSize(13).Grow(1).MinWidth(0)
+		iconButton(c, "close", "關閉訊息", false, func() { app.err = "" })
+	})
+}

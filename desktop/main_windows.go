@@ -41,6 +41,9 @@ func main() {
 		if logPath != "" {
 			message += "\r\n\r\n詳細記錄：" + logPath
 		}
+		// Run failed before or while MyGo opened a window, so none of our own
+		// dialogs can show: the system's message box is the only way left to say
+		// why. Backend failures after the window opens show in the app instead.
 		nativeMessage(0, "BandScribe 啟動失敗", message, 0x10)
 		os.Exit(1)
 	}

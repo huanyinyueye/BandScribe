@@ -208,21 +208,15 @@ func (app *desktopApp) confirmDraft(panel *mygo.WebView, action, projectID strin
 	if err == nil && dirty == false {
 		return true
 	}
-	message := "還有未儲存的改音或對齊。"
+	body := "審譜頁還有未儲存的改音或對齊，" + action + "會放棄這些草稿。"
 	if err != nil {
 		log.Printf("Check review draft: %v", err)
-		message = "無法確認樂譜是否還有未儲存的修改。"
+		body = "無法確認審譜頁是否還有未儲存的修改，" + action + "可能會放棄草稿。"
 	}
-	var confirmed bool
-	if app.ctx.Err() == nil {
-		mygo.RunOnMain(func() {
-			if app.ctx.Err() == nil {
-				confirmed = nativeMessage(app.window.NativeHandle(), "BandScribe",
-					fmt.Sprintf("%s\r\n\r\n選擇「確定」會放棄草稿並%s。", message, action), 0x131) == 1
-			}
-		})
-	}
-	return confirmed
+	return app.ask(dialogSpec{icon: "warn", title: "放棄未儲存的修改？", body: body, danger: true, actions: []dialogAction{
+		{label: "取消", kind: buttonText},
+		{icon: "trash", label: "放棄並" + action, kind: buttonFilled, danger: true},
+	}}) == 1
 }
 
 type panelBridge struct{ app *desktopApp }

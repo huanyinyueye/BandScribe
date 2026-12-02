@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { MutableRefObject } from 'react';
 import { api, BarInfo, CorrectionBar, CorrectionNote, CorrectionSave, NoteAccent, ScoreSummary } from '../shared/api';
 import { ChordSuggestionPreview } from './ChordSuggestionPreview';
 import { supportsChordReview } from './chordSuggestions';
@@ -98,12 +99,14 @@ const VW = 340, GUT = 26, PADR = 8, TOP = 20, SP = 20;
 const innerW = VW - GUT - PADR;
 
 export function CorrectionPanel({ projectId, active, guitars: tracks, trackId, setTrackId, bar, setBar, bars,
-  playheadBar, focus, onListen, onDirty, onSaved, onExported, cacheEpoch }: {
+  playheadBar, focus, onListen, onDirty, onSaved, onExported, cacheEpoch, history }: {
   projectId: string; active: boolean; guitars: ScoreSummary['tracks'];
   trackId: string | null; setTrackId: (id: string) => void; bar: number; setBar: (b: number) => void;
   bars: BarInfo[]; playheadBar: number | null; focus: EditorFocus | null;
   onListen: (bar: number) => void; onDirty: (bars: number) => void; onSaved: () => void; onExported: (path: string) => void;
   cacheEpoch?: number;
+  // Ctrl+Z / Ctrl+Y walk the unsaved draft first; they report false when there is nothing left to walk here.
+  history?: MutableRefObject<{ undo: () => boolean; redo: () => boolean } | null>;
 }) {
   const [cache, setCache] = useState<Record<string, CorrectionBar>>({});
   const [edits, setEdits] = useState<Record<string, BarEdit>>({});
@@ -123,6 +126,18 @@ export function CorrectionPanel({ projectId, active, guitars: tracks, trackId, s
   const requests = useRef(new Map<string, object>());
   const draftSnapshot = useRef(edits);
   draftSnapshot.current = edits;
+  const past = useRef<Record<string, BarEdit>[]>([]);
+  const future = useRef<Record<string, BarEdit>[]>([]);
+  const remember = () => { past.current.push(draftSnapshot.current); future.current = []; };
+  const walk = (from: typeof past, to: typeof past) => {
+    const previous = from.current.pop();
+    if (!previous || saving) return false;
+    to.current.push(draftSnapshot.current);
+    setEdits(previous);
+    setSel(null);
+    return true;
+  };
+  if (history) history.current = { undo: () => walk(past, future), redo: () => walk(future, past) };
 
   const key = trackId != null ? keyOf(trackId, bar) : null;
   const data = key ? cache[key] : undefined;
@@ -249,6 +264,7 @@ export function CorrectionPanel({ projectId, active, guitars: tracks, trackId, s
 
   const putEdit = (fn: (e: BarEdit) => BarEdit) => {
     if (!key || !data || saving || requests.current.has(key)) return;
+    remember();
     setEdits((all) => ({ ...all, [key]: { ...fn(all[key] ?? EMPTY), baseline: data } }));
   };
   const update = (it: Item, patch: Partial<Draft>) => {
@@ -308,6 +324,7 @@ export function CorrectionPanel({ projectId, active, guitars: tracks, trackId, s
   };
   const revertBar = () => {
     if (!key) return;
+    if (!isEmpty(edits[key])) remember();
     setEdits((all) => { const next = { ...all }; delete next[key]; return next; });
     setSel(null);
     setErr(key, null);
@@ -429,6 +446,8 @@ export function CorrectionPanel({ projectId, active, guitars: tracks, trackId, s
         }
         return next;
       });
+      // Saved drafts become a server revision; from here Ctrl+Z goes to the revision history.
+      past.current = []; future.current = [];
       setSel(null);
       setExported(null);
       onSaved();

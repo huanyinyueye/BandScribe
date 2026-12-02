@@ -348,13 +348,35 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .rr-low { font-size: 11.5px; color: var(--low); font-variant-numeric: tabular-nums; font-weight: 600; }
 .rail-msg { margin: 4px 14px; }
 
-.mix-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.mix-controls label { display: flex; align-items: center; gap: 4px; }
-.mix-track { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.mix-track strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.mix-track label { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; color: var(--muted); font-variant-numeric: tabular-nums; }
-.mix-track input { flex: 1; min-width: 0; accent-color: var(--accent); }
-.mix-track label span { width: 4ch; text-align: right; }
+/* Mixer rows in the track rail: recording, synth, then one per score track (colour bar on the left). */
+.mix-row, .trk-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); padding: 2px 0 6px; transition: opacity .2s; }
+.mix-row { grid-template-columns: 24px minmax(0, 1fr); align-items: center; column-gap: 6px; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line); }
+.mix-row .mix-ctl { grid-column: 1 / -1; padding: 0; }
+.mix-ic { color: var(--muted); display: grid; place-items: center; }
+.mix-src { font: inherit; font-weight: 500; min-width: 0; height: 26px; border: 0; background: transparent; color: var(--ink); cursor: pointer; padding: 0 2px; }
+.mix-head { display: flex; align-items: center; padding-right: 8px; margin-top: 4px; }
+.mix-head .rail-row { flex: 1; }
+.trk-row::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 8px; width: 3px; border-radius: 0 2px 2px 0; background: var(--tc); opacity: .85; }
+.trk-row.sel { background: var(--accent-soft); }
+.trk-row .rail-row.sel { background: none; }
+.trk-row.quiet .rail-row, .mix-row.quiet > :not(.mix-ctl):not(select) { opacity: .5; }
+.mix-ctl { display: flex; align-items: center; gap: 2px; padding: 0 10px 0 38px; }
+.mix-ctl .tbtn.sm { color: var(--faint); }
+.mix-ctl .tbtn.mute.on { color: #fff; background: var(--bad); }
+.mix-ctl .tbtn.solo.on { color: #1a1300; background: #f5c542; }
+.mix-vol { flex: 1; min-width: 0; height: 18px; margin-left: 4px; -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
+.mix-vol::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--tc, var(--accent)) var(--v), var(--line-2) var(--v)); }
+.mix-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%;
+  background: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: transform .15s; }
+.mix-vol:hover::-webkit-slider-thumb { transform: scale(1.25); }
+.flash { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 15; display: flex; align-items: center; gap: 8px;
+  padding: 8px 14px; border-radius: 10px; background: var(--ink); color: var(--bg); font-weight: 500; box-shadow: 0 10px 30px rgba(0,0,0,.35);
+  animation: flash-in .32s cubic-bezier(.34, 1.56, .64, 1), flash-out .3s ease-in 1.5s forwards; pointer-events: none; }
+.flash svg { color: var(--good); }
+.flash.warn svg { color: var(--warn); }
+@keyframes flash-in { from { opacity: 0; transform: translate(-50%, 10px) scale(.96); } }
+@keyframes flash-out { to { opacity: 0; transform: translate(-50%, 6px); } }
 
 .stage { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
 .stage-busy { position: absolute; top: 8px; right: 22px; z-index: 3; font-size: 12px; color: var(--faint); pointer-events: none; }
@@ -566,8 +588,8 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .timeline { height: 40px; }
 
 /* ---- Compact rail ---- */
-.ws-body { grid-template-columns: 176px minmax(0, 1fr); }
-.ws-body.has-insp { grid-template-columns: 176px minmax(0, 1fr) 340px; }
+.ws-body { grid-template-columns: 228px minmax(0, 1fr); }
+.ws-body.has-insp { grid-template-columns: 228px minmax(0, 1fr) 340px; }
 .ws-body.no-rail { grid-template-columns: minmax(0, 1fr); }
 .ws-body.no-rail.has-insp { grid-template-columns: minmax(0, 1fr) 340px; }
 .rail { padding: 6px 0 12px; gap: 1px; }
@@ -586,7 +608,7 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 /* ---- Narrow windows: the drawer floats over the score, the rail steps aside ---- */
 @media (max-width: 1100px) {
   .ws-body { position: relative; }
-  .ws-body.has-insp { grid-template-columns: 176px minmax(0, 1fr); }
+  .ws-body.has-insp { grid-template-columns: 228px minmax(0, 1fr); }
   .ws-body.no-rail.has-insp { grid-template-columns: minmax(0, 1fr); }
   .ws-body.has-insp > .insp { position: absolute; top: 0; right: 0; bottom: 0; width: min(340px, 92%); z-index: 20;
     box-shadow: -12px 0 32px rgba(0, 0, 0, 0.35); }

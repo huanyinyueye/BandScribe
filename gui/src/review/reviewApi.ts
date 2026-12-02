@@ -7,6 +7,7 @@ export type Review = ReviewVersion & {
   tracks: ScoreSummary['tracks'];
   bars: ScoreSummary['bars'];
   can_undo: boolean;
+  can_redo?: boolean;
   instruments: ReviewInstrument[];
   tunings: Tuning[];
   export_current: boolean;
@@ -30,7 +31,20 @@ export type RegionResult = ReviewVersion & {
   skipped_notes?: number; kept_manual?: number;
 };
 
+export type ScoreStep = ReviewVersion & { operation: string; can_undo: boolean; can_redo?: boolean };
+const scoreBase = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/review/score`;
+
 export const reviewApi = {
+  undo: (projectId: string, version: ReviewVersion) =>
+    request<ScoreStep>(`${scoreBase(projectId)}/undo`, json({ score_hash: version.score_hash, revision: version.revision })),
+  redo: (projectId: string, version: ReviewVersion) =>
+    request<ScoreStep>(`${scoreBase(projectId)}/redo`, json({ score_hash: version.score_hash, revision: version.revision })),
+  // Guitar Pro style paste: the notes of source bars over the bars from `first` of a track of the same kind.
+  pasteBars: (projectId: string, version: ReviewVersion, paste: {
+    track_id: string; source_track_id: string; source_first: number; source_last: number; first: number;
+  }) => request<ScoreStep>(`${scoreBase(projectId)}/edit`, json({
+    score_hash: version.score_hash, revision: version.revision, operation: 'paste-track-bars', options: paste,
+  })),
   load: (projectId: string, signal?: AbortSignal) =>
     request<Review>(`/api/projects/${projectId}/review`, { signal }),
   exportScore: (projectId: string, version: ReviewVersion, format: 'gp' | 'gp5' | 'midi' | 'musicxml') =>

@@ -114,11 +114,22 @@ function updateNotation(at: alphaTab.AlphaTabApi, mode: StaffMode, tracks: reado
 
 // tx = this run's transcription, fixed = the last exported corrected .gp, ref = the user's reference score.
 type View = 'tx' | 'fixed' | 'ref';
-type Panel = 'edit' | 'region' | 'align' | 'song' | 'marks' | 'mix' | 'practice' | 'export';
-const PANEL_TITLES: Record<Panel, string> = { edit: '改音', region: '選區', align: '對齊', song: '樂曲', marks: '奏法與記號', mix: '混音', practice: '練習', export: '匯出' };
+type Panel = 'edit' | 'region' | 'align' | 'song' | 'marks' | 'practice' | 'export';
+const PANEL_TITLES: Record<Panel, string> = { edit: '改音', region: '選區', align: '對齊', song: '樂曲', marks: '奏法與記號', practice: '練習', export: '匯出' };
+// The mixer lives in the track rail, as in Guitar Pro: each score track (synth) has volume, mute and solo,
+// and the recording (original or a stem) has its own row. With a recording the recording keeps the clock
+// and the synth, when on, follows it; `solo: 'rec'` keeps only the recording.
 type TrackMix = { muted?: boolean; volume?: number };
-type Mix = { followVisible: boolean; solo: number | null; tracks: Record<number, TrackMix> };
-const DEFAULT_MIX: Mix = { followVisible: true, solo: null, tracks: {} };
+type Mix = { followVisible: boolean; solo: number | 'rec' | null; tracks: Record<number, TrackMix>; rec: TrackMix; synth: TrackMix };
+const DEFAULT_MIX: Mix = { followVisible: true, solo: null, tracks: {}, rec: {}, synth: { muted: true } };
+const gain = (mix: TrackMix) => (mix.muted ? 0 : (mix.volume ?? 100) / 100);
+// The synth may lag or lead the recording by this much before it is moved back under the recording.
+const FOLLOW_SLACK = 0.12;
+// How well the synth keeps up with the recording, readable from the page for checks (window.__bsFollow).
+const followStats = { samples: 0, seeks: 0, maxDrift: 0 };
+(window as unknown as { __bsFollow: typeof followStats }).__bsFollow = followStats;
+type Clip = { trackId: string; kind: string; name: string; first: number; last: number };
+type Flash = { text: string; tone?: 'warn'; seq: number };
 type Low = { tick: number; track: number };
 type Range = { startTick: number; endTick: number };
 type RefInfo = { meters: [number, number][]; tempo: number };
@@ -264,6 +275,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const refInput = useRef<HTMLInputElement>(null);
   const atRef = useRef<alphaTab.AlphaTabApi | null>(null);
   const curTick = useRef(0);
+  const synthTick = useRef(0);
+  const followRef = useRef(false);
+  const correctionHistory = useRef<{ undo: () => boolean; redo: () => boolean } | null>(null);
+  const nextRange = useRef<[number, number] | null>(null);
   const pendingSeek = useRef(0);
   const lastBar = useRef(-1);
   const focusSeq = useRef(0);
@@ -525,7 +540,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     at.playerReady.on(() => setPlayerReady(true));
     at.playerStateChanged.on((e: any) => { if (sourceRef.current === 'synth') setPlaying(e.state === 1); });
     at.playerPositionChanged.on((e) => {
-      if (sourceRef.current !== 'synth') return;
+      if (sourceRef.current !== 'synth') { synthTick.current = e.currentTick; return; }
       curTick.current = e.currentTick;
       if (scoreOnly || viewRef.current === 'ref') {
         setSheetTick(e.currentTick);
@@ -632,7 +647,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     if (!at?.score || !playerReady || !scoreReady) return;
     const all = at.score.tracks;
     at.changeTrackSolo(all, false);
-    const audible = mix.solo == null ? (mix.followVisible ? visible : null) : [mix.solo];
+    const audible = typeof mix.solo === 'number' ? [mix.solo] : mix.followVisible ? visible : null;
     if (audible?.length) at.changeTrackSolo(audible.map((index) => all[index]).filter(Boolean), true);
     for (const track of all) {
       const settings = mix.tracks[track.index];
@@ -641,6 +656,15 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     }
     at.metronomeVolume = metronome ? 0.7 : 0;
   }, [visible, playerReady, scoreReady, tracks, mix, metronome]);
+
+  const [clip, setClip] = useState<Clip | null>(null);
+  const [flash, setFlash] = useState<Flash | null>(null);
+  const notify = useCallback((text: string, tone?: 'warn') => setFlash((f) => ({ text, tone, seq: (f?.seq ?? 0) + 1 })), []);
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => setFlash(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
 
   useEffect(() => { if (atRef.current) atRef.current.playbackSpeed = speed; }, [speed, playerReady]);
   useEffect(() => { if (atRef.current) atRef.current.isLooping = loop; }, [loop, playerReady]);
@@ -665,7 +689,15 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           const tick = secToTick(m, el.currentTime);
           curTick.current = tick;
           const at = atRef.current;
-          if (at) {
+          if (at && followRef.current) {
+            // The synth plays along: start it, and move it back under the recording when it drifts.
+            if (at.playerState !== alphaTab.synth.PlayerState.Playing) { at.tickPosition = tick; at.play(); }
+            else {
+              const drift = Math.abs(tickToSec(m, synthTick.current) - el.currentTime);
+              followStats.samples++; followStats.maxDrift = Math.max(followStats.maxDrift, drift);
+              if (drift > FOLLOW_SLACK * Math.max(1, speed)) { followStats.seeks++; at.tickPosition = tick; }
+            }
+          } else if (at) {
             at.tickPosition = tick;
             // alphaTab only reports played beats for its own synth, so follow the recording's bar here.
             const bar = barAtTick(m, tick);
@@ -680,9 +712,20 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [playing, source]);
+  }, [playing, source, speed]);
 
   const sheetOnly = scoreOnly || view === 'ref';
+  const recGain = typeof reviewMix.solo === 'number' ? 0 : gain(reviewMix.rec);
+  const synthFollows = !sheetOnly && source !== 'synth' && playerReady && scoreReady
+    && reviewMix.solo !== 'rec' && !reviewMix.synth.muted;
+  followRef.current = synthFollows;
+  useEffect(() => { if (audio.current) audio.current.volume = recGain; }, [recGain, audioSrc]);
+  useEffect(() => {
+    const at = atRef.current;
+    if (!at || !playerReady) return;
+    at.masterVolume = sheetOnly || source === 'synth' ? (mix.synth.volume ?? 100) / 100 : synthFollows ? gain(reviewMix.synth) : 0;
+    if (!synthFollows && !sheetOnly && source !== 'synth') at.pause();
+  }, [synthFollows, sheetOnly, source, mix.synth.volume, reviewMix.synth, playerReady]);
   const playbackBars = sheetOnly && !referencePlaybackBlocked ? sheetPlayback?.bars : undefined;
   const playbackStarts = useMemo(() => playbackBars?.map((bar) => bar.start) ?? [], [playbackBars]);
   const playingBar = playbackBars?.[lastAtOrBefore(playbackStarts, sheetTick)];
@@ -801,7 +844,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       // The reference has its own timeline; only its synth playback is meaningful.
       if (sourceRef.current !== 'synth') recSource.current = sourceRef.current;
       setSource('synth');
-      if (panel !== 'export' && panel !== 'mix') setPanel(null);
+      if (panel !== 'export') setPanel(null);
       setVisible(null);
     } else if (view === 'ref') {
       setSource(recSource.current);
@@ -974,13 +1017,24 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
 
   // Guitar Pro style keys: Space plays/pauses, L loops, ←/→ step a bar (the note editor keeps the arrows),
   // Home returns to the start, [ and ] step the speed, M toggles the metronome, A adds an anchor while aligning.
+  // Ctrl+C / Ctrl+V copy and paste the selected bars of a track, Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo.
   const keyActions = useRef({ stepBar, stop, changeSpeed, speed });
   keyActions.current = { stepBar, stop, changeSpeed, speed };
+  const editKeys = useRef<{ undo: () => void; redo: () => void; copy: () => void; paste: () => void } | null>(null);
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A'].includes(tag)) return;
+      if (tag && ['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.defaultPrevented && editKeys.current) {
+        const key = e.key.toLowerCase(), edit = editKeys.current;
+        if (key === 'z' && !e.shiftKey) { e.preventDefault(); edit.undo(); }
+        else if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); edit.redo(); }
+        else if (key === 'c' && !window.getSelection()?.toString()) { e.preventDefault(); edit.copy(); }
+        else if (key === 'v') { e.preventDefault(); edit.paste(); }
+        return;
+      }
+      if (tag && ['BUTTON', 'A'].includes(tag)) return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       const keys = keyActions.current;
       const editing = panelRef.current === 'edit';
@@ -1074,9 +1128,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     if (viewRef.current !== 'ref') {
       const seconds = sourceRef.current === 'synth' ? time : audio.current?.currentTime ?? time;
       restoreReview.current = {
-        seconds, bars: rangeBars, sheetTick: sheetOnly ? atRef.current?.tickPosition ?? sheetTick : null,
+        seconds, bars: nextRange.current ?? rangeBars, sheetTick: sheetOnly ? atRef.current?.tickPosition ?? sheetTick : null,
         sheetRange: sheetOnly ? rangeRef.current : null,
       };
+      nextRange.current = null;
       pauseAll();
       setView(version);
     }
@@ -1127,6 +1182,64 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     } finally {
       setReviewBusy(false);
     }
+  };
+
+  // The bars a copy or paste works on: the selected range, else the clicked bar, else the playhead's bar.
+  const pickedBars = (): [number, number] => rangeBars ? [rangeBars[0] - 1, rangeBars[1] - 1]
+    : selTick != null ? [corrBar, corrBar] : [barIdx, barIdx];
+  const barsText = (first: number, last: number) => (first === last ? `第 ${first + 1} 小節` : `第 ${first + 1}–${last + 1} 小節`);
+  const editBlocked = () => {
+    if (isRef) { notify('參考譜不能修改', 'warn'); return true; }
+    if (!review || reviewBusy) return true;
+    if (corrDirty > 0) { notify('先儲存或還原改音草稿', 'warn'); return true; }
+    return false;
+  };
+  const copyBars = () => {
+    if (isRef || !review) return;
+    if (!editTrack) { notify('先在左側選一條軌道', 'warn'); return; }
+    const [first, last] = pickedBars();
+    setClip({ trackId: editTrack.id, kind: editTrack.kind, name: editTrack.name, first, last });
+    notify(`已複製 ${editTrack.name} ${barsText(first, last)}`);
+  };
+  const pasteBars = async () => {
+    if (!clip) { notify('還沒有複製小節', 'warn'); return; }
+    if (editBlocked() || !review) return;
+    if (!editTrack) { notify('先在左側選一條軌道', 'warn'); return; }
+    if (editTrack.kind !== clip.kind) { notify(`${clip.name} 的小節只能貼到同類型的軌道`, 'warn'); return; }
+    const first = pickedBars()[0], last = first + clip.last - clip.first;
+    if (last >= review.bars.length) { notify('貼上的範圍超出樂譜結尾', 'warn'); return; }
+    setReviewBusy(true);
+    try {
+      await reviewApi.pasteBars(pid, review, { track_id: editTrack.id, source_track_id: clip.trackId,
+        source_first: clip.first, source_last: clip.last, first });
+      nextRange.current = [first + 1, last + 1];
+      await refreshEditedScore(undefined, true);
+      notify(`已貼上到 ${editTrack.name} ${barsText(first, last)}`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '貼上失敗', 'warn');
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+  const stepHistory = async (kind: 'undo' | 'redo') => {
+    // An unsaved note edit is undone in the note editor first, as one more step of the same history.
+    if (correctionHistory.current?.[kind]()) return;
+    if (editBlocked() || !review) return;
+    if (kind === 'undo' ? !review.can_undo : !review.can_redo) { notify(kind === 'undo' ? '沒有可以復原的修改' : '沒有可以重做的修改', 'warn'); return; }
+    setReviewBusy(true);
+    try {
+      await reviewApi[kind](pid, review);
+      await refreshEditedScore(undefined, true);
+      notify(kind === 'undo' ? '已復原' : '已重做');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '無法復原', 'warn');
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+  editKeys.current = isRef ? null : {
+    undo: () => void stepHistory('undo'), redo: () => void stepHistory('redo'),
+    copy: copyBars, paste: () => void pasteBars(),
   };
 
   const regionBoundaries = (first: number, last: number) => {
@@ -1248,6 +1361,8 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           <button className={`tbtn ${loop ? 'on' : ''}`} onClick={loopClick} aria-pressed={loop}
             disabled={!scoreReady || referencePlaybackBlocked || (source === 'synth' && !playerReady)}
             aria-label="循環" title={range ? '循環這段範圍（L）' : '循環目前小節（L）'}><I.loop /></button>
+          <button className={`tbtn ${metronome ? 'on' : ''}`} onClick={() => setMetronome((on) => !on)} aria-pressed={metronome}
+            aria-label="節拍器" title="節拍器（M）"><I.metronome /></button>
         </div>
 
         <div className="pos" aria-live="off">
@@ -1268,20 +1383,23 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
         </div>
 
         <div className="tgroup">
-          <label className="tfield bare" title="播放來源">
-            <I.headphones />
-            <select aria-label="播放來源" value={source} disabled={isRef || scoreOnly} onChange={(e) => changeSource(e.target.value)}>
-              {!isRef && !scoreOnly && <option value="input">原曲</option>}
-              {!isRef && !scoreOnly && stemNames.map((n) => <option key={n} value={n}>{sourceLabel(n)}</option>)}
-              <option value="synth">{referencePlaybackBlocked ? '僅供預覽' : playerReady ? '合成音' : '合成音載入中'}</option>
-            </select>
-          </label>
           <select className="tselect bare" aria-label="播放速度" title="播放速度：[ 慢一級、] 快一級" value={speed} onChange={(e) => changeSpeed(Number(e.target.value))}>
             {(SPEEDS.includes(speed) ? SPEEDS : [...SPEEDS, speed].sort((a, b) => a - b))
               .map((s) => <option key={s} value={s}>
                 {baseBpm ? `${Math.round(baseBpm * s)} BPM · ${Math.round(s * 100)}%` : `${Math.round(s * 100)}%`}</option>)}
           </select>
         </div>
+
+        {!isRef && <div className="tgroup">
+          <button className="tbtn" onClick={() => void stepHistory('undo')} disabled={reviewBusy || !review}
+            aria-label="復原" title="復原（Ctrl+Z）"><I.undo /></button>
+          <button className="tbtn" onClick={() => void stepHistory('redo')} disabled={reviewBusy || !review}
+            aria-label="重做" title="重做（Ctrl+Y）"><I.redo /></button>
+          <button className="tbtn" onClick={copyBars} disabled={!review} aria-label="複製小節"
+            title="複製選取的小節（Ctrl+C）"><I.copy /></button>
+          <button className="tbtn" onClick={() => void pasteBars()} disabled={reviewBusy || !review || !clip} aria-label="貼上小節"
+            title={clip ? `貼上 ${clip.name} ${barsText(clip.first, clip.last)}（Ctrl+V）` : '貼上（Ctrl+V）'}><I.paste /></button>
+        </div>}
 
         <span className="spacer" />
 
@@ -1328,8 +1446,6 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
             onClick={() => togglePanel('song')} title="樂曲：移調、調弦、和弦與歌詞" aria-label="樂曲"><I.song /></button>
           <button className={`tbtn ${panel === 'marks' ? 'on' : ''}`} aria-pressed={panel === 'marks'} disabled={isRef}
             onClick={() => togglePanel('marks')} title="奏法與記號：推弦、滑音、力度、鼓的奏法" aria-label="奏法與記號"><I.note /></button>
-          <button className={`tbtn ${panel === 'mix' ? 'on' : ''}`} aria-pressed={panel === 'mix'}
-            onClick={() => togglePanel('mix')} title="混音：各軌音量" aria-label="混音"><I.sliders /></button>
           <button className={`tbtn ${panel === 'practice' ? 'on' : ''}`} aria-pressed={panel === 'practice'}
             onClick={() => togglePanel('practice')} title="練習：預備拍、速度訓練、調音器" aria-label="練習"><I.practice /></button>
           <button className={`tbtn ${panel === 'export' ? 'on' : ''}`} aria-pressed={panel === 'export'}
@@ -1349,7 +1465,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           (el as any).preservesPitch = true;
           el.currentTime = Math.min(pendingSeek.current, el.duration || pendingSeek.current);
         }}
-        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+        onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); if (followRef.current) atRef.current?.pause(); }}
         onEnded={(e) => {
           const el = e.currentTarget;
           const m = mapRef.current, r = rangeRef.current;
@@ -1394,20 +1510,56 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
             onChange={(e) => void attach(e.target.files?.[0])} />
           {attachError && <div className="msg bad rail-msg" role="alert"><I.error />{attachError}</div>}
 
-          <button className={`rail-row ${visible === null ? 'sel' : ''}`} aria-pressed={visible === null} onClick={() => show(null)}
-            title={`全部軌道（${tracks.length} 軌）`}>
-            <I.layers /><span className="rr-name">全部軌道</span>
-          </button>
+          {!isRef && !scoreOnly && <div className={`mix-row rec ${recGain === 0 || source === 'synth' ? 'quiet' : ''}`}>
+            <span className="mix-ic" title="錄音"><I.wave /></span>
+            <select className="mix-src" aria-label="錄音來源" title="錄音來源" value={source} onChange={(e) => changeSource(e.target.value)}>
+              <option value="input">原曲</option>
+              {stemNames.map((n) => <option key={n} value={n}>{sourceLabel(n)}</option>)}
+              <option value="synth">不播錄音</option>
+            </select>
+            {source !== 'synth' && <MixButtons mix={reviewMix.rec} solo={reviewMix.solo === 'rec'} name="錄音"
+              onMute={() => setReviewMix((m) => ({ ...m, rec: { ...m.rec, muted: !m.rec.muted } }))}
+              onSolo={() => setReviewMix((m) => ({ ...m, solo: m.solo === 'rec' ? null : 'rec' }))}
+              onVolume={(volume) => setReviewMix((m) => ({ ...m, rec: { ...m.rec, volume, muted: false } }))} />}
+          </div>}
+          {!sheetOnly && source !== 'synth' && <div className={`mix-row synth ${synthFollows ? '' : 'quiet'}`}>
+            <span className="mix-ic" title="樂譜合成音"><I.note /></span>
+            <span className="rr-name" title={playerReady ? '樂譜合成音，跟著錄音播放' : '合成音載入中'}>合成音</span>
+            <MixButtons mix={reviewMix.synth} name="合成音"
+              onMute={() => setReviewMix((m) => ({ ...m, synth: { ...m.synth, muted: !m.synth.muted } }))}
+              onVolume={(volume) => setReviewMix((m) => ({ ...m, synth: { ...m.synth, volume, muted: false } }))} />
+          </div>}
+          <div className="mix-head">
+            <button className={`rail-row ${visible === null ? 'sel' : ''}`} aria-pressed={visible === null} onClick={() => show(null)}
+              title={`全部軌道（${tracks.length} 軌）`}>
+              <I.layers /><span className="rr-name">全部軌道</span>
+            </button>
+            <button className={`tbtn sm ${mix.followVisible ? 'on' : ''}`} aria-pressed={mix.followVisible}
+              onClick={() => setMix({ ...mix, followVisible: !mix.followVisible })}
+              title={mix.followVisible ? '只播放顯示的軌道（按一下改成全部）' : '播放全部軌道（按一下改成只播顯示的）'} aria-label="只播放顯示的軌道"><I.eye size={14} /></button>
+          </div>
           {tracks.map((t) => {
             const sel = visible?.length === 1 && visible[0] === t.index;
             const low = trackLow(t.name);
+            const settings = mix.tracks[t.index] ?? {};
+            const name = tracks.filter((o) => o.family === t.family).length > 1 ? t.name : familyLabel(t.family) || t.name;
+            const change = (value: TrackMix) => setMix((current) => ({
+              ...current, tracks: { ...current.tracks, [t.index]: { ...current.tracks[t.index], ...value } },
+            }));
+            const silent = settings.muted || (typeof mix.solo === 'number' && mix.solo !== t.index) || mix.solo === 'rec';
             return (
-              <button key={t.index} className={`rail-row ${sel ? 'sel' : ''} ${visible && visible.length > 1 && visible.includes(t.index) ? 'part' : ''}`}
-                aria-pressed={sel} onClick={() => show([t.index])} title={`${t.name}・${trackMeta(t)}`}>
-                {familyIcon(t.family)}
-                <span className="rr-name">{tracks.filter((o) => o.family === t.family).length > 1 ? t.name : familyLabel(t.family) || t.name}</span>
-                {low != null && <span className="rr-low" title="低信心音比例">{low}%</span>}
-              </button>
+              <div key={t.index} className={`trk-row ${sel ? 'sel' : ''} ${silent ? 'quiet' : ''}`} style={{ ['--tc' as string]: trackColor(t.index) }}>
+                <button className={`rail-row ${sel ? 'sel' : ''} ${visible && visible.length > 1 && visible.includes(t.index) ? 'part' : ''}`}
+                  aria-pressed={sel} onClick={() => show([t.index])} title={`${t.name}・${trackMeta(t)}`}>
+                  {familyIcon(t.family)}
+                  <span className="rr-name">{name}</span>
+                  {low != null && <span className="rr-low" title="低信心音比例">{low}%</span>}
+                </button>
+                <MixButtons mix={settings} solo={mix.solo === t.index} name={name}
+                  onMute={() => change({ muted: !settings.muted })}
+                  onSolo={() => setMix({ ...mix, solo: mix.solo === t.index ? null : t.index })}
+                  onVolume={(volume) => change({ volume, muted: false })} />
+              </div>
             );
           })}
         </aside>
@@ -1419,6 +1571,8 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           {!scoreReady && !loadError && (loadedUrl ? <div className="stage-busy" role="status"><Heartbeat size={18} />繪製中</div>
             : <div className="stage-skeleton"><ReviewSkeleton /></div>)}
           <div className="scorewrap" ref={wrap}><div className="page" ref={host} /></div>
+          {flash && <div key={flash.seq} className={`flash ${flash.tone ?? ''}`} role="status">
+            {flash.tone === 'warn' ? <I.warn /> : <I.check />}{flash.text}</div>}
         </div>
 
         <aside className="insp" hidden={!panel} aria-label="審譜工具">
@@ -1433,7 +1587,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               trackId={editorTrack} setTrackId={setCorrTrack} bar={corrBar} setBar={setCorrBar}
               bars={bars} playheadBar={scoreReady ? barIdx : null} focus={focus}
               onListen={listenBar} onDirty={setCorrDirty} onSaved={() => void refreshEditedScore()}
-              onExported={showEditedScore} />
+              onExported={showEditedScore} history={correctionHistory} />
           </div>
           <div className="insp-body" hidden={panel !== 'region'}>
             <div className="al">
@@ -1573,38 +1727,6 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
                 onSaved={() => { void refreshEditedScore(undefined, true); }} />
             </div> : <p className="al-state" role="status">{reviewError ?? (review ? '先在左側選一條軌道。' : '載入修訂譜…')}</p>}
           </div>
-          {panel === 'mix' && <div className="insp-body">
-            <section className="al" aria-label="樂譜混音">
-              {source !== 'synth' && <button className="btn" onClick={() => changeSource('synth')}>切換到樂譜合成音</button>}
-              <div className="mix-controls">
-                <label><input type="checkbox" checked={mix.followVisible}
-                  onChange={(event) => setMix({ ...mix, followVisible: event.target.checked })} />跟隨顯示的軌道</label>
-                <label><input type="checkbox" checked={metronome}
-                  onChange={(event) => setMetronome(event.target.checked)} />節拍器</label>
-                <button type="button" className="btn link" onClick={() => { setMix(DEFAULT_MIX); setMetronome(false); }}>重設</button>
-              </div>
-              {tracks.map((track) => {
-                const settings = mix.tracks[track.index];
-                const change = (value: TrackMix) => setMix((current) => ({
-                  ...current, tracks: { ...current.tracks, [track.index]: { ...current.tracks[track.index], ...value } },
-                }));
-                const name = track.name || `軌道 ${track.index + 1}`;
-                return <div className="mix-track" key={track.index} role="group" aria-label={name}>
-                  <strong title={name}>{name}</strong>
-                  <button type="button" className={`tbtn text ${settings?.muted ? 'on' : ''}`}
-                    aria-pressed={settings?.muted ?? false} onClick={() => change({ muted: !settings?.muted })}>靜音</button>
-                  <button type="button" className={`tbtn text ${mix.solo === track.index ? 'on' : ''}`}
-                    aria-pressed={mix.solo === track.index}
-                    onClick={() => setMix({ ...mix, solo: mix.solo === track.index ? null : track.index })}>獨奏</button>
-                  <label>
-                    <input type="range" min={0} max={100} value={settings?.volume ?? 100} aria-label={`${name}音量`}
-                      onChange={(event) => change({ volume: Number(event.target.value) })} />
-                    <span>{settings?.volume ?? 100}%</span>
-                  </label>
-                </div>;
-              })}
-            </section>
-          </div>}
           <div className="insp-body" hidden={panel !== 'practice'}>
             <SoundFontSetup onReady={() => atRef.current?.loadSoundFont('/api/soundfont/file', false)} />
             <PracticePanel countIn={countIn} onCountIn={setCountIn} playing={playing} hasRange={!!range} loop={loop}
@@ -1678,7 +1800,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           </>
         )}
         <span className="spacer" />
-        <span className="keys"><kbd>Space</kbd>播放<kbd>←</kbd><kbd>→</kbd>小節<kbd>[</kbd><kbd>]</kbd>速度<kbd>M</kbd>節拍器<kbd>L</kbd>循環{panel === 'align' && <><kbd>A</kbd>錨點</>}</span>
+        <span className="keys"><kbd>Space</kbd>播放<kbd>←</kbd><kbd>→</kbd>小節<kbd>[</kbd><kbd>]</kbd>速度<kbd>M</kbd>節拍器<kbd>L</kbd>循環{!isRef && <><kbd>Ctrl+C</kbd><kbd>V</kbd>複製貼上<kbd>Ctrl+Z</kbd><kbd>Y</kbd>復原重做</>}{panel === 'align' && <><kbd>A</kbd>錨點</>}</span>
       </div>
     </div>
   );
@@ -1790,4 +1912,22 @@ function Timeline({ wave, duration, barSecs, lows, anchors, range, span, time, o
       <div className="tl-head" style={{ left: pct(time) }} />
     </div>
   );
+}
+
+const TRACK_COLORS = ['#ff8a3d', '#f5c542', '#4fd1c5', '#a78bfa', '#5b8cff', '#ff6b9a', '#7bd88f', '#e0a86b'];
+const trackColor = (index: number) => TRACK_COLORS[index % TRACK_COLORS.length];
+
+function MixButtons({ mix, solo, name, onMute, onSolo, onVolume }: {
+  mix: TrackMix; solo?: boolean; name: string; onMute: () => void; onSolo?: () => void; onVolume: (volume: number) => void;
+}) {
+  const volume = mix.muted ? 0 : mix.volume ?? 100;
+  return <div className="mix-ctl" role="group" aria-label={`${name}混音`}>
+    <button type="button" className={`tbtn sm mute ${mix.muted ? 'on' : ''}`} aria-pressed={!!mix.muted} onClick={onMute}
+      title={mix.muted ? `取消靜音：${name}` : `靜音：${name}`} aria-label={`靜音 ${name}`}>{mix.muted ? <I.mute size={14} /> : <I.speaker size={14} />}</button>
+    {onSolo && <button type="button" className={`tbtn sm solo ${solo ? 'on' : ''}`} aria-pressed={!!solo} onClick={onSolo}
+      title={`獨奏：${name}`} aria-label={`獨奏 ${name}`}><I.headphones size={14} /></button>}
+    <input type="range" className="mix-vol" min={0} max={100} value={volume} aria-label={`${name}音量`}
+      title={`${name}音量 ${volume}%`} style={{ ['--v' as string]: `${volume}%` }}
+      onChange={(event) => onVolume(Number(event.target.value))} />
+  </div>;
 }

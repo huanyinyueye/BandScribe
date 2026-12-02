@@ -50,6 +50,8 @@ type desktopApp struct {
 	queueProfile string
 
 	models        *setupInfo
+	prepareTotal  int64    // bytes the current preparation downloads
+	prepareIDs    []string // models the current preparation covers
 	modelProfile  string
 	modelLoading  bool
 	modelError    string

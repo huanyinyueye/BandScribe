@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"gopkg.in/yaml.v3"
 )
@@ -97,7 +99,7 @@ func (registry *Registry) Ensure(ctx context.Context, id string) (map[string]Wei
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		weight, err := ensure(ctx, dir, file, entry.Gated)
+		weight, err := ensure(ctx, dir, file, entry.Gated, receiving(id))
 		if err != nil {
 			return nil, fmt.Errorf("%s/%s: %w", id, file.Name, err)
 		}
@@ -106,7 +108,30 @@ func (registry *Registry) Ensure(ctx context.Context, id string) (map[string]Wei
 	return weights, nil
 }
 
-func ensure(ctx context.Context, dir string, spec File, gated bool) (Weight, error) {
+var downloads sync.Map // model ID -> *atomic.Int64
+
+func receiving(id string) *atomic.Int64 {
+	counter, _ := downloads.LoadOrStore(id, new(atomic.Int64))
+	return counter.(*atomic.Int64)
+}
+
+// Receiving reports how many bytes of the file of model id being downloaded
+// now have arrived; 0 when none is downloading.
+func Receiving(id string) int64 {
+	if counter, ok := downloads.Load(id); ok {
+		return counter.(*atomic.Int64).Load()
+	}
+	return 0
+}
+
+type countingWriter struct{ count *atomic.Int64 }
+
+func (writer countingWriter) Write(data []byte) (int, error) {
+	writer.count.Add(int64(len(data)))
+	return len(data), nil
+}
+
+func ensure(ctx context.Context, dir string, spec File, gated bool, received *atomic.Int64) (Weight, error) {
 	if !filepath.IsLocal(spec.Name) || filepath.Base(spec.Name) != spec.Name {
 		return Weight{}, errors.New("invalid model filename")
 	}
@@ -160,7 +185,9 @@ func ensure(ctx context.Context, dir string, spec File, gated bool) (Weight, err
 	if spec.Size > 0 {
 		body = io.LimitReader(body, spec.Size+1)
 	}
-	written, err := io.Copy(io.MultiWriter(part, digest), body)
+	received.Store(0)
+	defer received.Store(0)
+	written, err := io.Copy(io.MultiWriter(part, digest, countingWriter{received}), body)
 	if closeErr := part.Close(); err == nil {
 		err = closeErr
 	}

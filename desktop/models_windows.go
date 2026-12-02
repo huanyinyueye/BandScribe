@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"time"
 
 	"bandscribe/internal/pipeline"
 	"github.com/egoist/mygo"
@@ -31,16 +33,43 @@ func (app *desktopApp) loadModels(profile string) {
 	})
 }
 
-func (app *desktopApp) prepareModels(models []pipeline.SetupModel) {
+// prepareModels downloads and converts models one by one, then calls then
+// (if any) once all of them are ready.
+func (app *desktopApp) prepareModels(models []pipeline.SetupModel, then func()) {
 	if len(models) == 0 || app.cancelPrepare != nil || app.job.active() || app.queueActive != nil || app.busy {
 		return
 	}
 	profile := app.modelProfile
 	ctx, cancel := context.WithCancel(app.ctx)
 	app.cancelPrepare, app.preparing, app.modelError, app.modelNotice = cancel, models[0].ID, "", ""
+	app.prepareTotal, app.prepareIDs = 0, nil
+	for _, model := range models {
+		app.prepareTotal += model.DownloadBytes
+		app.prepareIDs = append(app.prepareIDs, model.ID)
+	}
 	if app.verified == nil {
 		app.verified = make(map[string]bool)
 	}
+	// Byte progress: the setup listing reports the file arriving now.
+	app.background(func() {
+		ticker := time.NewTicker(700 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			result, err := apiJSON[setupInfo](ctx, app.api, http.MethodGet, setupRoute(profile), nil)
+			if err == nil {
+				app.update(func() {
+					if ctx.Err() == nil {
+						app.models = &result
+					}
+				})
+			}
+		}
+	})
 	app.background(func() {
 		defer cancel()
 		var failure error
@@ -66,6 +95,9 @@ func (app *desktopApp) prepareModels(models []pipeline.SetupModel) {
 				app.modelNotice = "已停止準備。已完成的模型會保留。"
 			case failure == nil:
 				app.modelNotice = "模型已準備完成。"
+				if then != nil {
+					then()
+				}
 			case strings.Contains(failure.Error(), "accept the model licence"):
 				app.modelError = "MuScriptor 需要 Hugging Face 模型授權及讀取權杖。可先用基本模型轉譜。"
 			default:
@@ -73,6 +105,87 @@ func (app *desktopApp) prepareModels(models []pipeline.SetupModel) {
 			}
 		})
 	})
+}
+
+// songModels lists the basic models the song card's mode still lacks, once
+// their state for that mode is known.
+func (app *desktopApp) songModels() (missing []pipeline.SetupModel, bytes int64, known bool) {
+	if app.models == nil || app.models.Profile != app.config.Profile {
+		return nil, 0, false
+	}
+	for _, model := range app.models.Models {
+		if !model.Gated && !model.Cached {
+			missing = append(missing, model)
+			bytes += model.DownloadBytes
+		}
+	}
+	return missing, bytes, true
+}
+
+// followSongProfile keeps the model state on hand for the mode the song card
+// will run.
+func (app *desktopApp) followSongProfile() {
+	if app.api == nil || app.cancelPrepare != nil || app.config.Profile == "" || app.modelLoading {
+		return
+	}
+	if app.modelProfile != app.config.Profile || (app.models == nil && app.modelError == "") {
+		app.modelProfile = app.config.Profile
+		app.loadModels(app.modelProfile)
+	}
+}
+
+// prepareProgress is how far the current preparation has come, 0–1, and the
+// model it is on.
+func (app *desktopApp) prepareProgress() (float64, string) {
+	name := app.preparing
+	var remaining int64
+	if app.models != nil {
+		for _, model := range app.models.Models {
+			if model.ID == app.preparing {
+				name = model.Name
+			}
+			if slices.Contains(app.prepareIDs, model.ID) && !model.Cached {
+				remaining += max(0, model.DownloadBytes-model.Receiving)
+			}
+		}
+	}
+	if app.prepareTotal <= 0 {
+		return 1, name
+	}
+	return 1 - float64(remaining)/float64(app.prepareTotal), name
+}
+
+// songModelsView stands in for the start button while the song's models
+// download, and says what went wrong when they could not.
+func (app *desktopApp) songModelsView(c *ui.Context) bool {
+	theme := c.Theme()
+	if app.preparing != "" {
+		progress, name := app.prepareProgress()
+		ui.Column(c).Gap(10).Children(func() {
+			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Image(c, ringSVG(int(progress*100), "#4f8bff", 9, true)).Size(26, 26)
+				ui.Text(c, fmt.Sprintf("%.0f%%", progress*100)).FontSize(22).FontWeight(300)
+				text := "正在下載 " + name
+				if progress >= 1 {
+					text = "正在準備 " + name
+				}
+				ui.Text(c, text).TextColor(theme.TextMuted).MinWidth(0).TruncateMiddle()
+				ui.Box(c).Grow(1)
+				ui.Text(c, modelSize(int64(progress*float64(app.prepareTotal)))+" / "+modelSize(app.prepareTotal)).
+					FontSize(13).TextColor(theme.TextMuted)
+				iconButton(c, "close", "停止下載", false, app.cancelPrepare)
+			})
+			ui.Progress(c, progress).Label("模型下載進度")
+		})
+		return true
+	}
+	if app.modelError != "" {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icons["warn"]).Size(18, 18).TextColor(theme.Danger)
+			ui.Text(c, app.modelError).TextColor(theme.Danger).Grow(1).MinWidth(0)
+		})
+	}
+	return false
 }
 
 func modelSize(bytes int64) string {
@@ -129,7 +242,7 @@ func (app *desktopApp) modelsView(c *ui.Context) {
 			if missing > 0 {
 				label = "下載並安裝基本模型（" + modelSize(missing) + "）"
 			}
-			actionButton(c, "export", label, true, disabled, func() { app.prepareModels(pending) })
+			actionButton(c, "export", label, true, disabled, func() { app.prepareModels(pending, nil) })
 		}
 		if app.cancelPrepare != nil {
 			actionButton(c, "close", "停止準備", false, false, app.cancelPrepare)
@@ -186,7 +299,7 @@ func (app *desktopApp) modelRow(c *ui.Context, model pipeline.SetupModel, option
 			if !model.Cached {
 				label = "下載（" + modelSize(model.DownloadBytes) + "）"
 			}
-			actionButton(c, "check", label, false, disabled, func() { app.prepareModels([]pipeline.SetupModel{model}) }).
+			actionButton(c, "check", label, false, disabled, func() { app.prepareModels([]pipeline.SetupModel{model}, nil) }).
 				Label(label + " " + model.Name)
 		}
 	})

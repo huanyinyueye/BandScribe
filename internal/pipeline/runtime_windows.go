@@ -125,6 +125,7 @@ type SetupModel struct {
 	Name          string `json:"name"`
 	Bytes         int64  `json:"bytes"`
 	DownloadBytes int64  `json:"download_bytes"`
+	Receiving     int64  `json:"receiving"` // bytes of the file downloading now
 	Cached        bool   `json:"cached"`
 	Gated         bool   `json:"gated"`
 }
@@ -167,6 +168,7 @@ func (rt *Runtime) SetupModels(profile string) ([]SetupModel, error) {
 				model.DownloadBytes += file.Size
 			}
 		}
+		model.Receiving = models.Receiving(id)
 		result = append(result, model)
 	}
 	return result, nil

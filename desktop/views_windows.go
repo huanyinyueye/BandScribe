@@ -450,20 +450,44 @@ func (app *desktopApp) importProjectView(c *ui.Context) {
 				ui.Text(c, *job.Error).TextColor(theme.Danger).Grow(1).MinWidth(0)
 			})
 		}
-		app.projectSettings(c, app.busy)
+		app.projectSettings(c, app.busy || app.preparing != "")
+		app.followSongProfile()
+		if app.songModelsView(c) {
+			return
+		}
+		missing, bytes, known := app.songModels()
 		ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
-			label := "開始轉譜"
+			label, start := "開始轉譜", app.startRun
 			if project.hasResult() {
 				label = "重新轉譜"
 			}
-			actionButton(c, "transcribe", label, true, app.busy || len(app.config.Instruments) == 0, app.startRun)
+			if len(missing) > 0 {
+				// First run: fetch what this mode needs here, then go straight on.
+				label = fmt.Sprintf("下載模型並%s（%s）", label, modelSize(bytes))
+				start = func() { app.prepareModels(missing, app.startRun) }
+			}
+			actionButton(c, "transcribe", label, true, app.busy || (!known && app.modelError == "") || len(app.config.Instruments) == 0, start)
+			if app.modelError != "" {
+				if app.config.Profile != "lightweight" {
+					actionButton(c, "settings", "改用輕量模式", false, app.busy, func() {
+						next := app.info.defaults("lightweight")
+						next.Title, next.StemOverrides = app.config.Title, app.config.StemOverrides
+						app.config, app.modelError = next, ""
+					})
+				}
+				iconButton(c, "folder", "開啟模型資料夾，可手動放入模型檔", app.busy, func() {
+					desktopTask(app, func() (struct{}, error) {
+						return apiJSON[struct{}](app.ctx, app.api, http.MethodPost, "/api/models/open-folder", nil)
+					}, func(struct{}) {})
+				})
+			}
 			if app.rerun {
 				actionButton(c, "close", "取消", false, false, func() { app.rerun = false })
 			}
 			if len(app.config.Instruments) == 0 {
 				muted(c, "至少選一種樂器")
 			} else if !project.hasResult() {
-				hint(c, "首次轉譜會自動下載模型。請確認你有權處理音檔，預設模型僅供非商業使用。")
+				hint(c, "請確認你有權處理音檔。預設模型僅供非商業使用。")
 			}
 		})
 	}

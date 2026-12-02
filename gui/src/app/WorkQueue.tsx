@@ -4,6 +4,7 @@ import { I } from '../shared/icons';
 import { isWorkFinished } from './useWorkQueue';
 import type { WorkQueueState } from './useWorkQueue';
 import './WorkQueue.css';
+import { Hint } from '../shared/Hint';
 
 const STATUS_LABEL = {
   waiting: '等待處理', uploading: '匯入音檔中', checking: '檢查既有結果中', starting: '送出轉譜工作中',
@@ -39,9 +40,7 @@ export function WorkQueue({ queue, config, onOpenProject }: Props) {
     <section className="work-queue" aria-labelledby="work-queue-title">
       <div className="view-h work-queue-header">
         <div>
-          <h1 id="work-queue-title">批次轉譜</h1>
-          <p className="muted">可選取多個 MP3、WAV 或 FLAC。切換頁面後會繼續依序轉譜。</p>
-          <p className="muted">同一音檔已有可用樂譜時，會沿用樂譜與修訂。即使後來的重跑取消或失敗，仍可直接開啟審譜。</p>
+          <h1 id="work-queue-title">批次轉譜 <Hint text="可選取多個 MP3、WAV 或 FLAC，切換頁面後會繼續依序轉譜。同一音檔已有可用樂譜時，會沿用樂譜與修訂；即使後來的重跑取消或失敗，仍可直接開啟審譜。" /></h1>
         </div>
         <input ref={input} type="file" accept=".mp3,.wav,.flac" multiple hidden aria-label="選取音檔"
           onChange={(event) => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type CatalogScore } from '../shared/api';
 import { I } from '../shared/icons';
+import { Hint } from '../shared/Hint';
 
 export default function ScoreCatalog({ disabled, onOpen }: {
   disabled: boolean;
@@ -33,8 +34,7 @@ export default function ScoreCatalog({ disabled, onOpen }: {
 
   return (
     <details className="sec setup-section">
-      <summary>手邊沒有譜？找樂譜</summary>
-      <p className="note">Mutopia 可搜尋公開授權的古典五線譜。搜尋時只會送出你輸入的關鍵字。</p>
+      <summary>手邊沒有譜？找樂譜 <Hint text="Mutopia 可搜尋公開授權的古典五線譜，搜尋時只會送出你輸入的關鍵字。從其他網站取得可使用的 PDF、Guitar Pro 或 MusicXML 檔後，回到「匯入樂譜」開啟。" /></summary>
       <form className="actions" onSubmit={(event) => { event.preventDefault(); void search(); }}>
         <label htmlFor="catalog-query">曲名或作曲家</label>
         <input id="catalog-query" type="search" value={query} maxLength={120}
@@ -46,7 +46,6 @@ export default function ScoreCatalog({ disabled, onOpen }: {
           到 Songsterr 找吉他與貝斯譜
         </a>
       </form>
-      <p className="note">從其他網站取得可使用的 PDF、Guitar Pro 或 MusicXML 檔後，回到「匯入樂譜」開啟。</p>
       {error && <p className="msg bad" role="alert"><I.error />{error}</p>}
       {results?.length === 0 && <p className="note" role="status">沒有找到樂譜。試試原文曲名或只輸入作曲家姓氏。</p>}
       {!!results?.length && (

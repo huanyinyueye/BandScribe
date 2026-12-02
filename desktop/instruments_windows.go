@@ -100,7 +100,7 @@ func (app *desktopApp) instrumentsView(c *ui.Context) {
 	}
 	disabled := app.busy
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		muted(c, "新的轉譜會從這些預設開始，每首歌轉譜前仍可在歌曲頁調整。")
+		hint(c, "新的轉譜會從這些預設開始，每首歌轉譜前仍可在歌曲頁調整。")
 		hint(c, "設定檔："+page.doc.Path)
 	})
 	ui.Column(c).Gap(0).Children(func() {

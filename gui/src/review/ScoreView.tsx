@@ -28,6 +28,7 @@ import type { NewReviewTrack, Review } from './reviewApi';
 import { REFERENCE_FORMATS } from '../scoreio/ScoreConverter';
 import { downloadScorePart, exportFilename, exportScorePart, PartFormat } from '../export/scorePartExport';
 import { drawWave } from '../shared/wave';
+import { Hint } from '../shared/Hint';
 
 const LOW_COLOR = '#c96a00';
 const TICKS_PER_BEAT = 960;
@@ -1648,7 +1649,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
                   ? <>依節拍偵測推估{offset ? `，整體位移 ${fmtDelta(offset)}` : ''}</>
                   : <>{anchors.length} 個錨點，其餘位置依節奏推估</>}
               </div>
-              <p className="al-state">先點選譜上的拍，再把錄音移到同一拍，最後設為錨點。</p>
+              <Hint text="先點選譜上的拍，再把錄音移到同一拍，最後設為錨點（A 鍵）。" />
               {saved?.stale && <div className="msg warn"><I.warn />樂譜重新產生過，舊對齊已失效。</div>}
               {alignError && (
                 <div className="msg bad" role="alert"><I.error />{alignError}
@@ -1830,7 +1831,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           </>
         )}
         <span className="spacer" />
-        <span className="keys"><kbd>Space</kbd>播放<kbd>←</kbd><kbd>→</kbd>小節<kbd>[</kbd><kbd>]</kbd>速度<kbd>M</kbd>節拍器<kbd>L</kbd>循環{!isRef && <><kbd>Ctrl+C</kbd><kbd>V</kbd>複製貼上<kbd>Ctrl+Z</kbd><kbd>Y</kbd>復原重做</>}{panel === 'align' && <><kbd>A</kbd>錨點</>}</span>
+        <Hint icon={<I.keyboard size={15} />} text={`快捷鍵　Space 播放／暫停　← → 上下小節　Home 回到開頭　[ ] 速度　M 節拍器　L 循環${isRef ? '' : '　Ctrl+C／Ctrl+V 複製貼上小節　Ctrl+Z／Ctrl+Y 復原重做'}${panel === 'align' ? '　A 設錨點' : ''}`} />
       </div>
     </div>
   );

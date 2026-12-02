@@ -4,6 +4,7 @@ import { ApiError } from '../shared/api';
 import { supportsChordReview } from './chordSuggestions';
 import { reviewApi } from './reviewApi';
 import type { RegionNote, RegionOperation, RegionRequest, RegionResult, Review } from './reviewApi';
+import { Hint } from '../shared/Hint';
 
 const operations: { id: RegionOperation; label: string }[] = [
   { id: 'rerun', label: '重新辨識' },
@@ -215,8 +216,8 @@ export function RegionReview({ projectId, review, blocked, trackId, setTrackId, 
   const disabled = blocked || busy !== null;
   return (
     <section className="al" aria-label="選區校正">
-      <p className="al-state">{scoreOnly ? '在譜上拖曳或輸入要校正的小節。' : '拖曳波形或輸入要校正的小節。'}</p>
       <div className="review-range">
+        <Hint text={scoreOnly ? '在譜上拖曳或輸入要校正的小節。' : '拖曳波形或輸入要校正的小節。'} />
         <label className="review-field">起始小節<input type="number" min={1} max={barCount} value={start} disabled={disabled}
           onChange={(event) => setManual({ first: event.target.value, last: end })} /></label>
         <label className="review-field">結束小節<input type="number" min={1} max={barCount} value={end} disabled={disabled}
@@ -245,7 +246,7 @@ export function RegionReview({ projectId, review, blocked, trackId, setTrackId, 
             <input type="text" value={command} disabled={disabled} maxLength={100}
               onChange={(event) => { setCommand(event.target.value); setCommandError(''); }} />
           </label>
-          <p className="al-state">升 2 半音、降 2 半音、量化 1/16、移到第 2 聲部、移到 小提琴、{!scoreOnly && '重新辨識、'}校正和弦。</p>
+          <Hint text={`例：升 2 半音、降 2 半音、量化 1/16、移到第 2 聲部、移到 小提琴、${scoreOnly ? '' : '重新辨識、'}校正和弦。`} />
           <button type="submit" className="btn" disabled={disabled || !command.trim()}>帶入指令</button>
           {commandError && <p className="msg bad" role="alert">{commandError}</p>}
         </form>
@@ -290,7 +291,7 @@ export function RegionReview({ projectId, review, blocked, trackId, setTrackId, 
           {[4, 8, 16, 32].map((grid) => <option key={grid} value={grid}>{grid} 分音符</option>)}
         </select>
       </label>}
-      {operation === 'chords' && <p className="al-state">找出前後相同的和弦之間只有一個音偏差半音的情況。可先核對是哪一個音，再套用。</p>}
+      {operation === 'chords' && <Hint text="找出前後相同的和弦之間只有一個音偏差半音的情況。可先核對是哪一個音，再套用。" />}
       <div className="review-actions">
         <button type="button" className="btn primary" disabled={disabled || !canPreview} onClick={() => void getPreview()}>
           {busy === 'preview' ? (operation === 'rerun' ? '辨識中…' : '計算中…') : '預覽變更'}

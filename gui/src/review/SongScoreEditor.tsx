@@ -9,6 +9,7 @@ import type { SongEditFlow } from './SongEditFlow';
 import { beatLabel, pitchName } from './songScoreApi';
 import type { Chord, Lyric, SongDetails, Syllabic } from './songScoreApi';
 import './SongScoreEditor.css';
+import { Hint } from '../shared/Hint';
 
 // Whole-song transpose, TAB tuning and capo, chord names and diagrams, and lyrics.
 // Every change is previewed (dry run), then applied as one revision that undo reverts.
@@ -83,7 +84,7 @@ function Transpose({ flow, locked }: { flow: SongEditFlow; locked: boolean }) {
       </div>
       <span className="al-state">{shift === 0 ? '選擇要升降幾個半音' : `${shift > 0 ? '升' : '降'} ${Math.abs(shift)} 個半音`}</span>
     </div>
-    <p className="al-state">鼓軌不變；TAB 軌依原調弦重新指派指法，和弦名稱與調號一起移動。</p>
+    <Hint text="鼓軌不變；TAB 軌依原調弦重新指派指法，和弦名稱與調號一起移動。" />
     <button type="button" className="btn primary" disabled={locked || !valid}
       onClick={() => void flow.requestPreview({ operation: 'transpose-song', options: { semitones: shift } })}>
       <I.eye />{flow.busy === 'preview' ? '計算中…' : '預覽移調'}
@@ -118,7 +119,7 @@ function TuningEditor({ track, tunings, details, flow, locked }: {
     <label className="review-field"><span className="song-score-label"><SI.capo />移調夾品格</span>
       <input type="number" min={0} max={24} value={capo} onChange={(event) => setCapo(Number(event.target.value))} />
     </label>
-    <p className="al-state">換調弦或移調夾後，音高不變，指法重新指派；把位放不下的音會移八度並標成低信心。</p>
+    <Hint text="換調弦或移調夾後，音高不變，指法重新指派；把位放不下的音會移八度並標成低信心。" />
     <button type="button" className="btn primary" disabled={locked || !valid} onClick={() => void flow.requestPreview({
       operation: 'set-tuning',
       options: { track_id: track.id, capo, ...(preset === 'custom' ? { strings } : preset ? { preset } : {}) },

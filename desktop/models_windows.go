@@ -332,7 +332,7 @@ func (app *desktopApp) loadChecks() {
 func (app *desktopApp) aboutView(c *ui.Context) {
 	subheading(c, "BandScribe "+app.info.Version)
 	ui.Text(c, "在這台電腦上分離音軌與轉譜。服務僅供本機連線。")
-	muted(c, "預設流程使用 MuScriptor（CC BY-NC 4.0）及 ADTOF（CC BY-NC-SA 4.0），僅供個人、非商業使用。")
+	hint(c, "預設流程使用 MuScriptor（CC BY-NC 4.0）及 ADTOF（CC BY-NC-SA 4.0），僅供個人、非商業使用。")
 	ui.Divider(c)
 	subheading(c, "環境檢測")
 	switch {

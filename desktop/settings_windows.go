@@ -212,6 +212,6 @@ func (app *desktopApp) advancedSettings(c *ui.Context, cfg *pipeline.Config, dis
 		}
 	})
 	if mix || slices.Contains(cfg.PitchedBackends, "muscriptor_medium") || slices.Contains(cfg.DrumBackends, "muscriptor_medium") {
-		muted(c, "MuScriptor 需要 Hugging Face 模型授權。取不到權重時，轉譜會略過並在結果中註明。")
+		hint(c, "MuScriptor 需要 Hugging Face 模型授權。取不到權重時，轉譜會略過並在結果中註明。")
 	}
 }

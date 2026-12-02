@@ -9,6 +9,7 @@ import { familyIcon, I } from '../shared/icons';
 import { familyLabel, fmtTime } from '../shared/display';
 import { validateReference } from '../scoreio/reference';
 import { Player } from '../shared/Player';
+import { Hint } from '../shared/Hint';
 
 const ScorePage = lazy(() => import('../review/ScoreView').then(({ ScorePage }) => ({ default: ScorePage })));
 
@@ -439,12 +440,12 @@ function ImportPage({ project, onOpen, onError, onNext, onReview, busy, onAttach
             )}
             <input ref={refInput} type="file" accept={REF_ACCEPT} hidden onChange={(e) => void attach(e.target.files?.[0])} />
             {refError && <div className="msg bad" role="alert"><I.error />{refError}</div>}
-            <p className="note"><I.info size={14} />只供對照：不參與轉譜、不能編輯，也不會與錄音同步；在審譜頁以合成音播放。</p>
+            <Hint text="參考譜只供對照：不參與轉譜、不能編輯，也不會與錄音同步；在審譜頁以合成音播放。" />
           </section>
         </>
       )}
 
-      <p className="note"><I.info />請使用你有權處理的音檔或樂譜。預設音訊模型僅供非商業使用。自動轉譜可能漏音或誤判，匯出前請先校對。</p>
+      <Hint icon={<I.lock size={14} />} text="請使用你有權處理的音檔或樂譜。預設音訊模型僅供非商業使用。自動轉譜可能漏音或誤判，匯出前請先校對。" />
 
       <section className="sec plain">
         <div className="sec-h"><span className="sec-t">最近的專案</span></div>
@@ -570,7 +571,7 @@ function SettingsPage({ info, config, setConfig, running, onStart }: {
             </label>
           </div>
         </div>
-        {usesMus && <p className="note"><I.lock size={14} />MuScriptor 權重需在 Hugging Face 接受授權；取不到時會略過並在結果中註明。</p>}
+        {usesMus && <Hint icon={<I.lock size={14} />} text="MuScriptor 權重需在 Hugging Face 接受授權；取不到時會略過並在結果中註明。" />}
       </details>
 
       <section className="sec">

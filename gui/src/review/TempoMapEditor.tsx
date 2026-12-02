@@ -5,6 +5,7 @@ import type { ReviewVersion } from './reviewApi';
 import { tempoMapApi } from './tempoMapApi';
 import type { BarRange, SectionSuggestion, TempoMapEdit, TempoMapOperation, TempoMapResult } from './tempoMapApi';
 import './TempoMapEditor.css';
+import { Hint } from '../shared/Hint';
 
 type Props = {
   projectId: string;
@@ -292,7 +293,7 @@ export default function TempoMapEditor({ projectId, version, bars, trackId, sele
               onChange={(event) => changeRange({ first: firstText, last: event.target.value })} />
           </label>}
         </div>
-        {insertion && <p className="al-state">輸入 {barCount + 1} 可追加到曲末。</p>}
+        {insertion && <Hint text={`輸入 ${barCount + 1} 可追加到曲末。`} />}
         {!insertion && !pasting && <div className="review-actions">
           <button type="button" className="btn" disabled={locked || !validRange} onClick={copyBars}>複製選取小節</button>
         </div>}

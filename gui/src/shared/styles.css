@@ -624,3 +624,6 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .trk-row .trk-split { position: absolute; right: 8px; top: 4px; color: var(--faint); opacity: 0; transition: opacity .15s; }
 .trk-row:hover .trk-split, .trk-row .trk-split:focus-visible { opacity: 1; }
 .trk-row .rail-row { padding-right: 40px; }
+.hint { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--faint); cursor: help;
+  vertical-align: middle; transition: color .15s, background .15s; flex-shrink: 0; }
+.hint:hover { color: var(--ink); background: var(--hover); }

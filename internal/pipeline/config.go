@@ -25,6 +25,7 @@ type Config struct {
 	BeatModel          string                       `json:"beat_model"`
 	Exports            []string                     `json:"exports"`
 	ReuseCache         bool                         `json:"reuse_cache"`
+	StemsOnly          bool                         `json:"stems_only,omitempty"` // stop after separation and the stem check, to let the listener pick parts
 	StemOverrides      map[string]string            `json:"stem_overrides"`
 	InstrumentSettings *instrumentsettings.Settings `json:"instrument_settings,omitempty"`
 }

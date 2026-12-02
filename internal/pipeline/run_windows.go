@@ -95,6 +95,8 @@ func (rt *Runtime) Run(ctx context.Context, source, out string, config Config, p
 	err := run.execute(source)
 	run.finishStage()
 	switch {
+	case err == nil && config.StemsOnly:
+		run.manifest.Status = "stems"
 	case err == nil:
 		run.manifest.Status = "done"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -157,6 +159,9 @@ func (run *run) execute(source string) error {
 	}
 	if err := run.writeJSON("stems/stems.json", meta.cacheRecord()); err != nil {
 		return err
+	}
+	if run.config.StemsOnly {
+		return nil
 	}
 	if activity["drums"].Present {
 		drumBeats, _, err := beatSession.track(stems["drums"].Mono(), stems["drums"].Rate)

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -182,6 +183,10 @@ func (queue *jobQueue) run(rt *pipeline.Runtime, edits *sync.Mutex, item *job) {
 		}
 		edits.Unlock()
 	}
+	if err == nil && previousScore && config.StemsOnly {
+		// Its stems are already cached with the score; a stems-only run would replace the score with nothing.
+		err = apiError(http.StatusConflict, "這首歌已經有譜，不用先分軌。")
+	}
 	if err == nil && previousScore {
 		staged, stageErr := stageRun(item.dir, item.out, config.ReuseCache)
 		err = stageErr
@@ -201,10 +206,14 @@ func (queue *jobQueue) run(rt *pipeline.Runtime, edits *sync.Mutex, item *job) {
 			if message != "" {
 				item.view.Message = message
 			}
-			var weight float64
-			for _, name := range pipeline.Stages {
+			// Weighted over this job's own stages, so a stems-only run still ends at 100%.
+			var weight, total float64
+			for _, name := range item.view.Stages {
+				total += stageWeights[name]
+			}
+			for _, name := range item.view.Stages {
 				if name == stage {
-					item.view.Overall = weight + fraction*stageWeights[name]
+					item.view.Overall = (weight + fraction*stageWeights[name]) / total
 					break
 				}
 				weight += stageWeights[name]
@@ -284,7 +293,11 @@ func (queue *jobQueue) enqueue(id, dir, source string, config pipeline.Config, r
 	rand.Read(random[:])
 	jobID := hex.EncodeToString(random[:])
 	ctx, cancel := context.WithCancel(context.Background())
-	item := &job{view: jobView{ID: jobID, Project: id, Status: "queued", Stages: pipeline.Stages[:]},
+	stages := pipeline.Stages[:]
+	if config.StemsOnly {
+		stages = stages[:slices.Index(stages, "attribute")+1]
+	}
+	item := &job{view: jobView{ID: jobID, Project: id, Status: "queued", Stages: stages},
 		ctx: ctx, cancel: cancel, config: config, dir: dir, source: source, out: filepath.Join(dir, "run"),
 		change: make(chan struct{})}
 	queue.items[jobID], queue.projects[key] = item, item
@@ -351,7 +364,7 @@ var editableConfig = map[string]bool{
 	"profile": true, "separator_primary": true, "separator_secondary": true, "pitched_transcribers": true,
 	"drum_transcribers": true, "mix_vote": true, "low_confidence": true, "strict": true, "guitar_tuning": true,
 	"bass_tuning": true, "instruments": true, "exports": true, "title": true, "max_span": true,
-	"guitar_dp": true, "stem_overrides": true,
+	"guitar_dp": true, "stem_overrides": true, "stems_only": true,
 }
 
 func (server *Server) submit(r *http.Request) (any, error) {

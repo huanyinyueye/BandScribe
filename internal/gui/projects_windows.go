@@ -237,6 +237,19 @@ func (server *Server) project(r *http.Request) (any, error) {
 	for field, path := range map[string]string{"config": "config.json",
 		"analysis": "run/analysis.json", "stems": "run/stems/stems.json",
 		"qa": "run/qa.json", "attribution": "run/notes/attribution.json", "reference": "reference.json"} {
+		if summary && field == "stems" {
+			// The summary keeps only how present each stem is, for choosing the parts to transcribe.
+			var stems *struct {
+				Stems map[string]struct {
+					Activity json.RawMessage `json:"activity,omitempty"`
+				} `json:"stems"`
+			}
+			if _, err := readJSON(filepath.Join(dir, path), &stems); err != nil {
+				return nil, err
+			}
+			out[field] = stems
+			continue
+		}
 		if summary && field != "config" && field != "analysis" && field != "reference" {
 			continue
 		}

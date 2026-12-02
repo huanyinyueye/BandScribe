@@ -58,6 +58,28 @@ func (project *desktopProject) parts(order []string) []stemPart {
 	return out
 }
 
+// The separation calls a stem present at 2 s of sound within 40 dB of the
+// mix, which bleed from the other instruments passes. The suggestion asks for
+// a part that is really played: within 24 dB of the mix for at least 15% of
+// the song. "Other" is what the separator could not place, so it is suggested
+// only when it is nearly as loud as the mix.
+const (
+	suggestDB       = -24
+	suggestOtherDB  = -9
+	suggestFraction = 0.15
+)
+
+func (part stemPart) suggested() bool {
+	activity := part.activity
+	if activity == nil || !activity.Present || activity.ActiveFraction < suggestFraction {
+		return false
+	}
+	if part.family == "other" {
+		return activity.RelativeDB >= suggestOtherDB
+	}
+	return activity.RelativeDB >= suggestDB
+}
+
 func (job *desktopJob) stemsOnly() bool {
 	return job != nil && len(job.Stages) > 0 && job.Stages[len(job.Stages)-1] == "attribute"
 }
@@ -164,7 +186,7 @@ func (app *desktopApp) partsView(c *ui.Context, disabled bool) {
 		if project.Manifest != nil && project.Manifest.Status == "stems" {
 			cfg.Instruments = nil
 			for _, part := range parts {
-				if part.activity != nil && part.activity.Present {
+				if part.suggested() {
 					cfg.Instruments = append(cfg.Instruments, part.family)
 				}
 			}
@@ -172,7 +194,7 @@ func (app *desktopApp) partsView(c *ui.Context, disabled bool) {
 	}
 	ui.Column(c).Gap(2).Children(func() {
 		ui.Text(c, "這首歌聽得到這些，要轉哪幾軌？").FontSize(16).FontWeight(600)
-		ui.Text(c, "已依分軌結果勾好聽得到的聲部。按播放可以先聽這一軌最響的一段。").FontSize(13).TextColor(pal.textVar)
+		ui.Text(c, "已依分軌結果勾好聽得清楚的聲部。按播放可以先聽這一軌最響的一段。").FontSize(13).TextColor(pal.textVar)
 	})
 	tracks := 0
 	ui.Column(c).Gap(6).Children(func() {
@@ -199,9 +221,16 @@ func (app *desktopApp) partRow(c *ui.Context, part stemPart, disabled bool) {
 	on := slices.Contains(cfg.Instruments, family)
 	level, description := float32(0), "這次分軌沒有記錄音量"
 	if activity := part.activity; activity != nil {
-		level, description = partLevel(*activity), "幾乎沒有聲音"
-		if activity.Present {
+		level = partLevel(*activity)
+		switch {
+		case !activity.Present:
+			description = "幾乎沒有聲音"
+		case part.suggested():
 			description = fmt.Sprintf("約 %.0f%% 的時間有聲音", 100*activity.ActiveFraction)
+		case family == "other":
+			description = "分不出樂器的剩餘聲音，通常不用轉"
+		default:
+			description = "聲音很小，可能只是其他樂器滲進來"
 		}
 	}
 	background := pal.s1

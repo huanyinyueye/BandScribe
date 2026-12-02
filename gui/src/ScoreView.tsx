@@ -1651,7 +1651,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           <span>{reference?.filename}</span>
         ) : (
           <>
-            {project.analysis?.global_bpm != null && <span>平均 {project.analysis.global_bpm} BPM</span>}
+            {project.analysis?.global_bpm != null && <span>平均 {Math.round(project.analysis.global_bpm * 10) / 10} BPM</span>}
             <span>{bars.length} 小節</span>
             {summary?.key && <span>{summary.key.name}</span>}
             {shownLows.length > 0 && <span className="low"><i />低信心</span>}

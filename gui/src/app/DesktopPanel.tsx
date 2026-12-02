@@ -15,6 +15,8 @@ type PanelState = {
   Revision: number;
   ReviewSession: number;
   Sequence: number;
+  Staged: string;
+  StagedName: string;
 };
 
 type DesktopRuntime = {
@@ -43,6 +45,7 @@ export function DesktopPanel() {
   const [overrideBusy, setOverrideBusy] = useState(false);
   const [fetchAttempt, setFetchAttempt] = useState(0);
   const converter = useScoreImport();
+  const [openedStage, setOpenedStage] = useState('');
   const id = panel?.Project ?? '';
   const reviewKey = `${id}/${panel?.ReviewSession}`;
   const projectKey = `${reviewKey}/${panel?.Revision}`;
@@ -147,6 +150,21 @@ export function DesktopPanel() {
       setOverrideBusy(false);
     }
   };
+
+  // A score picked with 開啟樂譜 in the shell: read it here and let the converter take it to the review.
+  const staged = page === 'convert' ? panel?.Staged ?? '' : '';
+  useEffect(() => {
+    if (!staged || staged === openedStage) return;
+    setOpenedStage(staged);
+    const name = panel?.StagedName || 'score';
+    void fetch(`/api/scores/staged/${encodeURIComponent(staged)}`, { cache: 'no-store' })
+      .then((response) => {
+        if (!response.ok) throw new Error('無法讀取選取的樂譜，請重新開啟。');
+        return response.blob();
+      })
+      .then((blob) => converter.open(new File([blob], name), true))
+      .catch(report);
+  }, [staged]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const fire = (action: string) => void bridgeAction(action, id).catch(report);
   const banner = (errors || projectError) && (

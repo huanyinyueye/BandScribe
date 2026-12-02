@@ -114,7 +114,7 @@ func (app *desktopApp) view(c *ui.Context) {
 								ui.Box(c).Grow(1)
 								iconButton(c, "import", "選取音檔", app.busy || app.picking, func() { app.chooseAudio(false) })
 								iconButton(c, "queue", "加入多份音檔", app.picking, func() { app.chooseAudio(true) })
-								iconButton(c, "convert", "匯入樂譜或 PDF", false, func() { app.navigate("convert") })
+								iconButton(c, "convert", "開啟樂譜", app.busy || app.picking, app.openScore)
 							}
 						})
 						if projectPages[app.tab] && app.project != nil {
@@ -289,7 +289,8 @@ func (app *desktopApp) importView(c *ui.Context) {
 		ui.Row(c).Gap(9).Wrap().AlignItems(ui.Center).Children(func() {
 			actionButton(c, "import", "選取音檔", true, app.busy || app.picking, func() { app.chooseAudio(false) })
 			actionButton(c, "queue", "加入多份音檔", false, app.picking, func() { app.chooseAudio(true) })
-			actionButton(c, "convert", "匯入樂譜或 PDF", false, false, func() { app.navigate("convert") })
+			actionButton(c, "convert", "開啟樂譜", false, app.busy || app.picking, app.openScore)
+			iconButton(c, "search", "搜尋譜庫與 PDF 辨識", false, func() { app.navigate("convert") })
 			if app.busy {
 				heartbeat(c, 34)
 			}

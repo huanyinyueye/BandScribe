@@ -204,8 +204,12 @@ func (app *desktopApp) acceptAudio(paths []string, batch bool) {
 		}
 	}
 	if len(audio) == 0 {
-		if len(scores) > 0 && !batch && app.project != nil && app.project.Meta.Kind != "score" {
+		switch {
+		case len(scores) == 0 || batch:
+		case app.project != nil && app.project.Meta.Kind != "score":
 			app.attachReference(scores[0])
+		default:
+			app.stageScore(scores[0])
 		}
 		return
 	}
@@ -231,6 +235,40 @@ func (app *desktopApp) acceptAudio(paths []string, batch bool) {
 			app.selectProject(project, previous, false)
 		}
 		app.loadRecent()
+	})
+}
+
+var scoreExtensions = append([]string{"pdf", "atex", "alphatex"}, referenceExtensions...)
+
+// openScore picks a Guitar Pro, MusicXML, alphaTex or PDF file and opens it
+// for review without a recording, like opening a file in Guitar Pro.
+func (app *desktopApp) openScore() {
+	if app.api == nil || app.picking || app.busy {
+		return
+	}
+	app.picking = true
+	app.background(func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: app.window, Title: "開啟樂譜",
+			Filters: []mygo.FileFilter{{Name: "樂譜", Extensions: scoreExtensions}}})
+		app.update(func() {
+			app.picking = false
+			if err != nil {
+				app.fail(err)
+			} else if len(paths) > 0 {
+				app.stageScore(paths[0])
+			}
+		})
+	})
+}
+
+// stageScore hands path to the import page, which reads it with alphaTab and
+// goes on to the review when the score converts cleanly.
+func (app *desktopApp) stageScore(path string) {
+	desktopTask(app, func() (struct{ ID, Filename string }, error) {
+		return postFile[struct{ ID, Filename string }](app.ctx, app.api, "/api/scores/staged", path)
+	}, func(staged struct{ ID, Filename string }) {
+		app.panelState.Staged, app.panelState.StagedName = staged.ID, staged.Filename
+		app.navigate("convert")
 	})
 }
 

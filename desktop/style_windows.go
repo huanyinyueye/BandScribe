@@ -76,6 +76,7 @@ var icons = map[string]*ui.SVG{
 	"save":      icon(`<path d="M5 4h11l3 3v13H5zM8 4v5h7M8 20v-6h8v6"/>`),
 	"reference": icon(`<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7h6M9 10.5h4"/>`),
 	"swap":      icon(`<path d="M5 8h13l-3-3M19 16H6l3 3"/>`),
+	"search":    icon(`<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>`),
 	"trash":     icon(`<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>`),
 	// pipeline stages
 	"load":       icon(`<path d="M3 12h1M7 8v8M11 5v14M15 9v6M19 11v2"/>`),

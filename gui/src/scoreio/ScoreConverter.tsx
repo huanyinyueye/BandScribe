@@ -73,6 +73,8 @@ export function useScoreImport() {
   const [pdfSupport, setPdfSupport] = useState<'checking' | 'available' | 'missing' | 'error'>('checking');
   const [pdfCheckAttempt, setPdfCheckAttempt] = useState(0);
   const [pdfPage, setPdfPage] = useState(1);
+  // Set when the score came from 開啟樂譜: go straight to the review if it converts cleanly.
+  const [autoCreate, setAutoCreate] = useState<File | null>(null);
   const [reading, setReading] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [attaching, setAttaching] = useState(false);
@@ -131,8 +133,9 @@ export function useScoreImport() {
     }
   };
 
-  const open = async (next?: File) => {
+  const open = async (next?: File, auto = false) => {
     if (!next || reading || recognizing || attaching) return;
+    setAutoCreate(auto ? next : null);
     setError('');
     setNotice('');
     const extension = next.name.slice(next.name.lastIndexOf('.')).toLowerCase();
@@ -231,6 +234,7 @@ export function useScoreImport() {
     file, loadedScore, recognized, pdf, name, pdfSupport, pdfPage, setPdfPage, reading, recognizing, attaching,
     error, setError, attachError, notice, retryPdfSupport, open, openCatalog, recognize, stop: () => request.current?.abort(), attach,
     creating, created: created?.file === file ? created.id : null, createError, createProject,
+    autoCreate: autoCreate && autoCreate === file ? autoCreate : null, clearAutoCreate: () => setAutoCreate(null),
   };
 }
 
@@ -243,7 +247,7 @@ export function ScoreConverter({ session, reviewProject, onAttachReference, onOp
   const {
     file, loadedScore, recognized, pdf, name, pdfSupport, pdfPage, setPdfPage, reading, recognizing, attaching,
     error, setError, attachError, notice, retryPdfSupport, open, openCatalog, recognize, stop, attach,
-    creating, created, createError, createProject,
+    creating, created, createError, createProject, autoCreate, clearAutoCreate,
   } = session;
   const [over, setOver] = useState(false);
   const [converting, setConverting] = useState(false);
@@ -273,6 +277,14 @@ export function ScoreConverter({ session, reviewProject, onAttachReference, onOp
   const selected = choice?.source === editable ? choice.tracks
     : new Set(exceedsSplitLimit ? [] : available.slice(0, maxEditableTracks));
   const busy = reading || recognizing || attaching || creating || converting;
+  // 開啟樂譜: when every track converts as is, skip the track picker and open the review.
+  useEffect(() => {
+    if (!autoCreate || !loadedScore || busy) return;
+    clearAutoCreate();
+    if (!editable || !('tracks' in editable) || !editable.select || !candidates || available.length === 0 ||
+        available.length !== candidates.length || available.length > maxEditableTracks) return;
+    void createProject(editable.select(new Set(available)), onOpenCreated);
+  }, [autoCreate, loadedScore, busy, editable, candidates, available, clearAutoCreate, createProject, onOpenCreated]);
   const convertible = !pdf && !loadedScore?.musicXml && strict?.tracks?.length === available.length &&
     available.length > 0 && available.length <= maxEditableTracks && strict?.select;
 

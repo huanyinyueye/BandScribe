@@ -15,11 +15,14 @@ import (
 
 type panelState struct {
 	Page, Project string
-	Running       bool
-	HasResult     bool
-	Revision      int
-	ReviewSession int
-	Sequence      int
+	// Staged names a score the shell picked for the import page to open
+	// and turn straight into a review project.
+	Staged, StagedName string
+	Running            bool
+	HasResult          bool
+	Revision           int
+	ReviewSession      int
+	Sequence           int
 }
 
 var panelChanged = mygo.NewEvent[panelState]("bandscribe:panel")

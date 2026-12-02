@@ -115,39 +115,42 @@ func (app *desktopApp) view(c *ui.Context) {
 			defer app.noticeView(c)
 			defer app.errorView(c)
 			ui.Scroll(c.Key(app.tab)).Grow(1).Children(func() {
-				ui.Column(c).WidthPercent(100).MaxWidth(1060).Padding(28, 36).Gap(18).Children(func() {
-					ui.Column(c).Gap(4).Children(func() {
-						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-							heading(c, pageNames[app.tab])
-							if text := pageHints[app.tab]; text != "" {
-								hint(c, text)
-							}
-							if app.tab == "import" && app.project != nil && app.api != nil {
-								// With a song open its card leads the page; new imports shrink to icons.
-								ui.Box(c).Grow(1)
-								iconButton(c, "import", "選取音檔", app.busy || app.picking, func() { app.chooseAudio(false) })
-								iconButton(c, "queue", "加入多份音檔", app.picking, func() { app.chooseAudio(true) })
-								iconButton(c, "convert", "開啟樂譜", app.busy || app.picking, app.openScore)
+				// The page keeps a readable width and sits in the middle of wide windows.
+				ui.Row(c).WidthPercent(100).Justify(ui.Center).Children(func() {
+					ui.Column(c).WidthPercent(100).MaxWidth(1060).Padding(28, 36).Gap(18).Children(func() {
+						ui.Column(c).Gap(4).Children(func() {
+							ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+								heading(c, pageNames[app.tab])
+								if text := pageHints[app.tab]; text != "" {
+									hint(c, text)
+								}
+								if app.tab == "import" && app.project != nil && app.api != nil {
+									// With a song open its card leads the page; new imports shrink to icons.
+									ui.Box(c).Grow(1)
+									iconButton(c, "import", "選取音檔", app.busy || app.picking, func() { app.chooseAudio(false) })
+									iconButton(c, "queue", "加入多份音檔", app.picking, func() { app.chooseAudio(true) })
+									iconButton(c, "convert", "開啟樂譜", app.busy || app.picking, app.openScore)
+								}
+							})
+							if projectPages[app.tab] && app.project != nil {
+								ui.Text(c, app.project.Meta.Name).TextColor(theme.TextMuted).TruncateMiddle()
 							}
 						})
-						if projectPages[app.tab] && app.project != nil {
-							ui.Text(c, app.project.Meta.Name).TextColor(theme.TextMuted).TruncateMiddle()
+						switch app.tab {
+						case "import":
+							app.importView(c)
+						case "queue":
+							app.queueView(c)
+						case "export":
+							app.exportView(c)
+						case "models":
+							app.modelsView(c)
+						case "instruments":
+							app.instrumentsView(c)
+						case "about":
+							app.aboutView(c)
 						}
 					})
-					switch app.tab {
-					case "import":
-						app.importView(c)
-					case "queue":
-						app.queueView(c)
-					case "export":
-						app.exportView(c)
-					case "models":
-						app.modelsView(c)
-					case "instruments":
-						app.instrumentsView(c)
-					case "about":
-						app.aboutView(c)
-					}
 				})
 			})
 		})

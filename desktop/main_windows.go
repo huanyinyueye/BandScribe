@@ -73,7 +73,7 @@ func run() error {
 		app.window.OnClose(app.close)
 		app.window.OnFileDrop(func(event *mygo.FileDropEvent) {
 			if app.api != nil && (app.tab == "import" || app.tab == "queue") {
-				app.acceptAudio(event.Paths, app.tab == "queue" || len(event.Paths) > 1)
+				app.acceptAudio(event.Paths, app.tab == "queue")
 			}
 		})
 		app.initialize()

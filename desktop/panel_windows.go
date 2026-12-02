@@ -26,7 +26,7 @@ var panelChanged = mygo.NewEvent[panelState]("bandscribe:panel")
 
 func isPanel(page string) bool {
 	switch page {
-	case "preview", "score", "stems", "convert":
+	case "score", "stems", "convert":
 		return true
 	}
 	return false
@@ -243,6 +243,18 @@ func (bridge *panelBridge) Action(ctx context.Context, action, project string) e
 			app.navigate("score")
 		case action == "rerun" && app.tab == "stems" && app.projectID() == project && !app.jobPending():
 			app.startRun()
+		case action == "reference" && app.projectID() == project:
+			// The review changed the reference; keep the song card in step.
+			app.background(func() {
+				latest, err := app.api.project(app.ctx, project)
+				app.update(func() {
+					if err != nil {
+						app.fail(err)
+					} else if app.projectID() == project {
+						app.project.Reference = latest.Reference
+					}
+				})
+			})
 		default:
 			return
 		}

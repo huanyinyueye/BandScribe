@@ -61,6 +61,10 @@ type desktopProject struct {
 		}
 		Key *struct{ Name string }
 	}
+	Reference *struct {
+		Filename string
+		Path     string
+	}
 	Score        json.RawMessage
 	ScoreVersion string `json:"score_version"`
 	Exports      []string
@@ -215,26 +219,36 @@ func (api *desktopAPI) project(ctx context.Context, id string) (*desktopProject,
 }
 
 func (api *desktopAPI) upload(ctx context.Context, path string) (projectMeta, error) {
-	var meta projectMeta
+	return postFile[projectMeta](ctx, api, "/api/projects?summary=1", path)
+}
+
+func (api *desktopAPI) uploadReference(ctx context.Context, id, path string) error {
+	_, err := postFile[struct{}](ctx, api, projectRoute(id)+"/reference", path)
+	return err
+}
+
+// postFile streams one file as the multipart "file" field and decodes the reply.
+func postFile[T any](ctx context.Context, api *desktopAPI, route, path string) (T, error) {
+	var result T
 	file, err := os.Open(path)
 	if err != nil {
-		return meta, err
+		return result, err
 	}
 	defer file.Close()
 	var prefix, suffix bytes.Buffer
 	writer := multipart.NewWriter(&prefix)
 	if _, err := writer.CreateFormFile("file", filepath.Base(path)); err != nil {
-		return meta, err
+		return result, err
 	}
 	fmt.Fprintf(&suffix, "\r\n--%s--\r\n", writer.Boundary())
-	res, err := api.request(ctx, http.MethodPost, "/api/projects?summary=1", writer.FormDataContentType(),
+	res, err := api.request(ctx, http.MethodPost, route, writer.FormDataContentType(),
 		io.MultiReader(&prefix, file, &suffix))
 	if err != nil {
-		return meta, err
+		return result, err
 	}
 	defer res.Body.Close()
-	err = json.NewDecoder(res.Body).Decode(&meta)
-	return meta, err
+	err = json.NewDecoder(res.Body).Decode(&result)
+	return result, err
 }
 
 func (api *desktopAPI) run(ctx context.Context, id string, cfg pipeline.Config, reuse, reuseOnly bool) (*desktopJob, error) {

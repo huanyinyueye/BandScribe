@@ -1,7 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Project } from './api';
-import { Player } from './Player';
-import { REFERENCE_FORMATS, ScoreConverter, useScoreImport } from './ScoreConverter';
+import { ScoreConverter, useScoreImport } from './ScoreConverter';
 import { StemsPage } from './Stems';
 import { validateReference } from './reference';
 import { PageLoading, ReviewSkeleton, StemsSkeleton } from './Loading';
@@ -9,7 +8,7 @@ import { PageLoading, ReviewSkeleton, StemsSkeleton } from './Loading';
 const ScorePage = lazy(() => import('./ScoreView').then(({ ScorePage }) => ({ default: ScorePage })));
 
 type PanelState = {
-  Page: '' | 'score' | 'stems' | 'preview' | 'convert';
+  Page: '' | 'score' | 'stems' | 'convert';
   Project: string;
   Running: boolean;
   HasResult: boolean;
@@ -42,7 +41,6 @@ export function DesktopPanel() {
   const [projectError, setProjectError] = useState('');
   const [overrides, setOverrides] = useState<Record<string, string> | null>(null);
   const [overrideBusy, setOverrideBusy] = useState(false);
-  const [referenceBusy, setReferenceBusy] = useState(false);
   const [fetchAttempt, setFetchAttempt] = useState(0);
   const converter = useScoreImport();
   const id = panel?.Project ?? '';
@@ -133,18 +131,8 @@ export function DesktopPanel() {
     setProject((latest) => latest && withReference(latest));
     setReviewed((previous) => previous.map(withReference));
     if (returnToScore) await bridgeAction('review', target);
-  };
-
-  const previewReference = async (file: File | null) => {
-    setReferenceBusy(true);
-    setError('');
-    try {
-      await updateReference(file, id);
-    } catch (error) {
-      report(error);
-    } finally {
-      setReferenceBusy(false);
-    }
+    // Only keeps the native song card in step; the upload itself already succeeded.
+    else void bridgeAction('reference', target).catch(() => undefined);
   };
 
   const updateOverride = async (stem: string, state: string | null) => {
@@ -193,30 +181,6 @@ export function DesktopPanel() {
               waveform={current.waveform} config={{ stem_overrides: overrides ?? current.config?.stem_overrides ?? {} }}
               running={overrideBusy || Boolean(panel?.Running)} overrideBusy={overrideBusy}
               onOverride={updateOverride} onRerun={() => fire('rerun')} />}
-            {page === 'preview' && current?.waveform && <>
-              <section className="sec">
-                <h1>{current.meta.filename}</h1>
-                <Player key={id} wave={current.waveform} src={api.fileUrl(id,
-                  encodeURIComponent(current.meta.original ?? `input${current.meta.filename.match(/\.[^.]+$/)?.[0]?.toLowerCase() ?? ''}`))} />
-              </section>
-              <section className="sec">
-                <h1>參考譜</h1>
-                {current.reference && <div className="file-row">
-                  <a className="file-name" href={api.fileUrl(id, current.reference.path.split('/').map(encodeURIComponent).join('/'))}
-                    download={current.reference.filename} title="下載原檔">{current.reference.filename}</a>
-                  <button className="btn" disabled={referenceBusy} onClick={() => void previewReference(null)}>移除</button>
-                </div>}
-                <label className={`btn ${referenceBusy ? 'disabled' : ''}`} aria-disabled={referenceBusy}>
-                  {current.reference ? '更換參考譜' : '選擇 Guitar Pro 或 MusicXML 檔'}
-                  <input type="file" hidden accept={REFERENCE_FORMATS.join(',')} disabled={referenceBusy} onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = '';
-                    if (file) void previewReference(file);
-                  }} />
-                </label>
-                <p className="note">參考譜可在審譜頁對照及用合成音播放。</p>
-              </section>
-            </>}
           </div>
         </main>
       )}

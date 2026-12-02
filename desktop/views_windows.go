@@ -15,8 +15,8 @@ import (
 
 var pageNames = map[string]string{
 	"import": "音檔轉譜", "queue": "批次轉譜", "convert": "匯入樂譜",
-	"settings": "轉譜設定", "progress": "處理進度", "score": "審譜", "stems": "分軌",
-	"preview": "原音與參考譜", "export": "匯出", "models": "音訊模型", "instruments": "樂器設定", "about": "關於",
+	"score": "審譜", "stems": "分軌",
+	"export": "匯出", "models": "音訊模型", "instruments": "樂器設定", "about": "關於",
 }
 
 var statusNames = map[string]string{
@@ -71,7 +71,7 @@ func duration(seconds float64) string {
 // pageHints replace a page's paragraph of explanation with an info icon
 // next to its title.
 var pageHints = map[string]string{
-	"import":      "從樂團錄音分離音軌、辨識音符，輸出 Guitar Pro、MIDI 或 MusicXML。也可將 MP3、WAV 或 FLAC 拖進視窗；第一次轉譜會自動下載所需模型。",
+	"import":      "從樂團錄音分離音軌、辨識音符，輸出 Guitar Pro、MIDI 或 MusicXML。可把 MP3、WAV、FLAC 連同參考譜一起拖進視窗；第一次轉譜會自動下載所需模型。",
 	"queue":       "一次加入多份音檔，依序處理。已有可用樂譜時，會保留並沿用既有結果。",
 	"export":      "預設音訊模型僅供非商業使用。匯出前請比對原音並校對譜面。",
 	"models":      "第一次轉譜會自動下載並準備所需模型，也可在這裡先準備。",
@@ -80,7 +80,7 @@ var pageHints = map[string]string{
 
 // projectPages are the pages about the open project, which show its name
 // under their title.
-var projectPages = map[string]bool{"settings": true, "progress": true, "export": true}
+var projectPages = map[string]bool{"export": true}
 
 func (app *desktopApp) view(c *ui.Context) {
 	c.SetTheme(styleTheme())
@@ -109,6 +109,13 @@ func (app *desktopApp) view(c *ui.Context) {
 							if text := pageHints[app.tab]; text != "" {
 								hint(c, text)
 							}
+							if app.tab == "import" && app.project != nil && app.api != nil {
+								// With a song open its card leads the page; new imports shrink to icons.
+								ui.Box(c).Grow(1)
+								iconButton(c, "import", "選取音檔", app.busy || app.picking, func() { app.chooseAudio(false) })
+								iconButton(c, "queue", "加入多份音檔", app.picking, func() { app.chooseAudio(true) })
+								iconButton(c, "convert", "匯入樂譜或 PDF", false, func() { app.navigate("convert") })
+							}
 						})
 						if projectPages[app.tab] && app.project != nil {
 							ui.Text(c, app.project.Meta.Name).TextColor(theme.TextMuted).TruncateMiddle()
@@ -119,10 +126,6 @@ func (app *desktopApp) view(c *ui.Context) {
 						app.importView(c)
 					case "queue":
 						app.queueView(c)
-					case "settings":
-						app.settingsView(c)
-					case "progress":
-						app.progressView(c)
 					case "export":
 						app.exportView(c)
 					case "models":
@@ -138,10 +141,10 @@ func (app *desktopApp) view(c *ui.Context) {
 	})
 }
 
-// / rail is the icon navigation: home (new audio, batches and score imports all
-// start there), the open project as one entry that follows its state
-// (settings → progress → review), its stems and export, and the app at the
-// bottom. Names show on hover.
+// rail is the icon navigation: home (new audio, batches, score imports and
+// the open song's settings and progress all live there), the open song's
+// review, stems and export once it has a result, and the app at the bottom.
+// Names show on hover.
 func (app *desktopApp) rail(c *ui.Context) {
 	ui.Column(c).Width(60).Padding(12, 0).Gap(2).AlignItems(ui.Center).Children(func() {
 		version := "BandScribe"
@@ -152,44 +155,21 @@ func (app *desktopApp) rail(c *ui.Context) {
 			ui.Icon(c, icons["logo"]).Size(22, 22).TextColor(colorAccent)
 		})
 		app.railItem(c, "import", true)
-		if app.project != nil {
+		if project := app.project; project != nil && project.hasResult() {
 			railDivider(c)
-			app.railItem(c, app.projectPage(), true)
-			audio := app.project.Meta.Kind != "score"
-			if audio && app.project.hasResult() {
+			if project.canReview() {
+				app.railItem(c, "score", !app.jobPending())
+			}
+			if project.Meta.Kind != "score" {
 				app.railItem(c, "stems", !app.busy && !app.job.active())
 			}
-			if app.project.hasResult() {
-				app.railItem(c, "export", true)
-			}
+			app.railItem(c, "export", true)
 		}
 		ui.Box(c).Grow(1)
 		app.railItem(c, "instruments", app.api != nil)
 		app.railItem(c, "models", app.api != nil)
 		app.railItem(c, "about", app.api != nil)
 	})
-}
-
-// projectPage is where the project entry leads: progress while a job runs,
-// the review once there is a score, otherwise the transcription settings.
-func (app *desktopApp) projectPage() string {
-	switch {
-	case app.tab == "settings" || app.tab == "progress" || app.tab == "score" || app.tab == "preview":
-		if app.tab == "score" && app.jobPending() {
-			return "progress"
-		}
-		if app.tab == "preview" {
-			return "score"
-		}
-		return app.tab
-	case app.job.active() || app.jobPending():
-		return "progress"
-	case app.project.canReview():
-		return "score"
-	case app.project.Meta.Kind == "score":
-		return "convert"
-	}
-	return "settings"
 }
 
 func railDivider(c *ui.Context) {
@@ -202,11 +182,10 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 	selected := app.tab == page || (page == "import" && (app.tab == "queue" || app.tab == "convert" && app.project == nil))
 	busy := false
 	switch page {
-	case "progress":
-		if app.job.active() {
-			tip, busy = fmt.Sprintf("%s %.0f%%", tip, 100*app.job.Overall), true
-		}
 	case "import":
+		if app.job.active() {
+			tip, busy = fmt.Sprintf("%s（轉譜 %.0f%%）", tip, 100*app.job.Overall), true
+		}
 		count := 0
 		for _, entry := range app.queue {
 			if !entry.finished() {
@@ -252,12 +231,6 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 }
 func (app *desktopApp) panelView(c *ui.Context) {
 	if app.panel != nil {
-		if app.tab == "preview" {
-			ui.Row(c).Padding(10, 20).Gap(10).AlignItems(ui.Center).Children(func() {
-				iconButton(c, "back", "返回音檔轉譜", false, func() { app.navigate("import") })
-				subheading(c, pageNames[app.tab])
-			})
-		}
 		// Give WebView2 a visible surface while it loads the page that calls Ready.
 		ui.Box(c).Grow(1).Children(func() {
 			ui.WebView(c, app.panel).Fill()
@@ -310,16 +283,17 @@ func (app *desktopApp) importView(c *ui.Context) {
 		app.ready = true
 		app.markReady()
 	}
-	ui.Row(c).Gap(9).Wrap().AlignItems(ui.Center).Children(func() {
-		actionButton(c, "import", "選取音檔", true, app.busy || app.picking, func() { app.chooseAudio(false) })
-		actionButton(c, "queue", "加入多份音檔", false, app.picking, func() { app.chooseAudio(true) })
-		actionButton(c, "convert", "匯入樂譜或 PDF", false, false, func() { app.navigate("convert") })
-		if app.busy {
-			heartbeat(c, 34)
-		}
-	})
 	if app.project != nil {
 		app.importProjectView(c)
+	} else {
+		ui.Row(c).Gap(9).Wrap().AlignItems(ui.Center).Children(func() {
+			actionButton(c, "import", "選取音檔", true, app.busy || app.picking, func() { app.chooseAudio(false) })
+			actionButton(c, "queue", "加入多份音檔", false, app.picking, func() { app.chooseAudio(true) })
+			actionButton(c, "convert", "匯入樂譜或 PDF", false, false, func() { app.navigate("convert") })
+			if app.busy {
+				heartbeat(c, 34)
+			}
+		})
 	}
 	ui.Box(c).Height(1).Margin(8, 0).Background(colorLine)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -388,14 +362,23 @@ func (app *desktopApp) recentRow(c *ui.Context, project projectMeta) {
 	row.OnClick(func() { app.openProject(project.ID, true) })
 }
 
+// importProjectView is the open song on one page: what it is, its reference
+// score, then either the transcription settings with the start button, the
+// run's progress, or the way into the result.
 func (app *desktopApp) importProjectView(c *ui.Context) {
 	project := app.project
 	theme := c.Theme()
-	ui.Box(c).Height(1).Margin(4, 0).Background(colorLine)
+	audio := project.Meta.Kind != "score"
+	pending := app.jobPending()
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		kind := "import"
+		if !audio {
+			kind = "convert"
+		}
+		ui.Icon(c, icons[kind]).Size(20, 20).TextColor(colorAccent)
 		subheading(c, project.Meta.Filename)
-		if project.Meta.Kind != "score" && !project.hasResult() && !app.jobPending() {
-			hint(c, "首次轉譜會自動下載模型。請確認你有權處理音檔，預設模型僅供非商業使用。")
+		if app.busy && !pending {
+			heartbeat(c, 26)
 		}
 	})
 	fact := func(name, text, tip string) {
@@ -421,28 +404,119 @@ func (app *desktopApp) importProjectView(c *ui.Context) {
 			fact("beats", fmt.Sprintf("%.1f BPM", quick.BPM), fmt.Sprintf("粗估速度，%d 次變速", quick.Changes))
 			fact("notation", fmt.Sprintf("%d/%d", quick.Meter[0], quick.Meter[1]), fmt.Sprintf("粗估拍號，%d 次變拍", quick.Meters))
 			fact("transcribe", quick.Key, "粗估調性")
+		} else if audio && !pending {
+			iconButton(c, "analyze", "粗估速度、拍號與調性", app.busy || app.job.active(), app.analyze)
 		}
 	})
-	if !app.jobPending() {
+	if !audio {
+		actionButton(c, "score", "開始審譜", true, app.busy || !project.canReview(), func() { app.navigate("score") })
+		return
+	}
+	app.referenceRow(c)
+	ui.Box(c).Height(1).Background(colorLine)
+	switch {
+	case pending:
+		app.jobProgress(c)
+	case project.hasResult() && !app.rerun:
 		if reason := project.reviewUnavailable(); reason != "" {
 			muted(c, reason)
 		}
-	}
-	ui.Row(c).Gap(9).Wrap().Children(func() {
-		if app.jobPending() {
-			actionButton(c, "progress", "查看處理進度", true, false, func() { app.navigate("progress") })
-		} else if project.canReview() {
-			actionButton(c, "score", "開始審譜", true, app.busy, func() { app.navigate("score") })
-		} else if !project.hasResult() && project.Meta.Kind != "score" {
-			actionButton(c, "transcribe", "開始轉譜", true, app.busy || len(app.config.Instruments) == 0, app.startRun)
-		}
-		if project.Meta.Kind != "score" {
-			actionButton(c, "settings", "轉譜設定", false, false, func() { app.navigate("settings") })
-			actionButton(c, "preview", "原音與參考譜", false, false, func() { app.navigate("preview") })
-			if project.Analysis == nil {
-				actionButton(c, "analyze", "分析速度與調性", false, app.busy || app.job.active(), app.analyze)
+		ui.Row(c).Gap(9).Wrap().Children(func() {
+			if project.canReview() {
+				actionButton(c, "score", "開始審譜", true, app.busy, func() { app.navigate("score") })
 			}
+			actionButton(c, "settings", "調整設定重新轉譜", false, app.busy, func() { app.rerun = true })
+		})
+		if project.Manifest != nil && len(project.Manifest.Warnings) > 0 {
+			ui.Column(c).Gap(4).Children(func() {
+				for _, warning := range project.Manifest.Warnings {
+					ui.Text(c, warning).FontSize(12).TextColor(colorFaint)
+				}
+			})
 		}
+	default:
+		if job := app.job; job != nil && job.Error != nil {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, icons["warn"]).Size(18, 18).TextColor(theme.Danger)
+				ui.Text(c, *job.Error).TextColor(theme.Danger).Grow(1).MinWidth(0)
+			})
+		}
+		app.projectSettings(c, app.busy)
+		ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
+			label := "開始轉譜"
+			if project.hasResult() {
+				label = "重新轉譜"
+			}
+			actionButton(c, "transcribe", label, true, app.busy || len(app.config.Instruments) == 0, app.startRun)
+			if app.rerun {
+				actionButton(c, "close", "取消", false, false, func() { app.rerun = false })
+			}
+			if len(app.config.Instruments) == 0 {
+				muted(c, "至少選一種樂器")
+			} else if !project.hasResult() {
+				hint(c, "首次轉譜會自動下載模型。請確認你有權處理音檔，預設模型僅供非商業使用。")
+			}
+		})
+	}
+}
+
+// referenceRow is the song's optional reference score: compared and played
+// by synth in the review, never used by the transcription.
+func (app *desktopApp) referenceRow(c *ui.Context) {
+	theme := c.Theme()
+	reference := app.project.Reference
+	disabled := app.busy || app.picking
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, icons["reference"]).Size(18, 18).TextColor(theme.TextMuted).Tooltip("參考譜")
+		if reference == nil {
+			actionButton(c, "add", "附加參考譜", false, disabled, app.chooseReference)
+			hint(c, "Guitar Pro 或 MusicXML，也可直接拖進視窗。只在審譜時對照與試聽，不影響轉譜。")
+			return
+		}
+		ui.Text(c, reference.Filename).MinWidth(0).TruncateMiddle().Tooltip("審譜時從樂譜選單切換到參考譜對照")
+		iconButton(c, "swap", "更換參考譜", disabled, app.chooseReference)
+		iconButton(c, "trash", "移除參考譜", disabled, func() { app.attachReference("") })
+	})
+}
+
+// jobProgress shows the running transcription in place of the settings.
+func (app *desktopApp) jobProgress(c *ui.Context) {
+	theme := c.Theme()
+	job := app.job
+	if job == nil {
+		return
+	}
+	active := job.active()
+	ui.Column(c).Gap(14).Children(func() {
+		app.stageSteps(c, job)
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			heartbeat(c, 22)
+			ui.Text(c, fmt.Sprintf("%.0f%%", job.Overall*100)).FontSize(22).FontWeight(300)
+			activity := jobActivity(job)
+			if !active {
+				activity = "正在更新轉譜結果"
+			}
+			ui.Text(c, activity).TextColor(theme.TextMuted).MinWidth(0)
+			ui.Box(c).Grow(1)
+			ui.Row(c).Gap(5).AlignItems(ui.Center).Tooltip("已經過 " + duration(job.Elapsed)).Children(func() {
+				ui.Icon(c, icons["clock"]).Size(14, 14).TextColor(theme.TextMuted)
+				text := duration(job.Elapsed)
+				if job.ETA != nil && active {
+					text = remaining(*job.ETA)
+				}
+				ui.Text(c, text).FontSize(13).TextColor(theme.TextMuted)
+			})
+			if active {
+				iconButton(c, "close", "取消轉譜", false, func() {
+					app.cancelJob(job.ID, func(result *desktopJob) {
+						if result != nil && app.job != nil && app.job.ID == result.ID && result.active() {
+							app.job = result
+						}
+					})
+				})
+			}
+		})
+		ui.Progress(c, job.Overall).Label("轉譜進度")
 	})
 }
 
@@ -502,90 +576,6 @@ func (app *desktopApp) queueView(c *ui.Context) {
 			ui.Box(c).Height(1).Background(colorLine)
 		})
 	}
-}
-
-func (app *desktopApp) progressView(c *ui.Context) {
-	theme := c.Theme()
-	job := app.job
-	if job == nil {
-		status := "尚未開始"
-		if app.project.Manifest != nil {
-			status = statusNames[app.project.Manifest.Status]
-		}
-		ui.Column(c).Padding(60, 0).Gap(14).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icons["progress"]).Size(40, 40).TextColor(colorLine)
-			muted(c, status)
-			actionButton(c, "settings", "轉譜設定", false, false, func() { app.navigate("settings") })
-		})
-		return
-	}
-	active := job.active()
-	ui.Column(c).Gap(26).AlignItems(ui.Center).Padding(10, 0).Children(func() {
-		ui.Box(c).Size(220, 220).Children(func() {
-			ui.Image(c, ring(int(job.Overall*100))).Size(220, 220).Absolute().Top(0).Left(0)
-			ui.Column(c).Absolute().Top(0).Left(0).Size(220, 220).Gap(4).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				if active {
-					heartbeat(c, 22)
-				} else if job.Status == "done" {
-					ui.Icon(c, icons["check"]).Size(22, 22).TextColor(colorDone)
-				}
-				ui.Text(c, fmt.Sprintf("%.0f%%", job.Overall*100)).FontSize(46).FontWeight(200)
-				ui.Row(c).Gap(5).AlignItems(ui.Center).Tooltip("已經過 " + duration(job.Elapsed)).Children(func() {
-					ui.Icon(c, icons["clock"]).Size(14, 14).TextColor(theme.TextMuted)
-					text := duration(job.Elapsed)
-					if job.ETA != nil && active {
-						text = remaining(*job.ETA)
-					}
-					ui.Text(c, text).FontSize(13).TextColor(theme.TextMuted)
-				})
-			})
-		})
-		app.stageSteps(c, job)
-		if activity := jobActivity(job); activity != "" {
-			ui.Text(c, activity).TextColor(theme.TextMuted)
-		} else {
-			ui.Text(c, statusNames[job.Status]).TextColor(theme.TextMuted)
-		}
-		if job.Error != nil {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icons["warn"]).Size(18, 18).TextColor(theme.Danger)
-				ui.Text(c, *job.Error).TextColor(theme.Danger)
-			})
-		}
-		if app.project.Manifest != nil && !app.jobPending() && len(app.project.Manifest.Warnings) > 0 {
-			ui.Column(c).Gap(4).MaxWidth(720).Children(func() {
-				for _, warning := range app.project.Manifest.Warnings {
-					ui.Text(c, warning).FontSize(12).TextColor(colorFaint)
-				}
-			})
-		}
-		if app.jobPending() && !active {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				heartbeat(c, 22)
-				muted(c, "正在更新轉譜結果")
-			})
-		} else if !app.jobPending() {
-			if reason := app.project.reviewUnavailable(); reason != "" {
-				muted(c, reason)
-			}
-		}
-		ui.Row(c).Gap(9).Children(func() {
-			if active {
-				actionButton(c, "close", "取消轉譜", false, false, func() {
-					app.cancelJob(job.ID, func(result *desktopJob) {
-						if result != nil && app.job != nil && app.job.ID == result.ID && result.active() {
-							app.job = result
-						}
-					})
-				})
-				return
-			}
-			if app.project.canReview() && !app.jobPending() {
-				actionButton(c, "score", "查看樂譜", true, app.busy, func() { app.navigate("score") })
-			}
-			actionButton(c, "settings", "轉譜設定", false, false, func() { app.navigate("settings") })
-		})
-	})
 }
 
 // stageSteps shows the pipeline as a row of icons: done ones checked, the

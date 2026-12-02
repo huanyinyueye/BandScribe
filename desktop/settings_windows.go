@@ -47,21 +47,51 @@ func profileSelect(c *ui.Context, value *string, disabled bool, change func()) {
 	}).MaxWidth(390)
 }
 
-func (app *desktopApp) settingsView(c *ui.Context) {
+// projectSettings is the open song's transcription setup, shown on its card
+// above the start button: mode, instruments and their tunings up front, the
+// rest behind 進階.
+func (app *desktopApp) projectSettings(c *ui.Context, disabled bool) {
 	cfg := &app.config
-	disabled := app.busy || app.jobPending()
-	ui.Text(c, "轉譜模式")
-	choice(c, "轉譜模式", cfg.Profile, profileOptions, disabled, func(profile string) {
-		next := app.info.defaults(profile)
-		next.Title, next.StemOverrides = cfg.Title, cfg.StemOverrides
-		app.config = next
-	}).MaxWidth(390)
-	ui.Text(c, "標題")
-	ui.TextInput(c, &cfg.Title).Label("標題").Placeholder("預設為檔名").MaxWidth(520).Disabled(disabled)
-	ui.Divider(c)
-	subheading(c, "樂器與調弦")
+	theme := c.Theme()
 	families := map[string]string{"vocals": "人聲", "drums": "鼓", "bass": "貝斯", "guitar": "吉他", "piano": "鋼琴", "other": "其他"}
-	ui.Row(c).Gap(14).Wrap().Children(func() {
+	labelled := func(label string, field func()) {
+		ui.Row(c.Key("field-" + label)).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, label).TextColor(theme.TextMuted)
+			field()
+		})
+	}
+	ui.Row(c).Gap(18).Wrap().AlignItems(ui.Center).Children(func() {
+		labelled("模式", func() {
+			choice(c, "轉譜模式", cfg.Profile, profileOptions, disabled, func(profile string) {
+				next := app.info.defaults(profile)
+				next.Title, next.StemOverrides = cfg.Title, cfg.StemOverrides
+				app.config = next
+			}).MaxWidth(300)
+		})
+		for _, tuning := range []struct {
+			instrument string
+			key        *string
+		}{{"guitar", &cfg.GuitarTuning}, {"bass", &cfg.BassTuning}} {
+			if !slices.Contains(cfg.Instruments, tuning.instrument) {
+				continue
+			}
+			label := families[tuning.instrument] + "調弦"
+			options := []selectOption{{"auto", "自動偵測"}}
+			for _, item := range app.info.Tunings {
+				if item.Instrument == tuning.instrument {
+					options = append(options, selectOption{item.Key, item.Name})
+				}
+			}
+			if len(cfg.CustomStrings[tuning.instrument]) > 0 {
+				options = append(options, selectOption{"custom", "自訂（樂器設定）"})
+			}
+			labelled(label, func() {
+				choice(c, label, *tuning.key, options, disabled, func(value string) { *tuning.key = value }).MaxWidth(240)
+			})
+		}
+	})
+	ui.Row(c).Gap(16).Wrap().AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "樂器").TextColor(theme.TextMuted)
 		for _, family := range app.info.defaults("quality").Instruments {
 			on := slices.Contains(cfg.Instruments, family)
 			ui.Checkbox(c.Key(family), &on, families[family]).Disabled(disabled).OnChange(func() {
@@ -69,48 +99,30 @@ func (app *desktopApp) settingsView(c *ui.Context) {
 			})
 		}
 	})
-	for _, tuning := range []struct {
-		instrument string
-		key        *string
-	}{{"guitar", &cfg.GuitarTuning}, {"bass", &cfg.BassTuning}} {
-		label := families[tuning.instrument] + "調弦"
-		options := []selectOption{{"auto", "自動偵測（依最低音建議）"}}
-		for _, item := range app.info.Tunings {
-			if item.Instrument == tuning.instrument {
-				options = append(options, selectOption{item.Key, item.Name})
-			}
-		}
-		if len(cfg.CustomStrings[tuning.instrument]) > 0 {
-			options = append(options, selectOption{"custom", "自訂（樂器設定）"})
-		}
-		ui.Text(c, label)
-		choice(c, label, *tuning.key, options, disabled, func(value string) { *tuning.key = value }).MaxWidth(390)
+	toggle, tip := "expand", "展開進階設定"
+	if app.advanced {
+		toggle, tip = "collapse", "收合進階設定"
 	}
-	ui.Divider(c)
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		subheading(c, fmt.Sprintf("低信心門檻 %.2f", cfg.LowConfidence))
-		hint(c, "低於門檻的音會以「?」與橘色標示。")
+	ui.ButtonBase(c.Key("advanced")).AlignSelf(ui.Start).Height(28).Gap(6).Padding(0, 6, 0, 2).Radius(6).Label(tip).Tooltip("標題、低信心門檻與模型").
+		OnClick(func() { app.advanced = !app.advanced }).Children(func() {
+		ui.Icon(c, icons[toggle]).Size(16, 16).TextColor(theme.TextMuted)
+		ui.Text(c, "進階").TextColor(theme.TextMuted)
 	})
-	ui.Slider(c, &cfg.LowConfidence, 0, 1).Step(.05).Label("低信心門檻").Width(280).Disabled(disabled)
-	ui.Checkbox(c, &cfg.Strict, "直接移除低信心音").Disabled(disabled)
-	ui.Divider(c)
-	label := "展開進階模型設定"
-	if app.advanced {
-		label = "收合進階模型設定"
+	if !app.advanced {
+		return
 	}
-	actionButton(c, "settings", label, false, false, func() { app.advanced = !app.advanced })
-	if app.advanced {
-		app.advancedSettings(c, cfg, disabled)
-	}
-	actionButton(c, "transcribe", "開始轉譜", true, disabled || len(cfg.Instruments) == 0, app.startRun)
-	if app.job.active() {
-		muted(c, "轉譜進行中，可到處理進度查看。")
-	} else if app.jobPending() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			heartbeat(c, 22)
-			muted(c, "正在更新轉譜結果")
+	ui.Column(c).Gap(10).Padding(0, 0, 0, 24).Children(func() {
+		labelled("標題", func() {
+			ui.TextInput(c, &cfg.Title).Label("標題").Placeholder("預設為檔名").Width(360).Disabled(disabled)
 		})
-	}
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, fmt.Sprintf("低信心門檻 %.2f", cfg.LowConfidence)).TextColor(theme.TextMuted)
+			ui.Slider(c, &cfg.LowConfidence, 0, 1).Step(.05).Label("低信心門檻").Width(220).Disabled(disabled)
+			hint(c, "低於門檻的音會以「?」與橘色標示。")
+			ui.Checkbox(c, &cfg.Strict, "直接移除低信心音").Disabled(disabled)
+		})
+		app.advancedSettings(c, cfg, disabled)
+	})
 }
 
 func changedList(values []string, value string, on bool) []string {

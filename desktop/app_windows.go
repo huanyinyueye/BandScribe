@@ -29,6 +29,7 @@ type desktopApp struct {
 	busy     bool
 	ready    bool
 	advanced bool
+	rerun    bool // transcription settings shown again for a finished project
 
 	project      *desktopProject
 	config       pipeline.Config
@@ -183,28 +184,46 @@ func (app *desktopApp) chooseAudio(batch bool) {
 	})
 }
 
+var referenceExtensions = []string{"gp", "gpx", "gp3", "gp4", "gp5", "musicxml", "mxl", "xml"}
+
+func hasExtension(path string, extensions ...string) bool {
+	return slices.Contains(extensions, strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), "."))
+}
+
+// acceptAudio imports dropped or chosen files. One recording becomes the open
+// project; a score dropped with it becomes that project's reference, and a
+// score dropped alone attaches to the open project.
 func (app *desktopApp) acceptAudio(paths []string, batch bool) {
-	paths = slices.DeleteFunc(slices.Clone(paths), func(path string) bool {
-		switch strings.ToLower(filepath.Ext(path)) {
-		case ".mp3", ".wav", ".flac":
-			return false
-		default:
-			return true
+	var audio, scores []string
+	for _, path := range paths {
+		switch {
+		case hasExtension(path, "mp3", "wav", "flac"):
+			audio = append(audio, path)
+		case hasExtension(path, referenceExtensions...):
+			scores = append(scores, path)
 		}
-	})
-	if len(paths) == 0 {
+	}
+	if len(audio) == 0 {
+		if len(scores) > 0 && !batch && app.project != nil && app.project.Meta.Kind != "score" {
+			app.attachReference(scores[0])
+		}
 		return
 	}
-	if batch {
-		app.enqueue(paths)
+	if batch || len(audio) > 1 {
+		app.enqueue(audio)
 		app.navigate("queue")
 		return
 	}
 	previous := app.project
 	desktopTask(app, func() (*desktopProject, error) {
-		meta, err := app.api.upload(app.ctx, paths[0])
+		meta, err := app.api.upload(app.ctx, audio[0])
 		if err != nil {
 			return nil, err
+		}
+		if len(scores) > 0 {
+			if err := app.api.uploadReference(app.ctx, meta.ID, scores[0]); err != nil {
+				return nil, fmt.Errorf("音檔已匯入，但參考譜無法附加：%w", err)
+			}
 		}
 		return app.api.project(app.ctx, meta.ID)
 	}, func(project *desktopProject) {
@@ -215,9 +234,51 @@ func (app *desktopApp) acceptAudio(paths []string, batch bool) {
 	})
 }
 
+func (app *desktopApp) chooseReference() {
+	if app.api == nil || app.picking || app.busy || app.project == nil {
+		return
+	}
+	app.picking = true
+	app.background(func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: app.window, Title: "選取參考譜",
+			Filters: []mygo.FileFilter{{Name: "Guitar Pro、MusicXML", Extensions: referenceExtensions}}})
+		app.update(func() {
+			app.picking = false
+			if err != nil {
+				app.fail(err)
+			} else if len(paths) > 0 {
+				app.attachReference(paths[0])
+			}
+		})
+	})
+}
+
+// attachReference stores path as the open project's reference score; an
+// empty path removes it.
+func (app *desktopApp) attachReference(path string) {
+	id := app.projectID()
+	desktopTask(app, func() (*desktopProject, error) {
+		var err error
+		if path == "" {
+			_, err = apiJSON[struct{}](app.ctx, app.api, http.MethodDelete, projectRoute(id)+"/reference", nil)
+		} else {
+			err = app.api.uploadReference(app.ctx, id, path)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return app.api.project(app.ctx, id)
+	}, func(project *desktopProject) {
+		if project != nil && project.Meta.ID == app.projectID() {
+			app.project.Reference = project.Reference
+			app.panelState.Revision++
+		}
+	})
+}
+
 func (app *desktopApp) openProject(id string, review bool) {
 	if review && id == app.projectID() && app.jobPending() {
-		app.navigate("progress")
+		app.navigate("import")
 		return
 	}
 	previous := app.project
@@ -252,10 +313,11 @@ func (app *desktopApp) selectProject(project, previous *desktopProject, review b
 		app.setProject(project, false)
 		app.setJob(project.Job)
 	}
+	if !same {
+		app.rerun = false
+	}
 	switch {
-	case review && app.jobPending():
-		app.navigate("progress")
-	case review && app.project.canReview():
+	case review && app.project.canReview() && !app.jobPending():
 		app.navigate("score")
 	default:
 		app.navigate("import")
@@ -314,7 +376,8 @@ func (app *desktopApp) startRun() {
 	}, func(job *desktopJob) {
 		if job != nil {
 			app.setJob(job)
-			app.navigate("progress")
+			app.rerun = false
+			app.navigate("import")
 			app.loadRecent()
 		}
 	})
@@ -388,9 +451,13 @@ func (app *desktopApp) refreshJobResult(ctx context.Context, job *desktopJob) {
 				}
 				app.setJob(next)
 				app.panelState.Revision++
-				if app.tab == "score" && !project.canReview() {
+				switch {
+				case app.tab == "score" && !project.canReview():
 					app.navigate("import")
-				} else {
+				case app.tab == "import" && job.Status == "done" && project.canReview() && !app.jobPending():
+					// The run was started from this page: go straight to the result.
+					app.navigate("score")
+				default:
 					app.syncPanel()
 				}
 				app.loadRecent()

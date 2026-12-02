@@ -45,7 +45,9 @@
 | --- | --- | --- |
 | 1 整理基礎 | 完成 | `tools/`、`gui/src/{app,review,scoreio,export,shared}`；舊 worktree 尚未刪（需權限） |
 | 2 開檔即審 | 完成 | `docs/e2e/2026-12-02-open-score/` |
-| 3 背景轉譜與通知 | 完成，缺：重轉中仍可看舊譜、批次完成通知 | `docs/e2e/2026-12-02-background-jobs/` |
-| 4 第一次使用 | 完成，缺：授權模型（MuScriptor）的位元組進度 | `docs/e2e/2026-12-02-first-run-models/` |
+| 3 背景轉譜與通知 | 完成：重轉時照看舊譜、批次完成通知 | `docs/e2e/2026-12-02-background-jobs/`、`docs/e2e/2026-12-02-gaps/` |
+| 4 第一次使用 | 完成：MuScriptor 在工作內下載時顯示位元組進度 | `docs/e2e/2026-12-02-first-run-models/`、`docs/e2e/2026-12-02-gaps/` |
 | 5 局部重轉 | 完成：可換模型、調靈敏度 | `docs/e2e/2026-12-02-review-tools/` |
-| 6 審譜手感 | 部分：速度 25–200% 以 BPM 顯示、←→/Home/[ ]/M 快捷鍵；未做：複製貼上小節、Ctrl+Z、各軌混音重做、整體說明文字換圖示 | 同上 |
+| 6 審譜手感 | 完成：Ctrl+C/V 小節（可跨同類型軌）、Ctrl+Z/Y（含改音草稿）、軌道列混音（錄音＋合成音同播）、說明文字改成圖示提示 | `docs/e2e/2026-12-02-review-gp8/` |
+| 7 吉他多軌 | 完成，預設關閉：依音域分成節奏／主奏，卡片勾選或審譜時分開／合併；多把偵測不可靠 | `docs/e2e/2026-12-02-guitar-split/` |
+| 8 視覺大改與亮色主題 | 等 Kidney 選方向（`docs/plans/2026-12-02-ui-directions-v2.html`） | — |

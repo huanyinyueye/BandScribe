@@ -59,7 +59,7 @@ inside the MyGo/WebView2 process. Closing the window stops the server and
 cancels queued and running jobs. `POST /api/shutdown` returns HTTP 403.
 
 Projects default to `~/.cache/bandscribe/projects`. `BANDSCRIBE_PROJECTS`
-overrides that directory. Endpoint shapes are defined in `gui/src/api.ts`.
+overrides that directory. Endpoint shapes are defined in `gui/src/shared/api.ts`.
 
 `POST /api/projects/{project}/run` queues a job on a single worker and saves the
 resolved settings when the job starts. A `null` setting keeps the profile

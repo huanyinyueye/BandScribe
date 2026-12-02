@@ -320,7 +320,7 @@ func (app *desktopApp) attachReference(path string) {
 }
 
 func (app *desktopApp) openProject(id string, review bool) {
-	if review && id == app.projectID() && app.jobPending() {
+	if review && id == app.projectID() && app.jobPending() && !app.project.canReview() {
 		app.navigate("import")
 		return
 	}
@@ -360,7 +360,7 @@ func (app *desktopApp) selectProject(project, previous *desktopProject, review b
 		app.rerun = false
 	}
 	switch {
-	case review && app.project.canReview() && !app.jobPending():
+	case review && app.project.canReview():
 		app.navigate("score")
 	default:
 		app.navigate("import")

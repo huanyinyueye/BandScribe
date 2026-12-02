@@ -36,7 +36,8 @@ func isPanel(page string) bool {
 }
 
 func (app *desktopApp) navigate(page string) {
-	if page == "score" && (app.jobPending() || !app.project.canReview()) {
+	// A rerun publishes its result only when it ends, so the previous score stays open for review meanwhile.
+	if page == "score" && !app.project.canReview() {
 		return
 	}
 	app.tab = page
@@ -64,7 +65,7 @@ func (app *desktopApp) syncPanel() {
 	}
 	state.Project = app.projectID()
 	state.Running = app.busy || app.jobPending()
-	state.HasResult = app.project.canReview() && !app.jobPending()
+	state.HasResult = app.project.canReview()
 	state.ReviewSession = app.reviews[state.Project].session
 	state.Sequence++
 	app.panelState = state
@@ -242,7 +243,7 @@ func (bridge *panelBridge) Action(ctx context.Context, action, project string) e
 		case action == "open" && app.tab == "convert" && project != "":
 			app.openProject(project, true)
 			app.loadRecent()
-		case action == "review" && app.tab == "convert" && app.project.canReview() && !app.jobPending() && app.projectID() == project:
+		case action == "review" && app.tab == "convert" && app.project.canReview() && app.projectID() == project:
 			app.navigate("score")
 		case action == "rerun" && app.tab == "stems" && app.projectID() == project && !app.jobPending():
 			app.startRun()

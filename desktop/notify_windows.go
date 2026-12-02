@@ -24,9 +24,13 @@ type doneNotice struct {
 	project, name string
 	ok            bool
 	at            time.Time
+	batch         bool // the batch queue emptied: name sums it up, the button opens the queue
 }
 
-const notificationPrefix = "bandscribe-review:"
+const (
+	notificationPrefix = "bandscribe-review:"
+	queueNotification  = "bandscribe-queue"
+)
 
 // track follows job until it ends, then announces it.
 func (app *desktopApp) track(job *desktopJob, name string) {
@@ -71,11 +75,54 @@ func (app *desktopApp) announce(job *desktopJob, name string) {
 	if job.Status == "cancelled" {
 		return
 	}
+	for _, item := range app.queue {
+		if item.job != nil && item.job.ID == job.ID {
+			return // a batch run: the batch announces itself when the queue empties
+		}
+	}
 	ok := job.Status == "done"
 	if ok && job.Project == app.projectID() && (app.tab == "import" || app.tab == "score") && app.window.IsFocused() {
 		return // the song on screen opens its review by itself
 	}
-	notice := &doneNotice{project: job.Project, name: name, ok: ok, at: time.Now()}
+	title, body := "轉譜完成", name+"：點這裡開始審譜"
+	if !ok {
+		title, body = "轉譜失敗", name+"：點這裡查看原因"
+	}
+	app.notify(&doneNotice{project: job.Project, name: name, ok: ok, at: time.Now()}, notificationPrefix+job.Project, title, body)
+}
+
+// announceBatch tells that the batch queue has nothing left to run, once per batch.
+func (app *desktopApp) announceBatch() {
+	done, failed := 0, 0
+	for _, item := range app.queue {
+		if item.announced || !item.finished() {
+			continue
+		}
+		item.announced = true
+		switch item.status {
+		case "done":
+			done++
+		case "failed":
+			failed++
+		}
+	}
+	if done+failed == 0 {
+		return
+	}
+	summary := fmt.Sprintf("%d 首完成", done)
+	if failed > 0 {
+		summary += fmt.Sprintf("，%d 首失敗", failed)
+	}
+	title := "批次轉譜完成"
+	if done == 0 {
+		title = "批次轉譜失敗"
+	}
+	app.notify(&doneNotice{name: summary, ok: done > 0, at: time.Now(), batch: true}, queueNotification, title, summary+"：點這裡查看")
+}
+
+// notify shows the strip under the page for a while and, when the window is
+// not in front, a system notification too.
+func (app *desktopApp) notify(notice *doneNotice, id, title, body string) {
 	app.notice = notice
 	app.background(func() {
 		select {
@@ -92,17 +139,8 @@ func (app *desktopApp) announce(job *desktopJob, name string) {
 	if app.window.IsFocused() {
 		return
 	}
-	title := "轉譜完成"
-	if !ok {
-		title = "轉譜失敗"
-	}
-	body := name + "：點這裡開始審譜"
-	if !ok {
-		body = name + "：點這裡查看原因"
-	}
 	app.background(func() {
-		err := mygo.NewNotification(mygo.NotificationOptions{ID: notificationPrefix + job.Project,
-			Title: title, Body: body}).ShowContext(app.ctx)
+		err := mygo.NewNotification(mygo.NotificationOptions{ID: id, Title: title, Body: body}).ShowContext(app.ctx)
 		if err != nil {
 			log.Printf("Show notification: %v", err)
 		}
@@ -112,14 +150,18 @@ func (app *desktopApp) announce(job *desktopJob, name string) {
 // openNotified answers a click on a notification of announce.
 func (app *desktopApp) openNotified(id string) {
 	project, found := strings.CutPrefix(id, notificationPrefix)
-	if !found || app.api == nil {
+	if (!found && id != queueNotification) || app.api == nil {
 		return
 	}
 	app.update(func() {
 		app.window.Restore()
 		app.window.Focus()
 		app.notice = nil
-		app.openProject(project, true)
+		if found {
+			app.openProject(project, true)
+		} else {
+			app.navigate("queue")
+		}
 	})
 }
 
@@ -157,19 +199,28 @@ func (app *desktopApp) noticeView(c *ui.Context) {
 			})
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				title := "轉譜完成"
-				if !notice.ok {
+				switch {
+				case notice.batch && notice.ok:
+					title = "批次轉譜完成"
+				case notice.batch:
+					title = "批次轉譜失敗"
+				case !notice.ok:
 					title = "轉譜失敗"
 				}
 				ui.Text(c, title).FontWeight(600)
 				ui.Text(c, notice.name).FontSize(12).TextColor(theme.TextMuted).TruncateMiddle()
 			})
 			label, icon := "開始審譜", "score"
-			if !notice.ok {
+			if !notice.ok || notice.batch {
 				label, icon = "查看", "open"
 			}
-			actionButton(c, icon, label, notice.ok, app.busy, func() {
+			actionButton(c, icon, label, notice.ok && !notice.batch, app.busy, func() {
 				app.notice = nil
-				app.openProject(notice.project, true)
+				if notice.batch {
+					app.navigate("queue")
+				} else {
+					app.openProject(notice.project, true)
+				}
 			})
 			iconButton(c, "close", "關閉通知", false, func() { app.notice = nil })
 		})

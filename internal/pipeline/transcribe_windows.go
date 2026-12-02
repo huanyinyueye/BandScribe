@@ -113,7 +113,7 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 }
 
 func (run *run) transcribeBackend(id string, jobs []audiocpp.TranscriptionJob, progress func(float64, string)) ([][]transcription.Note, map[string]any, error) {
-	weights, err := run.registry.Ensure(run.ctx, id)
+	weights, err := run.ensureReporting(id, progress)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -239,4 +239,33 @@ func (run *run) shift(samples audio.Samples, semitones int) (audio.Samples, erro
 		}
 	}
 	return output, nil
+}
+
+// ensureReporting prepares the weights of model id; while its largest file
+// downloads (a gated model the first run could not fetch ahead), it reports
+// "downloading <id> <received>/<total>" bytes every half second.
+func (run *run) ensureReporting(id string, progress func(float64, string)) (map[string]models.Weight, error) {
+	var total int64
+	for _, file := range run.registry.Models[id].Files {
+		total = max(total, file.Size)
+	}
+	done := make(chan struct{})
+	defer close(done)
+	if total > 0 {
+		go func() {
+			ticker := time.NewTicker(500 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+					if received := models.Receiving(id); received > 0 {
+						progress(0, fmt.Sprintf("downloading %s %d/%d", id, received, total))
+					}
+				}
+			}
+		}()
+	}
+	return run.registry.Ensure(run.ctx, id)
 }

@@ -17,6 +17,7 @@ type workItem struct {
 	status, err           string
 	job                   *desktopJob
 	cancelling, reused    bool
+	announced             bool
 }
 
 func (item *workItem) finished() bool {
@@ -146,6 +147,9 @@ func (app *desktopApp) finishItem(item *workItem, status string, err error) {
 	app.queueActive = nil
 	app.loadRecent()
 	app.drainQueue()
+	if app.queueActive == nil {
+		app.announceBatch()
+	}
 }
 
 func (app *desktopApp) cancelItem(item *workItem) {

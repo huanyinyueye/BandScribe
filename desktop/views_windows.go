@@ -43,7 +43,18 @@ func jobActivity(job *desktopJob) string {
 		return ""
 	case job.Stage == "separate" && strings.HasPrefix(job.Message, "reused cached stems"):
 		return "沿用先前分離的音軌"
-	case job.Stage == "transcribe" && strings.Contains(strings.ToLower(job.Message), "muscriptor"):
+	case strings.HasPrefix(job.Message, "downloading "):
+		// "downloading <model> <received>/<total>": a gated model fetched inside the run.
+		var model string
+		var received, total int64
+		if _, err := fmt.Sscanf(job.Message, "downloading %s %d/%d", &model, &received, &total); err == nil && total > 0 {
+			name := model
+			if strings.HasPrefix(model, "muscriptor") {
+				name = "MuScriptor"
+			}
+			return fmt.Sprintf("正在下載 %s %s / %s（%d%%）", name, modelSize(received), modelSize(total), received*100/total)
+		}
+		case job.Stage == "transcribe" && strings.Contains(strings.ToLower(job.Message), "muscriptor"):
 		return "正在用 MuScriptor 辨識音符，這一步最久"
 	}
 	return stageActivities[job.Stage]
@@ -160,7 +171,7 @@ func (app *desktopApp) rail(c *ui.Context) {
 		if project := app.project; project != nil && project.hasResult() {
 			railDivider(c)
 			if project.canReview() {
-				app.railItem(c, "score", !app.jobPending())
+				app.railItem(c, "score", true)
 			}
 			if project.Meta.Kind != "score" {
 				app.railItem(c, "stems", !app.busy && !app.job.active())
@@ -426,6 +437,10 @@ func (app *desktopApp) importProjectView(c *ui.Context) {
 	switch {
 	case pending:
 		app.jobProgress(c)
+		if project.canReview() {
+			// The previous score stays readable until the new one is published.
+			actionButton(c, "score", "先看目前的譜", false, false, func() { app.navigate("score") })
+		}
 	case project.hasResult() && !app.rerun:
 		if reason := project.reviewUnavailable(); reason != "" {
 			muted(c, reason)

@@ -31,7 +31,7 @@ import { drawWave } from '../shared/wave';
 
 const LOW_COLOR = '#c96a00';
 const TICKS_PER_BEAT = 960;
-const SPEEDS = [0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1];
+const SPEEDS = [0.25, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 2];
 const ZOOMS = [0.6, 0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5];
 const NUDGES = [-1, -0.1, -0.01, 0.01, 0.1, 1];
 const STEM_ORDER = ['guitar', 'bass', 'piano', 'vocals', 'other', 'drums'];
@@ -972,14 +972,32 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     setOffset(saved.offset); setAnchors(saved.anchors); setAlignNote(null);
   };
 
-  // Space plays/pauses, L toggles the loop, A adds an anchor while aligning.
+  // Guitar Pro style keys: Space plays/pauses, L loops, ←/→ step a bar (the note editor keeps the arrows),
+  // Home returns to the start, [ and ] step the speed, M toggles the metronome, A adds an anchor while aligning.
+  const keyActions = useRef({ stepBar, stop, changeSpeed, speed });
+  keyActions.current = { stepBar, stop, changeSpeed, speed };
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A'].includes(tag)) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      const keys = keyActions.current;
+      const editing = panelRef.current === 'edit';
+      if (!editing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        keys.stepBar(e.key === 'ArrowLeft' ? -1 : 1);
+        return;
+      }
+      if (e.repeat) return;
       if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'Home') { e.preventDefault(); keys.stop(); }
+      else if (e.key === '[' || e.key === ']') {
+        const index = SPEEDS.findIndex((s) => s >= keys.speed);
+        const next = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (index < 0 ? SPEEDS.length - 1 : index) + (e.key === ']' ? 1 : -1)))];
+        keys.changeSpeed(e.key === '[' && index > 0 && SPEEDS[index] !== keys.speed ? SPEEDS[index - 1] : next);
+      }
+      else if (e.key === 'm' || e.key === 'M') setMetronome((on) => !on);
       else if (e.key === 'l' || e.key === 'L') toggleLoop();
       else if ((e.key === 'a' || e.key === 'A') && panelRef.current === 'align') addAnchor();
     };
@@ -998,6 +1016,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   }, [panel, map, corrBar]);
 
   const summary = project.score;
+  const baseBpm = project.analysis?.global_bpm;
   const isRef = view === 'ref';
   const dirty = !!saved && !sameAlignment(saved, { offset, anchors });
   const selPredicted = selTick != null && map ? tickToSec(map, selTick) : null;
@@ -1219,13 +1238,13 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
         <div className="tgroup">
           <button className="tbtn" onClick={() => setRailOpen((v) => !v)} aria-pressed={railOpen}
             aria-label={railOpen ? '收起軌道清單' : '展開軌道清單'} title={railOpen ? '收起軌道清單' : '展開軌道清單'}><I.sidebar /></button>
-          <button className="tbtn" onClick={() => stepBar(-1)} disabled={referencePlaybackBlocked} aria-label="上一小節" title="上一小節"><I.skipBack /></button>
+          <button className="tbtn" onClick={() => stepBar(-1)} disabled={referencePlaybackBlocked} aria-label="上一小節" title="上一小節（←）"><I.skipBack /></button>
           <button className="tbtn play" onClick={toggle} disabled={!scoreReady || referencePlaybackBlocked || (source === 'synth' && !playerReady)}
             aria-label={counting ? '取消預備拍' : playing ? '暫停' : '播放'}
             title={counting ? '預備拍中，再按一次取消' : playing ? '暫停（空白鍵）' : countIn.on ? '播放，先數預備拍（空白鍵）' : '播放（空白鍵）'}>
             {counting ? <I.metronome /> : playing ? <I.pause /> : <I.play />}
           </button>
-          <button className="tbtn" onClick={() => stepBar(1)} disabled={referencePlaybackBlocked} aria-label="下一小節" title="下一小節"><I.skipFwd /></button>
+          <button className="tbtn" onClick={() => stepBar(1)} disabled={referencePlaybackBlocked} aria-label="下一小節" title="下一小節（→）"><I.skipFwd /></button>
           <button className={`tbtn ${loop ? 'on' : ''}`} onClick={loopClick} aria-pressed={loop}
             disabled={!scoreReady || referencePlaybackBlocked || (source === 'synth' && !playerReady)}
             aria-label="循環" title={range ? '循環這段範圍（L）' : '循環目前小節（L）'}><I.loop /></button>
@@ -1257,9 +1276,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               <option value="synth">{referencePlaybackBlocked ? '僅供預覽' : playerReady ? '合成音' : '合成音載入中'}</option>
             </select>
           </label>
-          <select className="tselect bare" aria-label="播放速度" title="播放速度" value={speed} onChange={(e) => changeSpeed(Number(e.target.value))}>
+          <select className="tselect bare" aria-label="播放速度" title="播放速度：[ 慢一級、] 快一級" value={speed} onChange={(e) => changeSpeed(Number(e.target.value))}>
             {(SPEEDS.includes(speed) ? SPEEDS : [...SPEEDS, speed].sort((a, b) => a - b))
-              .map((s) => <option key={s} value={s}>{Math.round(s * 100)}%</option>)}
+              .map((s) => <option key={s} value={s}>
+                {baseBpm ? `${Math.round(baseBpm * s)} BPM · ${Math.round(s * 100)}%` : `${Math.round(s * 100)}%`}</option>)}
           </select>
         </div>
 
@@ -1658,7 +1678,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           </>
         )}
         <span className="spacer" />
-        <span className="keys"><kbd>Space</kbd>播放<kbd>L</kbd>循環{panel === 'align' && <><kbd>A</kbd>錨點</>}</span>
+        <span className="keys"><kbd>Space</kbd>播放<kbd>←</kbd><kbd>→</kbd>小節<kbd>[</kbd><kbd>]</kbd>速度<kbd>M</kbd>節拍器<kbd>L</kbd>循環{panel === 'align' && <><kbd>A</kbd>錨點</>}</span>
       </div>
     </div>
   );

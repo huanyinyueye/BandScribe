@@ -43,6 +43,10 @@ type regionRequest struct {
 	Grid       *int       `json:"grid"`
 	FromVoice  int        `json:"from_voice"`
 	ToVoice    int        `json:"to_voice"`
+	// Engines and Sensitivity redo a region with other transcribers or
+	// another low-confidence threshold than the whole-song run used.
+	Engines     []string `json:"engines"`
+	Sensitivity *float64 `json:"sensitivity"`
 }
 
 type regionBarCount struct {
@@ -270,7 +274,7 @@ func (r regionRequest) validate() error {
 		return bad("請提供譜面版本、軌道與有效的小節範圍。")
 	}
 	if (r.Operation != "move" && r.TargetID != "") ||
-		(r.Operation != "rerun" && (r.Stem != "" || r.Boundaries != nil)) ||
+		(r.Operation != "rerun" && (r.Stem != "" || r.Boundaries != nil || r.Engines != nil || r.Sensitivity != nil)) ||
 		(r.Operation != "transpose" && r.Semitones != nil) ||
 		(r.Operation != "quantize" && r.Grid != nil) ||
 		(r.Operation != "voice" && (r.FromVoice != 0 || r.ToVoice != 0)) {
@@ -282,8 +286,17 @@ func (r regionRequest) validate() error {
 			return bad("請選擇另一條目的軌道。")
 		}
 	case "rerun":
-		if len(pipeline.RegionTranscribers(r.Stem)) == 0 {
+		allowed := pipeline.RegionTranscribers(r.Stem)
+		if len(allowed) == 0 {
 			return bad("請選擇現有的分離音軌。")
+		}
+		for index, engine := range r.Engines {
+			if !slices.Contains(allowed, engine) || slices.Contains(r.Engines[:index], engine) {
+				return bad("這條分離音軌不能用所選的辨識模型。")
+			}
+		}
+		if s := r.Sensitivity; s != nil && (math.IsNaN(*s) || *s < 0 || *s > 1) {
+			return bad("靈敏度須介於 0 與 1 之間。")
 		}
 	case "transpose":
 		if r.Semitones == nil || *r.Semitones == 0 || *r.Semitones < -12 || *r.Semitones > 12 {
@@ -692,7 +705,18 @@ func (server *Server) rerunRegion(ctx context.Context, dir string, sheet *score.
 		}
 		manifest.Config = &saved
 	}
-	candidates, err := server.runtime.TranscribeRegion(ctx, stemPath, *manifest.Config, track.Family, start, end)
+	config := *manifest.Config
+	if len(request.Engines) > 0 {
+		if request.Stem == "drums" {
+			config.DrumBackends = request.Engines
+		} else {
+			config.PitchedBackends = request.Engines
+		}
+	}
+	if request.Sensitivity != nil {
+		config.LowConfidence = *request.Sensitivity
+	}
+	candidates, err := server.runtime.TranscribeRegion(ctx, stemPath, config, track.Family, start, end)
 	if err != nil {
 		switch {
 		case errors.Is(err, pipeline.ErrInvalidRegion):
@@ -703,7 +727,7 @@ func (server *Server) rerunRegion(ctx context.Context, dir string, sheet *score.
 			return nil, err
 		}
 	}
-	return regionCandidateNotes(sheet.Bars[first:last+1], first, times, candidates, manifest.Config.LowConfidence), nil
+	return regionCandidateNotes(sheet.Bars[first:last+1], first, times, candidates, config.LowConfidence), nil
 }
 
 func regionCandidateNotes(bars []score.Bar, first int, times []float64, candidates []transcription.Note, lowConfidence float64) []score.Note {

@@ -18,7 +18,7 @@ export type RegionOperation = 'rerun' | 'move' | 'transpose' | 'quantize' | 'cho
 export type RegionRequest = ReviewVersion & {
   operation: RegionOperation; track_id: string; first_bar: number; last_bar: number;
   target_track_id?: string; stem?: string; boundaries?: number[]; semitones?: number; grid?: number;
-  from_voice?: number; to_voice?: number;
+  from_voice?: number; to_voice?: number; engines?: string[]; sensitivity?: number;
 };
 export type RegionNote = { pitch: number; pos_q: number; dur_q: number; string?: number; fret?: number; voice: number };
 export type RegionBar = {

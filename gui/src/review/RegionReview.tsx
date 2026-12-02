@@ -23,6 +23,19 @@ function describeNotes(notes?: RegionNote[], showVoice = false) {
   }).join('、') || '—';
 }
 
+// Region reruns may use other transcribers than the whole song; the backend
+// accepts the ones pipeline.RegionTranscribers lists for the stem.
+const REGION_PITCHED_ENGINES = [
+  { id: 'muscriptor_medium', label: 'MuScriptor（細節多）' },
+  { id: 'basic_pitch', label: 'Basic Pitch（快、少漏音）' },
+  { id: 'muscriptor_medium,basic_pitch', label: '兩者交叉驗證（少誤判）' },
+];
+const REGION_DRUM_ENGINES = [
+  { id: 'adtof', label: 'ADTOF' },
+  { id: 'muscriptor_medium', label: 'MuScriptor' },
+  { id: 'adtof,muscriptor_medium', label: '兩者合併' },
+];
+
 export function RegionReview({ projectId, review, blocked, trackId, setTrackId, newTrackId,
   range, playhead, barCount, stems, scoreOnly, boundaries, onSelect, onBusy, onChange }: {
   projectId: string;
@@ -42,7 +55,7 @@ export function RegionReview({ projectId, review, blocked, trackId, setTrackId, 
   onChange: () => Promise<boolean>;
 }) {
   const [operation, setOperation] = useState<RegionOperation>(scoreOnly ? 'transpose' : 'rerun');
-  const [options, setOptions] = useState({ target: '', stem: '', semitones: '1', grid: '16', voice: '1' });
+  const [options, setOptions] = useState({ target: '', stem: '', semitones: '1', grid: '16', voice: '1', engine: '', sensitivity: '' });
   const [manual, setManual] = useState<{ first: string; last: string } | null>(null);
   const [unplayableSelection, setUnplayableSelection] = useState('');
   const [preview, setPreview] = useState<{ key: string; result: RegionResult } | null>(null);
@@ -67,7 +80,14 @@ export function RegionReview({ projectId, review, blocked, trackId, setTrackId, 
   const times = operation === 'rerun' && validRange ? boundaries(first, last) : null;
   const semitones = Number(options.semitones);
   const version = { score_hash: review.score_hash, revision: review.revision };
-  const operationOptions = operation === 'rerun' ? { stem, boundaries: times ?? undefined }
+  const engineChoices = stem === 'drums' ? REGION_DRUM_ENGINES : REGION_PITCHED_ENGINES;
+  const engine = engineChoices.some((choice) => choice.id === options.engine) ? options.engine : '';
+  const rerunOptions = {
+    stem, boundaries: times ?? undefined,
+    ...(engine ? { engines: engine.split(',') } : {}),
+    ...(options.sensitivity ? { sensitivity: Number(options.sensitivity) } : {}),
+  };
+  const operationOptions = operation === 'rerun' ? rerunOptions
     : operation === 'move' ? { target_track_id: target }
     : operation === 'transpose' ? { semitones }
     : operation === 'quantize' ? { grid: Number(options.grid) }
@@ -235,6 +255,19 @@ export function RegionReview({ projectId, review, blocked, trackId, setTrackId, 
           {stemOptions.map((entry) => <option key={entry} value={entry}>{familyLabel(entry)}分軌</option>)}
         </select>
       </label> : <p className="al-state">這條軌道需要先有可用的分離錄音。</p>)}
+      {operation === 'rerun' && stemOptions.length > 0 && <>
+        <label className="review-field">辨識模型
+          <select value={engine} disabled={disabled} onChange={(event) => changeOptions({ engine: event.target.value })}>
+            <option value="">與整首轉譜相同</option>
+            {engineChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+          </select>
+        </label>
+        <label className="review-field">靈敏度 {options.sensitivity ? Number(options.sensitivity).toFixed(2) : '（與整首相同）'}
+          <input type="range" min={0} max={0.9} step={0.05} disabled={disabled}
+            value={options.sensitivity || '0.5'} title="越低保留越多不確定的音"
+            onChange={(event) => changeOptions({ sensitivity: event.target.value })} />
+        </label>
+      </>}
       {operation === 'rerun' && stemOptions.length > 0 && validRange && !times && <p className="al-state">選區須對應錄音內的有效小節。</p>}
       {operation === 'move' && <label className="review-field">目的軌道
         <select value={target} disabled={disabled} onChange={(event) => changeOptions({ target: event.target.value })}>

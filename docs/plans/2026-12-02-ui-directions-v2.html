@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BandScribe 視覺方向 v2</title>
+<style>
+/* =========================================================
+   Three directions share one markup; each re-skins it with tokens and
+   a few structural rules. Theme: auto (system) / dark / light.
+   ========================================================= */
+:root { color-scheme: dark light; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #050607; color: #ddd; font: 14px/1.5 "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", system-ui, sans-serif; }
+
+.top { display: flex; gap: 10px; align-items: center; padding: 16px 20px 10px; flex-wrap: wrap; }
+.top .grp { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: #15171a; border: 1px solid #26292e; }
+.top button { font: inherit; padding: 6px 14px; border-radius: 7px; border: 0; background: transparent; color: #aab; cursor: pointer; }
+.top button.on { background: #2a2e35; color: #fff; }
+.top .desc { color: #8b8f98; flex-basis: 100%; padding: 4px 2px 0; min-height: 22px; }
+.hint { color: #6b6f78; font-size: 12.5px; padding: 0 22px 10px; }
+
+/* ---------- direction tokens ---------- */
+/* A 層次：圓角卡片浮在微漸層上，按下有彈性，載入是聲波柱起伏 */
+.win.a { --r: 14px; --r-sm: 10px; --ease: cubic-bezier(.34, 1.56, .64, 1); --dur: .38s; }
+.win.a.dark {
+  --bg: radial-gradient(1200px 600px at 20% -10%, #1a2234 0%, #0d0f14 55%), #0d0f14; --bgc: #0d0f14;
+  --rail: rgba(255,255,255,.02); --surf: #161a22; --surf2: #1e2330; --raise: 0 1px 0 rgba(255,255,255,.05) inset, 0 10px 30px rgba(0,0,0,.35);
+  --line: #232835; --ink: #eef0f6; --mut: #9aa1b2; --faint: #5c6375;
+  --acc: #5b8cff; --acc2: #8a6cff; --acc-ink: #fff; --acc-soft: rgba(91,140,255,.16); --paper: #f4f5f8; --paper-ink: #1b1d22;
+  --ok: #4fd18b; --low: #ffad5a;
+}
+.win.a.light {
+  --bg: radial-gradient(1200px 600px at 20% -10%, #e3ebff 0%, #f4f6fb 55%), #f4f6fb; --bgc: #f4f6fb;
+  --rail: rgba(255,255,255,.6); --surf: #ffffff; --surf2: #eef1f8; --raise: 0 1px 0 rgba(255,255,255,.8) inset, 0 8px 24px rgba(30,45,90,.10);
+  --line: #e2e6ef; --ink: #171a22; --mut: #5d6476; --faint: #9aa1b2;
+  --acc: #3d6ff2; --acc2: #7452f0; --acc-ink: #fff; --acc-soft: rgba(61,111,242,.12); --paper: #ffffff; --paper-ink: #1b1d22;
+  --ok: #1fa463; --low: #e07b12;
+}
+/* B 控台：GP8／DAW 式。每軌一個顏色，工具列分組、按下內凹，動作短而準 */
+.win.b { --r: 6px; --r-sm: 4px; --ease: cubic-bezier(.2, .8, .2, 1); --dur: .18s; }
+.win.b.dark {
+  --bg: #121416; --bgc: #121416; --rail: #0d0e10; --surf: #1a1d20; --surf2: #23272b; --raise: 0 1px 0 rgba(255,255,255,.04) inset, 0 1px 2px rgba(0,0,0,.4);
+  --line: #2a2e33; --ink: #e8eaed; --mut: #9ba0a8; --faint: #5f646c;
+  --acc: #4f8bff; --acc2: #4f8bff; --acc-ink: #fff; --acc-soft: rgba(79,139,255,.16); --paper: #fbfbf9; --paper-ink: #222;
+  --ok: #5fd08a; --low: #ff9f43;
+}
+.win.b.light {
+  --bg: #e9ebee; --bgc: #e9ebee; --rail: #dcdfe3; --surf: #f6f7f8; --surf2: #ffffff; --raise: 0 1px 0 #fff inset, 0 1px 2px rgba(0,0,0,.12);
+  --line: #c9cdd3; --ink: #1d2024; --mut: #555b64; --faint: #8b9099;
+  --acc: #2f6fe8; --acc2: #2f6fe8; --acc-ink: #fff; --acc-soft: rgba(47,111,232,.14); --paper: #ffffff; --paper-ink: #222;
+  --ok: #1e9e5a; --low: #d9730d;
+}
+/* C 紙本：樂譜優先，大留白、暖色重點，墨滴擴散的載入與按下漣漪 */
+.win.c { --r: 20px; --r-sm: 14px; --ease: cubic-bezier(.22, 1, .36, 1); --dur: .5s; }
+.win.c.dark {
+  --bg: #15130f; --bgc: #15130f; --rail: #15130f; --surf: #1e1b16; --surf2: #29251e; --raise: 0 20px 50px rgba(0,0,0,.45);
+  --line: #2f2a22; --ink: #f3ede2; --mut: #b0a794; --faint: #6f6757;
+  --acc: #ff7a52; --acc2: #ffb347; --acc-ink: #1c0d06; --acc-soft: rgba(255,122,82,.15); --paper: #f7f1e6; --paper-ink: #2a241b;
+  --ok: #8ccf7e; --low: #ffb347;
+}
+.win.c.light {
+  --bg: #f6f1e8; --bgc: #f6f1e8; --rail: #f6f1e8; --surf: #fffdf8; --surf2: #efe8db; --raise: 0 18px 40px rgba(80,60,30,.12);
+  --line: #e4dccd; --ink: #2a241b; --mut: #6f6655; --faint: #a89e8a;
+  --acc: #e0532f; --acc2: #e8901c; --acc-ink: #fff; --acc-soft: rgba(224,83,47,.12); --paper: #fffdf8; --paper-ink: #2a241b;
+  --ok: #3f9a3a; --low: #c97a0a;
+}
+
+/* ---------- window ---------- */
+.stage { padding: 0 20px 28px; }
+.win { height: 680px; display: flex; background: var(--bg); background-color: var(--bgc); color: var(--ink); border-radius: 12px; overflow: hidden;
+  border: 1px solid #222; position: relative; transition: background-color .4s, color .4s; }
+.win svg { flex-shrink: 0; }
+
+/* rail */
+.rail { width: 68px; display: flex; flex-direction: column; align-items: center; padding: 14px 0; gap: 6px; background: var(--rail); border-right: 1px solid var(--line); }
+.win.c .rail { border-right: 0; width: 76px; }
+.logo { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; margin-bottom: 12px; color: #fff;
+  background: linear-gradient(135deg, var(--acc), var(--acc2)); }
+.win.b .logo { border-radius: 6px; background: var(--acc); }
+.win.c .logo { border-radius: 50%; background: var(--acc); color: var(--acc-ink); }
+.nav { position: relative; width: 44px; height: 40px; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--mut); cursor: pointer;
+  transition: background .2s, color .2s, transform var(--dur) var(--ease); }
+.nav:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.nav:active { transform: scale(.92); }
+.nav.on { color: var(--acc); }
+.nav .ind { position: absolute; inset: 0; border-radius: inherit; background: var(--acc-soft); opacity: 0; transform: scale(.6); transition: opacity .25s, transform var(--dur) var(--ease); }
+.nav.on .ind { opacity: 1; transform: none; }
+.win.b .nav.on .ind { background: transparent; }
+.win.b .nav::before { content: ""; position: absolute; left: -12px; top: 20px; bottom: 20px; width: 3px; border-radius: 2px; background: var(--acc); transition: top .2s var(--ease), bottom .2s var(--ease); }
+.win.b .nav.on::before { top: 8px; bottom: 8px; }
+.win.c .nav { width: 48px; height: 48px; border-radius: 50%; }
+.nav .ring { position: absolute; inset: 3px; }
+.grow { flex: 1; }
+
+/* tooltips: words on hover, never on screen */
+[data-tip] { position: relative; }
+[data-tip]::after { content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 8px); transform: translate(-50%, -4px);
+  white-space: nowrap; padding: 5px 9px; border-radius: 7px; font-size: 12px; background: var(--ink); color: var(--bgc);
+  opacity: 0; pointer-events: none; z-index: 20; transition: opacity .15s, transform .2s var(--ease); }
+[data-tip]:hover::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .35s; }
+.rail [data-tip]::after { left: calc(100% + 10px); top: 50%; transform: translate(-4px, -50%); }
+.rail [data-tip]:hover::after { transform: translate(0, -50%); }
+
+/* pages */
+.main { flex: 1; position: relative; overflow: hidden; }
+.page { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.page.out { pointer-events: none; }
+.win.a .page { transition: opacity .35s, transform .45s var(--ease), filter .35s; }
+.win.a .page.out { opacity: 0; transform: translateX(28px) scale(.985); filter: blur(4px); }
+.win.a .page.out.left { transform: translateX(-28px) scale(.985); }
+.win.b .page { transition: opacity .16s, transform .2s var(--ease); }
+.win.b .page.out { opacity: 0; transform: translateY(6px); }
+.win.c .page { transition: opacity .45s; }
+.win.c .page.out { opacity: 0; }
+.win.c .page:not(.out) .rise { animation: rise .7s var(--ease) both; }
+.win.c .page:not(.out) .rise:nth-child(2) { animation-delay: .06s; }
+.win.c .page:not(.out) .rise:nth-child(3) { animation-delay: .12s; }
+.win.c .page:not(.out) .rise:nth-child(4) { animation-delay: .18s; }
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+
+/* ---------- buttons ---------- */
+.ib { position: relative; width: 36px; height: 36px; border: 0; border-radius: var(--r-sm); display: inline-grid; place-items: center; cursor: pointer;
+  background: transparent; color: var(--ink); overflow: hidden;
+  transition: background .18s, color .18s, transform var(--dur) var(--ease), box-shadow .18s; }
+.ib:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.ib:active { transform: scale(.9); }
+.ib.on { color: var(--acc); background: var(--acc-soft); }
+.win.b .ib { width: 32px; height: 30px; }
+.win.b .ib:active { transform: translateY(1px); box-shadow: inset 0 2px 3px rgba(0,0,0,.25); }
+.win.c .ib { border-radius: 50%; width: 40px; height: 40px; }
+.win.c .ib:active { transform: none; }
+
+.primary { position: relative; overflow: hidden; border: 0; cursor: pointer; font: inherit; font-weight: 600; font-size: 15px; color: var(--acc-ink);
+  height: 48px; padding: 0 26px 0 20px; display: inline-flex; align-items: center; gap: 10px; border-radius: var(--r);
+  background: linear-gradient(135deg, var(--acc), var(--acc2)); box-shadow: 0 6px 20px color-mix(in srgb, var(--acc) 35%, transparent);
+  transition: transform var(--dur) var(--ease), box-shadow .2s, filter .2s; }
+.primary:hover { transform: translateY(-1px); filter: brightness(1.08); box-shadow: 0 10px 28px color-mix(in srgb, var(--acc) 45%, transparent); }
+.primary:active { transform: scale(.96); }
+.win.b .primary { height: 40px; border-radius: 6px; background: var(--acc); box-shadow: 0 1px 0 rgba(255,255,255,.2) inset, 0 1px 2px rgba(0,0,0,.3); font-size: 14px; }
+.win.b .primary:hover { transform: none; }
+.win.b .primary:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0,0,0,.3); }
+.win.c .primary { height: 56px; border-radius: 28px; background: var(--acc); box-shadow: none; padding: 0 30px 0 24px; font-size: 16px; }
+.win.c .primary:hover { transform: translateY(-2px); box-shadow: 0 12px 30px color-mix(in srgb, var(--acc) 30%, transparent); }
+.win.c .primary:active { transform: translateY(0); }
+.ripple { position: absolute; border-radius: 50%; background: currentColor; opacity: .25; transform: scale(0); animation: ripple .6s var(--ease) forwards; pointer-events: none; }
+@keyframes ripple { to { transform: scale(1); opacity: 0; } }
+
+/* ---------- home: song card ---------- */
+.home { padding: 34px 42px; gap: 22px; overflow: auto; }
+.win.c .home { padding: 48px 64px; }
+.card { background: var(--surf); border-radius: var(--r); box-shadow: var(--raise); padding: 26px 28px; display: flex; flex-direction: column; gap: 22px; border: 1px solid var(--line); }
+.win.a .card { border-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.win.b .card { padding: 0; gap: 0; }
+.win.b .card > * { padding: 16px 20px; border-top: 1px solid var(--line); }
+.win.b .card > *:first-child { border-top: 0; }
+.win.c .card { border: 0; padding: 34px 38px; }
+.songhead { display: flex; align-items: center; gap: 18px; }
+.cover { width: 64px; height: 64px; border-radius: var(--r-sm); display: grid; place-items: center; color: #fff; flex-shrink: 0;
+  background: linear-gradient(135deg, var(--acc), var(--acc2)); }
+.win.b .cover { width: 44px; height: 44px; background: var(--surf2); color: var(--acc); border: 1px solid var(--line); }
+.win.c .cover { width: 76px; height: 76px; border-radius: 50%; background: var(--acc-soft); color: var(--acc); }
+.songhead h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: .01em; }
+.win.b .songhead h2 { font-size: 17px; }
+.win.c .songhead h2 { font-size: 30px; font-weight: 600; font-family: "Noto Serif TC", "PMingLiU", Georgia, serif; }
+.meta { display: flex; gap: 16px; color: var(--mut); font-size: 13px; align-items: center; margin-top: 2px; }
+.meta span { display: inline-flex; gap: 6px; align-items: center; }
+.wave { height: 54px; display: flex; align-items: center; gap: 2px; }
+.wave i { flex: 1; border-radius: 2px; background: color-mix(in srgb, var(--mut) 45%, transparent); transform-origin: center; animation: wavein .6s var(--ease) both; }
+.wave i.played { background: var(--acc); }
+@keyframes wavein { from { transform: scaleY(.1); opacity: 0; } }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.choice { display: inline-flex; padding: 3px; gap: 2px; border-radius: calc(var(--r-sm) + 3px); background: var(--surf2); position: relative; }
+.choice button { position: relative; z-index: 1; font: inherit; border: 0; background: transparent; color: var(--mut); height: 34px; padding: 0 14px; border-radius: var(--r-sm); cursor: pointer; display: inline-flex; gap: 7px; align-items: center; transition: color .2s; }
+.choice button.on { color: var(--ink); }
+.choice .knob { position: absolute; z-index: 0; top: 3px; bottom: 3px; border-radius: var(--r-sm); background: var(--surf); box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: left var(--dur) var(--ease), width var(--dur) var(--ease); }
+.win.b .choice .knob { background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.win.b .choice button.on { color: var(--acc); }
+.inst { display: flex; gap: 8px; }
+.inst .ib { width: 46px; height: 46px; border-radius: var(--r-sm); border: 1px solid var(--line); color: var(--faint); }
+.inst .ib.on { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 50%, transparent); }
+.win.c .inst .ib { border-radius: 50%; width: 52px; height: 52px; }
+.ref { display: flex; align-items: center; gap: 12px; color: var(--mut); }
+.ref b { color: var(--ink); font-weight: 500; }
+.go { display: flex; align-items: center; gap: 18px; min-height: 64px; }
+
+/* progress: ring + stage icons */
+.prog { display: none; align-items: center; gap: 18px; }
+.card.running .prog { display: flex; animation: rise .4s var(--ease) both; }
+.card.running .primary { display: none; }
+.ringbox { position: relative; width: 60px; height: 60px; }
+.ringbox svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.ringbox .pct { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stages { display: flex; gap: 6px; }
+.stages span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--faint); border: 1px solid var(--line); transition: color .3s, border-color .3s, background .3s, transform .4s var(--ease); }
+.stages span.now { color: var(--acc); border-color: var(--acc); transform: scale(1.12); }
+.stages span.done { color: var(--ok); border-color: transparent; background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.win.b .stages span { border-radius: 4px; }
+
+/* loaders (one per direction, none of them blink) */
+.loader { display: none; }
+.win.a .loader.a, .win.b .loader.b, .win.c .loader.c { display: inline-flex; }
+.loader.a { gap: 3px; align-items: center; height: 26px; }
+.loader.a i { width: 4px; height: 100%; border-radius: 2px; background: linear-gradient(var(--acc), var(--acc2)); animation: eq 1.1s ease-in-out infinite; }
+.loader.a i:nth-child(2) { animation-delay: -.9s } .loader.a i:nth-child(3) { animation-delay: -.7s } .loader.a i:nth-child(4) { animation-delay: -.5s } .loader.a i:nth-child(5) { animation-delay: -.3s }
+@keyframes eq { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+.loader.b { width: 74px; height: 26px; position: relative; }
+.loader.b svg { position: absolute; inset: 0; }
+.loader.b .sweep { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--acc); box-shadow: 0 0 8px var(--acc); animation: sweep 1.4s linear infinite; }
+@keyframes sweep { from { left: 0; } to { left: 100%; } }
+.loader.b .n { animation: lit 1.4s linear infinite; fill: var(--faint); }
+@keyframes lit { 0% , 100% { fill: var(--faint); } }
+.loader.c { width: 30px; height: 30px; position: relative; }
+.loader.c i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--acc); animation: ink 1.8s var(--ease) infinite; }
+.loader.c i:nth-child(2) { animation-delay: .6s } .loader.c i:nth-child(3) { animation-delay: 1.2s }
+.loader.c b { position: absolute; inset: 11px; border-radius: 50%; background: var(--acc); }
+@keyframes ink { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+
+/* ---------- review ---------- */
+.review { flex-direction: column; }
+.toolbar { display: flex; align-items: center; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surf); position: relative; z-index: 2; }
+.win.a .toolbar { margin: 12px 14px 0; border-radius: var(--r); border: 1px solid var(--line); box-shadow: var(--raise); backdrop-filter: blur(12px); background: color-mix(in srgb, var(--surf) 85%, transparent); }
+.win.b .toolbar { padding: 6px 10px; gap: 10px; background: var(--rail); }
+.win.c .toolbar { border: 0; background: transparent; padding: 18px 28px 6px; }
+.tgroup { display: flex; align-items: center; gap: 2px; }
+.win.b .tgroup { background: var(--surf); border: 1px solid var(--line); border-radius: 5px; padding: 2px; box-shadow: var(--raise); }
+.sepv { width: 1px; height: 22px; background: var(--line); margin: 0 6px; }
+.win.b .sepv { display: none; }
+.play { width: 44px !important; height: 44px !important; border-radius: 50% !important; color: var(--acc-ink) !important; background: linear-gradient(135deg, var(--acc), var(--acc2)) !important; box-shadow: 0 4px 14px color-mix(in srgb, var(--acc) 40%, transparent); }
+.win.b .play { width: 36px !important; height: 30px !important; border-radius: 4px !important; background: var(--acc) !important; box-shadow: none; }
+.win.c .play { width: 52px !important; height: 52px !important; background: var(--acc) !important; box-shadow: none; }
+.tempo { display: inline-flex; align-items: baseline; gap: 4px; padding: 0 10px; font-variant-numeric: tabular-nums; }
+.tempo b { font-size: 18px; font-weight: 650; }
+.tempo small { color: var(--mut); }
+.body { flex: 1; display: flex; min-height: 0; }
+.win.c .body { flex-direction: column; }
+
+/* tracks panel */
+.tracks { width: 268px; border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 10px 0; gap: 2px; overflow: auto; }
+.win.a .tracks { border: 0; padding: 14px 6px 14px 14px; gap: 8px; }
+.win.b .tracks { background: var(--surf); padding: 0; gap: 0; width: 280px; }
+.win.c .tracks { width: auto; flex-direction: row; border: 0; padding: 4px 28px 14px; gap: 14px; overflow: visible; }
+.trk { position: relative; display: grid; grid-template-columns: 32px 1fr auto; grid-template-rows: auto auto; column-gap: 10px; row-gap: 6px; align-items: center;
+  padding: 10px 12px; cursor: pointer; transition: background .2s, transform var(--dur) var(--ease), box-shadow .2s, opacity .25s; }
+.trk:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.trk.sel { background: var(--acc-soft); }
+.trk .ico { grid-row: span 2; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--tc); background: color-mix(in srgb, var(--tc) 16%, transparent); }
+.trk .nm { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trk .ms { display: flex; gap: 2px; grid-row: span 2; }
+.trk .ms .ib { width: 28px; height: 28px; color: var(--faint); }
+.trk .ms .ib.mute.on { color: #fff; background: #d9534f; }
+.trk .ms .ib.solo.on { color: #1a1300; background: #f5c542; }
+.trk.muted { opacity: .45; }
+.win.a .trk { border-radius: var(--r-sm); background: var(--surf); box-shadow: var(--raise); }
+.win.a .trk.sel { box-shadow: var(--raise), 0 0 0 1.5px var(--acc); background: var(--surf); }
+.win.b .trk { border-bottom: 1px solid var(--line); padding: 8px 10px 8px 14px; }
+.win.b .trk::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--tc); }
+.win.b .trk .ico { background: transparent; width: 24px; height: 24px; }
+.win.b .trk { grid-template-columns: 24px 1fr auto; }
+.win.c .trk { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 10px 10px; border-radius: var(--r); width: 112px; }
+.win.c .trk .ico { width: 54px; height: 54px; border-radius: 50%; }
+.win.c .trk .nm { font-size: 12.5px; font-weight: 500; }
+.win.c .trk .vol { display: none; }
+.win.c .trk .ms { order: 3; }
+.win.c .trk.sel { background: var(--surf); box-shadow: var(--raise); }
+.knobring { display: none; }
+.win.c .knobring { display: block; position: absolute; top: 9px; left: 50%; margin-left: -30px; width: 60px; height: 60px; transform: rotate(135deg); pointer-events: none; }
+.vol { display: flex; align-items: center; gap: 8px; }
+.vol input { width: 100%; accent-color: var(--tc); height: 4px; }
+.meter { width: 5px; height: 26px; border-radius: 3px; background: var(--surf2); position: relative; overflow: hidden; display: none; }
+.win.b .meter { display: block; }
+.meter i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(to top, var(--ok), #e6d14a 80%, #e5534b); transition: height .08s; }
+.split { display: flex; align-items: center; gap: 8px; color: var(--mut); font-size: 12.5px; padding: 10px 14px; }
+.win.c .split { padding: 0; align-self: center; flex-direction: column; }
+.switch { width: 36px; height: 20px; border-radius: 10px; background: var(--surf2); position: relative; cursor: pointer; border: 1px solid var(--line); transition: background .25s; flex-shrink: 0; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--mut); transition: transform var(--dur) var(--ease), background .25s; }
+.switch.on { background: var(--acc); border-color: var(--acc); }
+.switch.on::after { transform: translateX(16px); background: #fff; }
+.trk.new { animation: trkin .5s var(--ease) both; }
+@keyframes trkin { from { opacity: 0; transform: translateY(-10px) scale(.97); } }
+
+/* score */
+.scorewrap { flex: 1; overflow: hidden; padding: 16px; position: relative; }
+.win.c .scorewrap { padding: 0 28px 24px; }
+.paper { background: var(--paper); color: var(--paper-ink); height: 100%; border-radius: var(--r-sm); padding: 20px 26px; position: relative; overflow: hidden; box-shadow: var(--raise); }
+.win.b .paper { border-radius: 2px; }
+.win.c .paper { border-radius: var(--r); padding: 28px 40px; }
+.paper svg { width: 100%; height: auto; display: block; }
+.bar-sel { fill: var(--acc); opacity: .12; transition: x .3s var(--ease), width .3s var(--ease); }
+.scorebox { position: relative; }
+.playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--acc); box-shadow: 0 0 10px var(--acc); left: 14.4%; border-radius: 1px; }
+.paper.playing .playhead { animation: ph 6s linear infinite; }
+@keyframes ph { from { left: 14.4%; } to { left: 97.7%; } }
+.copied { animation: flashsel .8s var(--ease); }
+@keyframes flashsel { 0% { opacity: .45; } 100% { opacity: .12; } }
+
+/* done notice: check draws, then slides away */
+.toast { position: absolute; right: 22px; bottom: 22px; display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 12px; border-radius: var(--r);
+  background: var(--surf); border: 1px solid var(--line); box-shadow: 0 16px 40px rgba(0,0,0,.35); z-index: 30;
+  transform: translateY(24px) scale(.96); opacity: 0; pointer-events: none; transition: transform .5s var(--ease), opacity .3s; }
+.toast.show { transform: none; opacity: 1; pointer-events: auto; }
+.toast .chk circle { stroke-dasharray: 76; stroke-dashoffset: 76; }
+.toast .chk path { stroke-dasharray: 20; stroke-dashoffset: 20; }
+.toast.show .chk circle { animation: draw .55s .15s var(--ease) forwards; }
+.toast.show .chk path { animation: draw .35s .6s var(--ease) forwards; }
+.toast.show .chk { animation: pop .4s .85s var(--ease); }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes pop { 50% { transform: scale(1.18); } }
+.toast b { display: block; font-size: 14px; }
+.toast small { color: var(--mut); }
+.toast .primary { height: 36px; font-size: 13px; padding: 0 14px; }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="grp" id="dirs">
+    <button data-d="a" class="on">A 層次</button>
+    <button data-d="b">B 控台</button>
+    <button data-d="c">C 紙本</button>
+  </div>
+  <div class="grp" id="themes">
+    <button data-t="auto" class="on">跟隨系統</button>
+    <button data-t="dark">深色</button>
+    <button data-t="light">亮色</button>
+  </div>
+  <div class="grp">
+    <button id="toHome">歌曲卡片</button>
+    <button id="toReview">審譜</button>
+  </div>
+  <div class="desc" id="desc"></div>
+</div>
+<div class="hint">試試：滑過按鈕看提示、按住看按下的手感、按「開始轉譜」看載入→進度→完成→換頁；審譜頁按播放、M／S、開關「分開吉他」、選一個小節後 Ctrl+C／Ctrl+V。</div>
+
+<div class="stage">
+<div class="win a dark" id="win">
+  <nav class="rail">
+    <div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 12h1M7 8v8M11 5v14M15 9v6M19 11v2"/></svg></div>
+    <div class="nav on" data-tip="歌曲" data-go="home"><span class="ind"></span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="position:relative"><path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg></div>
+    <div class="nav" data-tip="審譜" data-go="review"><span class="ind"></span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="position:relative"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></div>
+    <div class="nav" data-tip="批次轉譜"><span class="ind"></span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="position:relative"><path d="M4 6h12M4 12h12M4 18h8M18 15l3 3-3 3"/></svg></div>
+    <div class="grow"></div>
+    <div class="nav" data-tip="音訊模型"><span class="ind"></span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="position:relative"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></div>
+    <div class="nav" data-tip="設定"><span class="ind"></span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="position:relative"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></div>
+  </nav>
+
+  <div class="main">
+    <!-- home -->
+    <section class="page home" id="home">
+      <div class="card rise" id="card">
+        <div class="songhead">
+          <div class="cover"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg></div>
+          <div>
+            <h2>1-08 軌跡</h2>
+            <div class="meta">
+              <span data-tip="長度"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>5:10</span>
+              <span data-tip="速度">85 BPM</span>
+              <span data-tip="調性">A major</span>
+            </div>
+          </div>
+          <div class="grow"></div>
+          <button class="ib" data-tip="換一首"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 5.5h9l-2.5-2.5M13.5 10.5h-9l2.5 2.5"/></svg></button>
+        </div>
+        <div class="wave" id="wave"></div>
+        <div class="row">
+          <div class="ref" data-tip="參考譜（用來對齊與比對）">
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 4.25C6.75 3.25 4.75 2.75 2.5 2.75v9.5c2.25 0 4.25.5 5.5 1.5 1.25-1 3.25-1.5 5.5-1.5v-9.5c-2.25 0-4.25.5-5.5 1.5zM8 4.25v9.5"/></svg>
+            <b>Roselia - 軌跡.gp</b>
+          </div>
+          <div class="grow"></div>
+          <div class="choice" id="mode">
+            <span class="knob"></span>
+            <button data-tip="輕量：快，品質較低"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>輕量</button>
+            <button class="on" data-tip="標準：單一高精度分離模型"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2"/></svg>標準</button>
+            <button data-tip="最佳：多模型交叉比對，最慢"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 1.75l1.9 3.85 4.25.6-3.08 3 .73 4.23L8 11.43l-3.8 2 .73-4.23-3.08-3 4.25-.6z"/></svg>最佳</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="inst" id="inst"></div>
+          <div class="grow"></div>
+          <div class="split" data-tip="偵測到多把吉他時分成多軌"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2v4M8 6 4 10v4M8 6l4 4v4"/></svg><span class="switch on" id="splitHome"></span></div>
+        </div>
+        <div class="go">
+          <button class="primary" id="start"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.1v9.8c0 .4.4.6.7.4l7.4-4.9a.5.5 0 0 0 0-.8L5.7 2.7c-.3-.2-.7 0-.7.4z"/></svg>開始轉譜</button>
+          <div class="prog" id="prog">
+            <div class="ringbox">
+              <svg width="60" height="60" viewBox="0 0 60 60"><circle cx="30" cy="30" r="26" fill="none" stroke="var(--line)" stroke-width="4"/><circle id="ring" cx="30" cy="30" r="26" fill="none" stroke="url(#g)" stroke-width="4" stroke-linecap="round" stroke-dasharray="163.4" stroke-dashoffset="163.4" style="transition:stroke-dashoffset .4s"/><defs><linearGradient id="g"><stop offset="0" stop-color="var(--acc)"/><stop offset="1" stop-color="var(--acc2)"/></linearGradient></defs></svg>
+              <div class="pct" id="pct">0%</div>
+            </div>
+            <div class="stages" id="stages">
+              <span data-tip="分離音軌"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 7v2M5 5v6M7.5 2.5v11M10 5.5v5M12.5 4v8"/></svg></span>
+              <span data-tip="節拍與小節"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 13 7 3h2l3 10M5 9.5h6M8 7l3.5-3.5"/></svg></span>
+              <span data-tip="辨識音符"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><ellipse cx="6" cy="12" rx="2.6" ry="1.8" fill="currentColor"/><path d="M8.35 11.4V2.5c.4 1.6 3 2.1 3 4.1"/></svg></span>
+              <span data-tip="排成六線譜"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 4h12M2 7h12M2 10h12M2 13h12"/></svg></span>
+            </div>
+            <span class="loader a"><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="loader b"><svg viewBox="0 0 74 26"><path d="M0 7h74M0 13h74M0 19h74" stroke="var(--line)" stroke-width="1"/><circle class="n" cx="12" cy="13" r="3"/><circle class="n" cx="30" cy="7" r="3"/><circle class="n" cx="48" cy="19" r="3"/><circle class="n" cx="64" cy="10" r="3"/></svg><i class="sweep"></i></span>
+            <span class="loader c"><i></i><i></i><i></i><b></b></span>
+            <span style="color:var(--mut);font-size:13px" data-tip="預估剩餘時間"><span id="eta">5:40</span></span>
+            <button class="ib" data-tip="取消" id="cancel"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- review -->
+    <section class="page review out" id="review">
+      <div class="toolbar rise">
+        <div class="tgroup">
+          <button class="ib" data-tip="回到開頭（Home）"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3.5v9M12 3.75 6.5 8 12 12.25z"/></svg></button>
+          <button class="ib play" id="play" data-tip="播放（空白鍵）"><svg id="playIco" width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.1v9.8c0 .4.4.6.7.4l7.4-4.9a.5.5 0 0 0 0-.8L5.7 2.7c-.3-.2-.7 0-.7.4z"/></svg></button>
+          <button class="ib" data-tip="下一小節（→）"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v9M4 3.75 9.5 8 4 12.25z"/></svg></button>
+          <button class="ib on" data-tip="循環選取的小節（L）"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 7.5V7A2.75 2.75 0 0 1 5.5 4.25h7.25M10.75 2.25l2 2-2 2M13.25 8.5V9a2.75 2.75 0 0 1-2.75 2.75H3.25M5.25 13.75l-2-2 2-2"/></svg></button>
+          <button class="ib" data-tip="節拍器（M）"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 2h5l2.5 12H3zM8 11l4-7"/></svg></button>
+        </div>
+        <div class="sepv"></div>
+        <div class="tgroup tempo" data-tip="速度 100%（[ ] 調整）"><b>85</b><small>BPM</small></div>
+        <div class="sepv"></div>
+        <div class="tgroup">
+          <button class="ib" id="undo" data-tip="復原（Ctrl+Z）"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.25 3.25 2.5 6l2.75 2.75M2.5 6h7.25a3.5 3.5 0 0 1 0 7H6.5"/></svg></button>
+          <button class="ib" data-tip="重做（Ctrl+Y）"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.75 3.25 13.5 6l-2.75 2.75M13.5 6H6.25a3.5 3.5 0 0 0 0 7H9.5"/></svg></button>
+          <button class="ib" id="copy" data-tip="複製小節（Ctrl+C）"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M11 5V3.5A1 1 0 0 0 10 2.5H3.5a1 1 0 0 0-1 1V10a1 1 0 0 0 1 1H5"/></svg></button>
+          <button class="ib" id="paste" data-tip="貼上（Ctrl+V）"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="3" y="3" width="10" height="11" rx="1.5"/><path d="M6 3V2h4v1M5.5 7h5M5.5 10h3"/></svg></button>
+        </div>
+        <div class="grow"></div>
+        <div class="tgroup">
+          <button class="ib" data-tip="上一個低信心處"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+          <span style="color:var(--low);font-weight:650;padding:0 4px;font-variant-numeric:tabular-nums" data-tip="低信心音符">307</span>
+          <button class="ib" data-tip="下一個低信心處"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+        </div>
+        <button class="ib" id="themeBtn" data-tip="切換深色／亮色"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 0 0 11z" fill="currentColor"/></svg></button>
+      </div>
+      <div class="body">
+        <div class="tracks" id="tracks"></div>
+        <div class="scorewrap">
+          <div class="paper" id="paper">
+            <div class="scorebox"><div class="playhead"></div>
+            <svg viewBox="0 0 900 330" id="score"></svg></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="toast" id="toast">
+      <svg class="chk" width="34" height="34" viewBox="0 0 28 28" fill="none" stroke="var(--ok)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="14" r="12"/><path d="M8.5 14.5l3.6 3.6 7.4-7.6"/></svg>
+      <div><b>1-08 軌跡</b><small>111 小節・分出 2 把吉他</small></div>
+      <button class="primary" id="openReview">開始審譜</button>
+    </div>
+  </div>
+</div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const win = $('#win');
+const DESC = {
+  a: 'A 層次：維持深色與藍色，但版面分層——圓角卡片浮在微光漸層上、工具列懸浮在樂譜上方。按下有彈性回彈，換頁滑入加模糊淡出，載入是聲波柱起伏，完成是勾號畫圈後彈一下。',
+  b: 'B 控台：最接近 Guitar Pro 8／DAW。每軌一個顏色色條、軌道內建音量推桿與電平表，工具列按功能分組、按下內凹。動畫短而準（約 0.18 秒），載入是播放頭掃過五線、亮起音符。',
+  c: 'C 紙本：樂譜優先。大留白、襯線歌名、暖橘重點色，軌道改成樂譜上方一排大圓圖示（外圈是音量）。按下是墨水漣漪，換頁逐層浮起，載入是墨滴擴散。'
+};
+let dir = 'a', theme = 'auto';
+const mq = matchMedia('(prefers-color-scheme: light)');
+function applyTheme() {
+  const t = theme === 'auto' ? (mq.matches ? 'light' : 'dark') : theme;
+  win.className = `win ${dir} ${t}`;
+  $('#desc').textContent = DESC[dir];
+}
+mq.addEventListener('change', applyTheme);
+$$('#dirs button').forEach(b => b.onclick = () => { $$('#dirs button').forEach(x => x.classList.toggle('on', x === b)); dir = b.dataset.d; applyTheme(); placeKnob(); replayRise(); });
+$$('#themes button').forEach(b => b.onclick = () => { $$('#themes button').forEach(x => x.classList.toggle('on', x === b)); theme = b.dataset.t; applyTheme(); });
+$('#themeBtn').onclick = () => { const dark = win.classList.contains('dark'); theme = dark ? 'light' : 'dark'; $$('#themes button').forEach(x => x.classList.toggle('on', x.dataset.t === theme)); applyTheme(); };
+applyTheme();
+
+function replayRise() { $$('.page:not(.out) .rise').forEach(e => { e.style.animation = 'none'; e.offsetHeight; e.style.animation = ''; }); }
+
+// pages
+function go(p) {
+  const home = $('#home'), rev = $('#review');
+  home.classList.toggle('out', p !== 'home'); home.classList.toggle('left', p !== 'home');
+  rev.classList.toggle('out', p !== 'review');
+  $$('.nav[data-go]').forEach(n => n.classList.toggle('on', n.dataset.go === p));
+  replayRise();
+}
+$$('.nav[data-go]').forEach(n => n.onclick = () => go(n.dataset.go));
+$('#toHome').onclick = () => go('home');
+$('#toReview').onclick = () => go('review');
+
+// ripple on every button (direction C shows it most)
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.ib, .primary, .nav');
+  if (!b || !win.classList.contains('c')) return;
+  const r = b.getBoundingClientRect(), s = Math.max(r.width, r.height) * 2.2;
+  const i = document.createElement('span'); i.className = 'ripple';
+  Object.assign(i.style, { width: s + 'px', height: s + 'px', left: e.clientX - r.left - s / 2 + 'px', top: e.clientY - r.top - s / 2 + 'px' });
+  b.appendChild(i); setTimeout(() => i.remove(), 650);
+});
+
+// waveform
+const wave = $('#wave');
+for (let k = 0; k < 120; k++) {
+  const i = document.createElement('i');
+  const h = 18 + 70 * Math.abs(Math.sin(k * .21) * Math.cos(k * .047)) + 10 * Math.random();
+  i.style.height = Math.min(100, h) + '%'; i.style.animationDelay = k * 4 + 'ms';
+  wave.appendChild(i);
+}
+
+// mode choice knob
+function placeKnob() {
+  const on = $('#mode button.on'), k = $('#mode .knob');
+  k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px';
+}
+$$('#mode button').forEach(b => b.onclick = () => { $$('#mode button').forEach(x => x.classList.toggle('on', x === b)); placeKnob(); });
+requestAnimationFrame(placeKnob);
+
+// instruments
+const INST = [
+  ['人聲', '<path d="M8 2a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0V4a2 2 0 0 1 2-2zM4 7.5a4 4 0 0 0 8 0M8 11.5V14"/>'],
+  ['鼓', '<ellipse cx="8" cy="6" rx="5.5" ry="2"/><path d="M2.5 6v5c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V6M11 1.5 9 5"/>'],
+  ['貝斯', '<path d="M12.5 2.5 6 9M10.5 2l3.5 3.5M7.5 8.5c-2-1-4 0-4.5 1.5S3.5 13 5 13.5s2.5 0 3.5-1.5.5-2.5-1-3.5z"/>'],
+  ['吉他', '<path d="M13 2 7.5 7.5M11.5 1.5l3 3M8 8c-2.5-1.5-5 0-5.5 2s1 3.5 3 3.5 3.5-1.5 3.5-3c0-1-.5-2-1-2.5z"/><circle cx="6" cy="10.5" r=".8" fill="currentColor"/>'],
+  ['鍵盤', '<rect x="1.5" y="3.5" width="13" height="9" rx="1"/><path d="M5 3.5v5M8 3.5v5M11 3.5v5M3.5 3.5v3M6.5 3.5v3M9.5 3.5v3"/>'],
+];
+const svg = p => `<svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+INST.forEach(([n, p]) => {
+  const b = document.createElement('button'); b.className = 'ib on'; b.dataset.tip = n; b.innerHTML = svg(p);
+  b.onclick = () => b.classList.toggle('on'); $('#inst').appendChild(b);
+});
+
+// start → progress → done
+let timer;
+$('#start').onclick = () => {
+  const card = $('#card'); card.classList.add('running');
+  let p = 0; const st = $$('#stages span');
+  timer = setInterval(() => {
+    p = Math.min(100, p + 1.6);
+    $('#ring').style.strokeDashoffset = 163.4 * (1 - p / 100);
+    $('#pct').textContent = Math.round(p) + '%';
+    const s = Math.min(3, Math.floor(p / 25));
+    st.forEach((e, i) => { e.classList.toggle('done', i < s || p >= 100); e.classList.toggle('now', i === s && p < 100); });
+    const left = Math.round(340 * (1 - p / 100)); $('#eta').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    if (p >= 100) { clearInterval(timer); setTimeout(() => { $('#toast').classList.add('show'); }, 250); }
+  }, 70);
+};
+$('#cancel').onclick = () => { clearInterval(timer); $('#card').classList.remove('running'); };
+$('#openReview').onclick = () => { $('#toast').classList.remove('show'); $('#card').classList.remove('running'); go('review'); };
+
+// tracks
+const TR = [
+  { n: '主奏吉他', c: '#ff8a3d', i: INST[3][1], v: 80, g: 1 },
+  { n: '節奏吉他', c: '#f5c542', i: INST[3][1], v: 70, g: 1 },
+  { n: '貝斯', c: '#4fd1c5', i: INST[2][1], v: 75 },
+  { n: '鼓', c: '#a78bfa', i: INST[1][1], v: 65 },
+  { n: '原曲', c: '#9aa1b2', i: '<path d="M2.5 7v2M5 5v6M7.5 2.5v11M10 5.5v5M12.5 4v8"/>', v: 40 },
+];
+let split = true, sel = 0;
+function renderTracks(animateNew) {
+  const box = $('#tracks'); box.innerHTML = '';
+  const list = split ? TR : [{ ...TR[0], n: '吉他（合併）', g: 0 }, ...TR.slice(2)];
+  list.forEach((t, k) => {
+    const d = document.createElement('div');
+    d.className = 'trk' + (k === sel ? ' sel' : '') + (animateNew && t.g && k === 1 ? ' new' : '');
+    d.style.setProperty('--tc', t.c);
+    const arc = 2 * Math.PI * 27 * .75;
+    d.innerHTML = `<svg class="knobring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" fill="none" stroke="var(--line)" stroke-width="3" stroke-dasharray="${arc} 999" stroke-linecap="round"/><circle cx="30" cy="30" r="27" fill="none" stroke="${t.c}" stroke-width="3" stroke-dasharray="${arc * t.v / 100} 999" stroke-linecap="round"/></svg>
+      <div class="ico">${svg(t.i)}</div>
+      <div class="nm" data-tip="${t.n}">${t.n}</div>
+      <div class="ms"><button class="ib mute" data-tip="靜音">${svg('<path d="M2.5 6h2.5L8.5 3v10L5 10H2.5zM11 6l3.5 4M14.5 6 11 10"/>')}</button><button class="ib solo" data-tip="獨奏">${svg('<path d="M2.75 11V8.5a5.25 5.25 0 0 1 10.5 0V11"/><rect x="2.25" y="9.75" width="2.5" height="4" rx=".8"/><rect x="11.25" y="9.75" width="2.5" height="4" rx=".8"/>')}</button></div>
+      <div class="vol"><input type="range" value="${t.v}" data-tip="音量"><span class="meter"><i></i></span></div>`;
+    d.onclick = e => { if (e.target.closest('.ib, input')) return; sel = k; renderTracks(); };
+    d.querySelector('.mute').onclick = e => { e.currentTarget.classList.toggle('on'); d.classList.toggle('muted'); };
+    d.querySelector('.solo').onclick = e => e.currentTarget.classList.toggle('on');
+    box.appendChild(d);
+  });
+  const sw = document.createElement('div'); sw.className = 'split'; sw.dataset.tip = '分開多把吉他';
+  sw.innerHTML = `${svg('<path d="M8 2v4M8 6 4 10v4M8 6l4 4v4"/>')}<span class="switch ${split ? 'on' : ''}"></span>`;
+  sw.onclick = () => { split = !split; renderTracks(split); drawScore(); };
+  box.appendChild(sw);
+}
+renderTracks();
+
+// score drawing
+let selBar = 1, clip = null;
+const notes = [[3, 5, 7, 5], [2, 4, 5, 4], [0, 2, 3, 2], [3, 3, 5, 7]];
+function drawScore() {
+  const s = $('#score'); let h = '';
+  const sys = split ? [['主奏吉他', '#ff8a3d', 0], ['節奏吉他', '#f5c542', 1]] : [['吉他', '#ff8a3d', 0]];
+  sys.forEach(([name, col, row], si) => {
+    const y0 = 20 + si * 160;
+    h += `<text x="0" y="${y0 + 70}" font-size="13" font-style="italic" fill="currentColor" opacity=".7">${name}</text>`;
+    h += `<rect x="0" y="${y0 + 78}" width="3" height="40" fill="${col}"/>`;
+    for (let l = 0; l < 6; l++) h += `<line x1="70" x2="880" y1="${y0 + 20 + l * 14}" y2="${y0 + 20 + l * 14}" stroke="currentColor" stroke-width=".8" opacity=".55"/>`;
+    h += `<text x="76" y="${y0 + 64}" font-size="22" font-weight="700" fill="currentColor">T A B</text>`;
+    for (let b = 0; b <= 4; b++) h += `<line x1="${130 + b * 187.5}" x2="${130 + b * 187.5}" y1="${y0 + 20}" y2="${y0 + 90}" stroke="currentColor" stroke-width="1.2"/>`;
+    for (let b = 0; b < 4; b++) {
+      h += `<text x="${132 + b * 187.5}" y="${y0 + 12}" font-size="11" fill="#d33">${b + 1}</text>`;
+      if (si === 0) h += `<rect class="bar-sel${b === selBar ? '' : ' hide'}" data-bar="${b}" x="${130 + b * 187.5}" y="${y0 + 14}" width="187.5" height="${split ? 242 : 82}" ${b === selBar ? '' : 'opacity="0"'} style="cursor:pointer"/>`;
+      const src = row === 0 ? notes[b] : notes[(b + 2) % 4].map(v => Math.max(0, v - 2));
+      src.forEach((v, k) => {
+        const x = 152 + b * 187.5 + k * 42, str = row === 0 ? (k % 3) + 1 : 4 + (k % 2);
+        const y = y0 + 20 + str * 14;
+        h += `<rect x="${x - 6}" y="${y - 7}" width="12" height="13" fill="var(--paper)"/><text x="${x}" y="${y + 4}" font-size="12" text-anchor="middle" fill="currentColor">${v}</text>`;
+      });
+    }
+  });
+  s.setAttribute('viewBox', `0 0 900 ${split ? 330 : 170}`);
+  s.innerHTML = h;
+  // clickable bar hit areas
+  for (let b = 0; b < 4; b++) {
+    const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    Object.entries({ x: 130 + b * 187.5, y: 0, width: 187.5, height: 330, fill: 'transparent' }).forEach(([k, v]) => r.setAttribute(k, v));
+    r.style.cursor = 'pointer'; r.onclick = () => { selBar = b; drawScore(); };
+    s.appendChild(r);
+  }
+}
+drawScore();
+function copy() { clip = notes[selBar].slice(); const r = $('.bar-sel:not(.hide)'); r && (r.classList.remove('copied'), r.getBBox(), r.classList.add('copied')); }
+function paste() { if (!clip) return; const t = (selBar + 1) % 4; notes[t] = clip.slice(); selBar = t; drawScore(); const r = $('.bar-sel:not(.hide)'); r && r.classList.add('copied'); }
+$('#copy').onclick = copy; $('#paste').onclick = paste;
+document.addEventListener('keydown', e => {
+  if (!e.ctrlKey) return;
+  if (e.key === 'c') { copy(); e.preventDefault(); }
+  if (e.key === 'v') { paste(); e.preventDefault(); }
+});
+
+// play: playhead + meters
+let playing = false, mt;
+$('#play').onclick = () => {
+  playing = !playing;
+  $('#paper').classList.toggle('playing', playing);
+  $('#playIco').innerHTML = playing ? '<rect x="4" y="3" width="2.8" height="10" rx=".6"/><rect x="9.2" y="3" width="2.8" height="10" rx=".6"/>' : '<path d="M5 3.1v9.8c0 .4.4.6.7.4l7.4-4.9a.5.5 0 0 0 0-.8L5.7 2.7c-.3-.2-.7 0-.7.4z"/>';
+  clearInterval(mt);
+  if (playing) mt = setInterval(() => $$('.meter i').forEach(i => i.style.height = (25 + Math.random() * 70) + '%'), 90);
+  else $$('.meter i').forEach(i => i.style.height = '0');
+};
+</script>
+</body>
+</html>

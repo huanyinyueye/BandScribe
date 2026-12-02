@@ -10,6 +10,7 @@ import { familyLabel, fmtTime } from '../shared/display';
 import { validateReference } from '../scoreio/reference';
 import { Player } from '../shared/Player';
 import { Hint } from '../shared/Hint';
+import { WavyProgress } from '../shared/Loader';
 
 const ScorePage = lazy(() => import('../review/ScoreView').then(({ ScorePage }) => ({ default: ScorePage })));
 
@@ -657,8 +658,7 @@ function ProgressPage({ job, project, onCancel, onView }: {
         </div>
         {job && (
           <>
-            <div className="meter" role="progressbar" aria-valuemin={0} aria-valuemax={100}
-              aria-valuenow={Math.round(job.overall * 100)}><i style={{ width: `${job.overall * 100}%` }} /></div>
+            <WavyProgress value={job.overall} label="轉譜進度" />
             <div className="dim job-msg" aria-live="polite">{job.message}</div>
             <ol className="stages">
               {stages.map((s, i) => {

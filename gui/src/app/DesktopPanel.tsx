@@ -17,6 +17,7 @@ type PanelState = {
   Sequence: number;
   Staged: string;
   StagedName: string;
+  Theme?: 'dark' | 'light';
 };
 
 type DesktopRuntime = {
@@ -63,6 +64,8 @@ export function DesktopPanel() {
     }
     let mounted = true;
     const accept = (state: PanelState) => {
+      // The shell's appearance, which the embedded WebView does not get through prefers-color-scheme.
+      if (state.Theme) document.documentElement.dataset.theme = state.Theme;
       if (mounted) setPanel((previous) => !previous || state.Sequence >= previous.Sequence ? state : previous);
     };
     const unsubscribe = runtime.on('bandscribe:panel', accept);

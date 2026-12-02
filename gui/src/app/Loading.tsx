@@ -1,14 +1,10 @@
-// Loading marks for style B: a dot that beats twice then rests, and
-// skeleton blocks shaped like the page that is coming.
-
-export function Heartbeat({ size = 40 }: { size?: number }) {
-  return <span className="heartbeat" style={{ width: size, height: size }} aria-hidden="true"><i /></span>;
-}
+// Loading marks: the shape loader (shared/Loader.tsx) and skeleton blocks shaped like the page that is coming.
+import { ShapeLoader } from '../shared/Loader';
 
 export function PageLoading({ text }: { text: string }) {
   return (
     <div className="page-loading" role="status">
-      <Heartbeat size={44} />
+      <ShapeLoader size={64} contained />
       <span>{text}</span>
     </div>
   );
@@ -35,7 +31,7 @@ export function ReviewSkeleton() {
           ))}
         </div>
         <div className="sk-sheet">
-          <div className="sk-center"><Heartbeat size={44} /></div>
+          <div className="sk-center"><ShapeLoader size={64} contained /></div>
           {Array.from({ length: 4 }, (_, i) => <div key={i} className="sk-staff">{Array.from({ length: 5 }, (_, j) => <i key={j} />)}</div>)}
         </div>
       </div>

@@ -3,6 +3,7 @@
 package layout
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -166,7 +167,13 @@ func importedStaffSegments(track *score.Track, bars []score.Bar, voice int) []se
 	var active []*score.Note
 	for _, next := range events {
 		if cursor.Less(next.at) {
-			segments = append(segments, segment{cursor, rat.Min(next.at, totalEnd), slices.Clone(active), len(active) == 0})
+			notes := slices.Clone(active)
+			if track.Kind == "tab" {
+				slices.SortStableFunc(notes, func(a, b *score.Note) int {
+					return cmp.Or(cmp.Compare(strOr0(a), strOr0(b)), cmp.Compare(a.Pitch, b.Pitch))
+				})
+			}
+			segments = append(segments, segment{cursor, rat.Min(next.at, totalEnd), notes, len(active) == 0})
 			cursor = next.at
 		}
 		if !cursor.Less(totalEnd) {
@@ -329,7 +336,8 @@ func trackVoice(track *score.Track, bars []score.Bar, voice int) [][]Beat {
 	}
 	drums := track.Kind == "drums"
 	importedDrums := drums && track.Info["imported_drums"] == true
-	exactStaff := voice != 0 && track.Kind == "staff" && slices.ContainsFunc(track.Notes, func(note score.Note) bool {
+	// Imported staves and tabs keep each note's own length, e.g. a chord where only some notes tie on.
+	exactStaff := voice != 0 && (track.Kind == "staff" || track.Kind == "tab") && slices.ContainsFunc(track.Notes, func(note score.Note) bool {
 		return slices.Contains(note.Sources, "import")
 	})
 	startsQ := make([]rat.Q, len(bars))
@@ -498,7 +506,9 @@ func trackVoice(track *score.Track, bars []score.Bar, voice int) [][]Beat {
 				for _, ch := range chunks {
 					offGrid = offGrid || ch.a.Div(unit).D != 1 || ch.b.Div(unit).D != 1
 					for _, note := range segments[ch.k].notes {
-						edited = edited || note.VoiceNumber() == 2 || slices.Contains(note.Sources, "human")
+						// Imported notes keep the source rhythm, e.g. sixteenths and a sixteenth triplet in one beat.
+						edited = edited || note.VoiceNumber() == 2 || slices.Contains(note.Sources, "human") ||
+							slices.Contains(note.Sources, "import")
 					}
 				}
 				if (edited || exactStaff || importedDrums) && offGrid {

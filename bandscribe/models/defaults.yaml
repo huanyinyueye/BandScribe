@@ -42,7 +42,7 @@ tab:
   # DP fret-assignment cost weights for guitar (bandscribe.tab.fret_dp.FretOptions).
   # Tuned on GuitarSet players 00-02 with ground-truth pitches; held-out players 03-05:
   # string/fret accuracy 60.1% with the code defaults -> 67.3% with these values
-  # (benchmarks/tune_fret_dp.py, results/fret_dp_tuning*.json, 2026-11-12).
+  # (tools/benchmarks/tune_fret_dp.py, results/fret_dp_tuning*.json, 2026-11-12).
   # Bass has no labelled data here and keeps the code defaults.
   guitar_dp:
     open_bonus: -0.75            # negative = small penalty for open strings

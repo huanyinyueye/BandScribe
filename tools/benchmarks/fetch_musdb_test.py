@@ -4,7 +4,7 @@ Zenodo serves about 0.3-1 MB/s per connection, so the full 22.7 GB zip takes man
 The zip central directory gives the byte range of every member; this script downloads the
 `test/` members in parallel and verifies each CRC32.
 
-Usage: uv run python benchmarks/fetch_musdb_test.py [--workers 12]
+Usage: uv run python tools/benchmarks/fetch_musdb_test.py [--workers 12]
 """
 
 from __future__ import annotations

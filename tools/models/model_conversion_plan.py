@@ -12,7 +12,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts.ckpt_reader import _StorageType, _Unpickler
+from tools.models.ckpt_reader import _StorageType, _Unpickler
 
 DTYPES = {"FloatStorage": ("F32", 4), "HalfStorage": ("F16", 2),
           "DoubleStorage": ("F64", 8), "LongStorage": ("I64", 8),

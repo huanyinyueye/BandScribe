@@ -1,7 +1,7 @@
 // Dump the played notes of a Guitar Pro file (repeats expanded) as JSON, for scoring a
 // transcription against a reference score.
 //
-// Usage: node benchmarks/gp_reference.mjs <file.gp> <out.json>
+// Usage: node tools/benchmarks/gp_reference.mjs <file.gp> <out.json>
 // Output: {tracks: [{index, name, program, isPercussion, tuning, notes: [{tick, length, key,
 //          velocity, channel}]}], tempos: [{tick, bpm}], ppq, syncPoints, framePadding}
 import fs from 'node:fs';

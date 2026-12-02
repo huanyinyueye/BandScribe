@@ -143,4 +143,4 @@ The last commit with the Python reference pipeline is `ec62244`. Use a
 separate checkout of that revision to reproduce the Python baselines and the
 old Python-dependent benchmarks. The migration comparison scripts are at
 `91a194b`. The model conversion and Guitar Pro scoring tools under `scripts/`
-and `benchmarks/` run on demand.
+and `tools/benchmarks/` run on demand.

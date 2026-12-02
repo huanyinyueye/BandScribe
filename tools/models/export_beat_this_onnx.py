@@ -1,6 +1,6 @@
 """Export the Beat This! checkpoint to an ONNX graph whose weights are filled in at install time.
 
-    python scripts/export_beat_this_onnx.py <final0.ckpt> <out_dir>
+    python -m tools.models.export_beat_this_onnx.py <final0.ckpt> <out_dir>
 
 Dev tool (needs torch + onnx). Writes `beat_this_final0.onnx`, a graph whose parameters point at
 external data `beat_this_final0.weights`, and `beat_this_final0.manifest.json`, which maps each

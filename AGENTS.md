@@ -17,6 +17,12 @@
 - `internal/pipeline` dispatches inference from the model IDs in `bandscribe/models/defaults.yaml`. `internal/models` verifies the downloads and prepares weights for first use. Static model structure and conversion plans live under `bandscribe/models/`.
 - `scripts/package_app.ps1` stages the Go desktop and CLI, WebView assets, FFmpeg and the native inference runtimes. Keep the 7z archive under 1 GB. Verify it from a fresh extraction with an empty model cache and a system-only PATH.
 
+## Layout
+
+- `desktop/` the native MyGo shell (home, song card, queue, models, settings). `internal/gui` the local HTTP API both the shell and the WebView call.
+- `gui/src/` the WebView pages, by feature: `app/` (browser shell, home, queue, model setup), `review/` (score review and its editors), `scoreio/` (score import, reference scores, MusicXML), `export/` (PDF, MIDI, backing tracks, contributions), `shared/` (API clients, icons, display helpers). Put new code in the folder of the feature it serves.
+- `tools/` developer-only code that is never packaged: `tools/models/` (torch → ONNX conversion, Python), `tools/benchmarks/` (scoring against Guitar Pro references), `tools/gp-tables/` (regenerates the Go GP tables from alphaTab). `scripts/` holds only the build and package scripts.
+
 ## Verify
 
 - Go: `go build ./...`.

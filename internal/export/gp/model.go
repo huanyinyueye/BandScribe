@@ -2,7 +2,7 @@
 // of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Translated from alphaTab 1.9.0 (https://github.com/CoderLine/alphaTab), Copyright CoderLine:
 // the parts of Score/Track/Staff/Bar/Voice/Beat/Note, Tuning and FingeringAssigner that the
-// BandScribe export reaches, plus the score construction of exporter/export_gp.mjs.
+// BandScribe export reaches, plus the score construction of tools/gp-tables/export_gp.mjs.
 
 package gp
 
@@ -231,7 +231,7 @@ const notice = "Automatic transcription by BandScribe. '?' marks low-confidence 
 
 type ids struct{ bar, voice, beat, note int }
 
-// build is buildScore of exporter/export_gp.mjs applied to build_payload(score), followed by
+// build is buildScore of tools/gp-tables/export_gp.mjs applied to build_payload(score), followed by
 // alphaTab's Score.finish and the JSON clone that Gp7Exporter makes before writing.
 func build(s *score.Score) (*gScore, error) {
 	if len(s.Bars) == 0 {

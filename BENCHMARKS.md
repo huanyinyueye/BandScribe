@@ -50,7 +50,7 @@ its row below is filled in.
 
 ## M1: beat tracking (2026-11-12)
 
-`uv run python benchmarks/bench_beats.py` -> `benchmarks/results/beats_gtzan.json`.
+`uv run python tools/benchmarks/bench_beats.py` -> `tools/benchmarks/results/beats_gtzan.json`.
 Model: Beat This! `final0` (trained on everything except GTZAN), no DBN, FP16 on CUDA.
 Data: GTZAN audio (HF `marsyas/gtzan`), annotations from `CPJKU/beat_this_annotations`.
 Metric: `mir_eval.beat.f_measure`, 70 ms window, mean over tracks.
@@ -68,7 +68,7 @@ Metric: `mir_eval.beat.f_measure`, 70 ms window, mean over tracks.
 
 ## Guitar transcription and TAB on GuitarSet (QA session, 2026-11-12)
 
-`py -m uv run python benchmarks/bench_guitarset.py --audio mic` -> `results/guitarset_mic.json`.
+`py -m uv run python tools/benchmarks/bench_guitarset.py --audio mic` -> `results/guitarset_mic.json`.
 Data: GuitarSet, all 360 excerpts, mono microphone audio (closer to a real recording than the
 pickup mix). Metric: `mir_eval.transcription`, 50 ms onset tolerance; "+offset" adds offset
 ratio 0.2. Mean over tracks. Input is clean solo guitar, so this is an upper bound for guitar
@@ -95,7 +95,7 @@ transcribed from a separated stem.
 
 ### TAB string/fret assignment (oracle pitches)
 
-`benchmarks/tune_fret_dp.py` -> `results/fret_dp_tuning*.json` (three passes). The DP gets the
+`tools/benchmarks/tune_fret_dp.py` -> `results/fret_dp_tuning*.json` (three passes). The DP gets the
 ground-truth pitches, so this measures fingering choice alone. Tuned on players 00-02, scored on
 held-out players 03-05.
 
@@ -115,7 +115,7 @@ held-out players 03-05.
 
 ## Source separation on MUSDB18-HQ (QA session, 2026-11-12)
 
-`py -m uv run python benchmarks/bench_separation.py` -> `benchmarks/results/separation_musdb.json`
+`py -m uv run python tools/benchmarks/bench_separation.py` -> `tools/benchmarks/results/separation_musdb.json`
 (per-track rows in `separation_musdb_tracks.jsonl`). 50 test tracks, 2 h 16 min wall time, no OOM
 retries, all on CUDA.
 
@@ -172,8 +172,8 @@ exactly to audio time. The best global offset found by search was 0 to -25 ms, w
 the alignment. Reference tracks: Vo., GT1-GT4 (drop D; doubled parts counted once), Ba, KB.1
 (synth lead), KB.2 (piano), Drumkit.
 
-    node benchmarks/gp_reference.mjs ref.gp ref.json
-    py -m uv run python benchmarks/score_vs_gp.py ref.json out/determination_symphony
+    node tools/benchmarks/gp_reference.mjs ref.gp ref.json
+    py -m uv run python tools/benchmarks/score_vs_gp.py ref.json out/determination_symphony
 
 Profile `quality`, normal mode. Note F1 = pitch + onset within 50 ms.
 

@@ -3,8 +3,8 @@
 Division of work (user instruction, 2026-11-12):
 - **Framework** (implementation session): everything in `bandscribe/` except `bandscribe/qa/`,
   all model adapters, ensemble / consensus, attribution, TAB, notation, exporters, pipeline,
-  CLI, GUI, `exporter/`, `gui/`, `scripts/`, `docs/INTERFACES.md`.
-- **Research / QA** (Opus session): `benchmarks/`, `BENCHMARKS.md`, `tests/e2e/`,
+  CLI, GUI, `tools/gp-tables/`, `gui/`, `scripts/`, `docs/INTERFACES.md`.
+- **Research / QA** (Opus session): `tools/benchmarks/`, `BENCHMARKS.md`, `tests/e2e/`,
   `bandscribe/qa/`, `bandscribe/models/defaults.yaml`, `QA_PLAN.md`: model comparison, SDR / F1
   tables, choice of defaults, QA rules, end-to-end review.
 
@@ -86,7 +86,7 @@ API, a full `quality` run, then a re-run that reused cached stems):
 - MuseScore is not used; Guitar Pro is the only notation target. PDF export is dropped
   (Guitar Pro can print / export PDF from the `.gp` file).
 - alphaTex is not used for `.gp` export: alphaTab 1.9.0 and 1.8.1 rejected every
-  `\staff {...}` property here. `exporter/export_gp.mjs` builds alphaTab's model directly.
+  `\staff {...}` property here. `tools/gp-tables/export_gp.mjs` builds alphaTab's model directly.
 - Basic Pitch runs through its bundled ONNX model; TensorFlow is excluded because its pinned
   version conflicts with MuScriptor's numpy requirement.
 - MSST model code (SCNet, SubRoformer, Mega 53) is a git checkout pinned to commit `1d4b3c43`

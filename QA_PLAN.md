@@ -4,7 +4,7 @@
 - **Fable session**：框架與模型調用（adapter、pipeline、匯出、GUI）。介面見 `docs/INTERFACES.md`。
 - **Opus session（本檔）**：模型比較 benchmark、QA 規則、端到端驗證，以及依實測結果維護 `bandscribe/models/defaults.yaml`。
 
-Opus 擁有的路徑：`benchmarks/`、`BENCHMARKS.md`、`tests/e2e/`、`bandscribe/qa/`、`bandscribe/models/defaults.yaml`、`QA_PLAN.md`。
+Opus 擁有的路徑：`tools/benchmarks/`、`BENCHMARKS.md`、`tests/e2e/`、`bandscribe/qa/`、`bandscribe/models/defaults.yaml`、`QA_PLAN.md`。
 共用 checkout，各自只 `git add` 自己的路徑。
 
 ## 1. 資料集（存放於 `~/.cache/bandscribe/datasets/`）

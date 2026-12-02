@@ -267,7 +267,7 @@ score IR ──► alphaTab 資料模型（經由 MusicXML 或直接產生 alpha
           ──► Node 腳本呼叫 Gp7Exporter ──► song.gp（GP8 開啟）
           └─► 後備：PyGuitarPro ──► song.gp5
 ```
-- 優先路徑：Python 產生 **alphaTex**（alphaTab 的文字格式，可明確指定弦/格、調弦、技巧），由 Node 端 `exporter/export_gp.mjs` 讀入並輸出 `.gp`。MusicXML 匯入作為第二路徑。Fable 需實測哪一條保留的資訊較完整（弦/格、調弦、tempo map、拍號變化、鼓組映射、各軌樂器音色）。
+- 優先路徑：Python 產生 **alphaTex**（alphaTab 的文字格式，可明確指定弦/格、調弦、技巧），由 Node 端 `tools/gp-tables/export_gp.mjs` 讀入並輸出 `.gp`。MusicXML 匯入作為第二路徑。Fable 需實測哪一條保留的資訊較完整（弦/格、調弦、tempo map、拍號變化、鼓組映射、各軌樂器音色）。
 - `.gp` 檔內容：每樂器一軌（吉他軌含 TAB + 五線譜、Bass TAB、Drums 打擊樂譜、Vocals/Piano/Synth 五線譜）、正確調弦、tempo 自動化、段落標記（Section markers）、低信心片段以文字註記（如 `?low-conf`）標示。
 - **可選**：將原始音訊嵌入為 backing track（GP8 功能）。參考 Guitar-Pro-Utilities 的 injector 實作邏輯，列為延伸項目，MUST-BENCH。
 - 驗證：(1) 自動：用 alphaTab 重新讀回 `.gp`，比對音符數、弦/格、小節數一致；(2) 人工：使用者以 GP8 開檔確認。

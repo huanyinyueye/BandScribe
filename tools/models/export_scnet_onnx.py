@@ -13,8 +13,8 @@ import torch
 import yaml
 from onnx import TensorProto, external_data_helper, numpy_helper
 
-from scripts.model_conversion_plan import describe, write_plan
-from scripts.msst_source import import_msst_model
+from tools.models.model_conversion_plan import describe, write_plan
+from tools.models.msst_source import import_msst_model
 
 
 class SpectralSCNet(torch.nn.Module):

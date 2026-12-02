@@ -1,11 +1,11 @@
 """Score a pipeline output directory against a reference Guitar Pro transcription.
 
-The reference notes come from benchmarks/gp_reference.mjs (alphaTab playback, repeats expanded).
+The reference notes come from tools/benchmarks/gp_reference.mjs (alphaTab playback, repeats expanded).
 Score time is mapped to audio time with the file's tempo map and first sync point, then a
 global offset search (+-150 ms) checks that alignment.
 
-    node benchmarks/gp_reference.mjs ref.gp ref.json
-    py -m uv run python benchmarks/score_vs_gp.py ref.json out/<song> [--map guitar=GT1,GT2]
+    node tools/benchmarks/gp_reference.mjs ref.gp ref.json
+    py -m uv run python tools/benchmarks/score_vs_gp.py ref.json out/<song> [--map guitar=GT1,GT2]
 
 Metrics (mir_eval, onset tolerance 50 ms):
   note F1      pitch + onset

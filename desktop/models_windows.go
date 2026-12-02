@@ -329,7 +329,69 @@ func (app *desktopApp) loadChecks() {
 	})
 }
 
+// appearanceView picks light, dark or the system's, and the color scheme:
+// icons and color swatches whose names show on hover.
+func (app *desktopApp) appearanceView(c *ui.Context) {
+	dark := c.Theme().Dark
+	card(c).Gap(18).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Label("明暗").Children(func() {
+			source := mygo.Theme.Source()
+			for _, mode := range []struct {
+				source mygo.ThemeSource
+				icon   string
+				tip    string
+			}{{mygo.ThemeSystem, "system", "跟隨系統"}, {mygo.ThemeLight, "sun", "亮色"}, {mygo.ThemeDark, "moon", "深色"}} {
+				toggleButton(c, mode.icon, mode.tip, source == mode.source, func() {
+					mygo.Theme.SetSource(mode.source)
+					saveAppearance()
+				})
+			}
+		})
+		ui.Row(c).Gap(10).Wrap().AlignItems(ui.Center).Label("配色").Children(func() {
+			for _, seed := range seedSchemes {
+				shown := schemes[fmt.Sprintf("%s|%t", seed.ID, dark)]
+				if shown.primary.A == 0 {
+					shown = schemeFor(seed.ID, dark)
+					schemes[fmt.Sprintf("%s|%t", seed.ID, dark)] = shown
+				}
+				on := seed.ID == schemeID
+				swatch := ui.ButtonBase(c.Key("sw-"+seed.ID)).Size(48, 48).Label(seed.Name).Tooltip(seed.Name)
+				if on {
+					swatch.Description("已選取")
+				}
+				target := float32(24)
+				if on {
+					target = 14
+				}
+				radius := swatch.AnimateTo("radius", target, ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.4}})
+				hover := swatch.Hovered()
+				swatch.Radius(radius).Draw(func(p *ui.Painter, r ui.Rect) {
+					inset := float32(4)
+					if hover && !on {
+						inset = 2
+					}
+					inner := ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}
+					p.Fill(inner, shown.primary, radius-inset)
+					if on {
+						check := (&ui.Path{}).MoveTo(r.X+17, r.Y+24).LineTo(r.X+22, r.Y+29).LineTo(r.X+31, r.Y+19)
+						p.StrokePath(check, 2.6, shown.onPrimary)
+					}
+				})
+				if on {
+					swatch.Border(2, pal.text)
+				}
+				id := seed.ID
+				swatch.OnClick(func() {
+					schemeID = id
+					saveAppearance()
+				})
+			}
+		})
+	})
+}
+
 func (app *desktopApp) aboutView(c *ui.Context) {
+	app.appearanceView(c)
 	subheading(c, "BandScribe "+app.info.Version)
 	ui.Text(c, "在這台電腦上分離音軌與轉譜。服務僅供本機連線。")
 	hint(c, "預設流程使用 MuScriptor（CC BY-NC 4.0）及 ADTOF（CC BY-NC-SA 4.0），僅供個人、非商業使用。")

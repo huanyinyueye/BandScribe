@@ -62,7 +62,7 @@ func run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	app := &desktopApp{ctx: ctx, tab: "import", recentLimit: 12}
 	mygo.BindAs("BandScribePanel", &panelBridge{app: app})
-	loadThemeSource()
+	loadAppearance()
 	mygo.App.WhenReady(func() {
 		app.window = mygo.NewWindow(mygo.WindowOptions{
 			Title: "BandScribe", Width: 1400, Height: 900, MinWidth: 740, MinHeight: 540,

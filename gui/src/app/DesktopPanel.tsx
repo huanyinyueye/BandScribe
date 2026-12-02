@@ -18,7 +18,26 @@ type PanelState = {
   Staged: string;
   StagedName: string;
   Theme?: 'dark' | 'light';
+  Colors?: Record<string, string>;
 };
+
+let lastColors = '';
+let fadeTimer = 0;
+// The shell's appearance and color scheme, which the embedded WebView does not get through
+// prefers-color-scheme: the colors arrive as the CSS variables of shared/styles.css and fade in.
+function applyAppearance(state: PanelState) {
+  const root = document.documentElement;
+  if (state.Theme) root.dataset.theme = state.Theme;
+  const colors = JSON.stringify(state.Colors ?? {});
+  if (!state.Colors || colors === lastColors) return;
+  if (lastColors) {
+    root.classList.add('theming');
+    window.clearTimeout(fadeTimer);
+    fadeTimer = window.setTimeout(() => root.classList.remove('theming'), 450);
+  }
+  lastColors = colors;
+  for (const [name, value] of Object.entries(state.Colors)) root.style.setProperty(name, value);
+}
 
 type DesktopRuntime = {
   on: (name: string, listener: (state: PanelState) => void) => () => void;
@@ -64,8 +83,7 @@ export function DesktopPanel() {
     }
     let mounted = true;
     const accept = (state: PanelState) => {
-      // The shell's appearance, which the embedded WebView does not get through prefers-color-scheme.
-      if (state.Theme) document.documentElement.dataset.theme = state.Theme;
+      applyAppearance(state);
       if (mounted) setPanel((previous) => !previous || state.Sequence >= previous.Sequence ? state : previous);
     };
     const unsubscribe = runtime.on('bandscribe:panel', accept);

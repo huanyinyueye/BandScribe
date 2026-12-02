@@ -17,7 +17,7 @@ import (
 var pageNames = map[string]string{
 	"import": "音檔轉譜", "queue": "批次轉譜", "convert": "匯入樂譜",
 	"score": "審譜", "stems": "分軌",
-	"export": "匯出", "models": "音訊模型", "instruments": "樂器設定", "about": "關於",
+	"export": "匯出", "models": "音訊模型", "instruments": "樂器設定", "about": "設定",
 }
 
 var statusNames = map[string]string{
@@ -96,9 +96,9 @@ var projectPages = map[string]bool{"export": true}
 
 func (app *desktopApp) view(c *ui.Context) {
 	dark := c.Theme().Dark
-	c.SetTheme(styleTheme(dark))
+	c.SetTheme(styleTheme(c, dark))
 	app.syncShell()
-	if theme := map[bool]string{true: "dark", false: "light"}[dark]; theme != app.theme {
+	if theme := fmt.Sprintf("%t|%s", dark, schemeID); theme != app.theme {
 		app.theme = theme
 		app.syncPanel()
 	}
@@ -187,14 +187,19 @@ func (app *desktopApp) rail(c *ui.Context) {
 		ui.Box(c).Grow(1)
 		app.railItem(c, "instruments", app.api != nil)
 		app.railItem(c, "models", app.api != nil)
-		app.railItem(c, "about", app.api != nil)
-		app.themeButton(c)
+		app.railItem(c, "about", true)
 	})
+}
+
+// railIcons names each page's icon where it is not the page's own name.
+var railIcons = map[string]string{
+	"import": "import", "score": "score", "stems": "stems", "export": "export",
+	"instruments": "instruments", "models": "models", "about": "settings",
 }
 
 var railNames = map[string]string{
 	"import": "轉譜", "score": "審譜", "stems": "分軌", "export": "匯出",
-	"instruments": "樂器", "models": "模型", "about": "關於",
+	"instruments": "樂器", "models": "模型", "about": "設定",
 }
 
 func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
@@ -247,7 +252,7 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 					// A running transcription rings the home icon with its progress.
 					ui.Image(c, ringSVG(int(progress*100), pal.primaryHex, 7, true)).Size(30, 30).Absolute().Top(1).Left(13)
 				}
-				ui.Icon(c, icons[page]).Size(20, 20).TextColor(color)
+				ui.Icon(c, icons[railIcons[page]]).Size(20, 20).TextColor(color)
 				if busy {
 					ui.Box(c).Absolute().Top(3).Right(12).Size(8, 8).Radius(4).Background(pal.primary)
 				}
@@ -260,17 +265,6 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 		})
 	})
 	item.OnClick(func() { app.navigate(page) })
-}
-
-// themeButton cycles the appearance: the system's, light, dark.
-func (app *desktopApp) themeButton(c *ui.Context) {
-	names := map[mygo.ThemeSource]string{mygo.ThemeSystem: "外觀：跟隨系統", mygo.ThemeLight: "外觀：亮色", mygo.ThemeDark: "外觀：深色"}
-	source := mygo.Theme.Source()
-	iconButton(c, "theme", names[source]+"（按一下切換）", false, func() {
-		next := map[mygo.ThemeSource]mygo.ThemeSource{mygo.ThemeSystem: mygo.ThemeLight, mygo.ThemeLight: mygo.ThemeDark, mygo.ThemeDark: mygo.ThemeSystem}[source]
-		mygo.Theme.SetSource(next)
-		saveThemeSource(next)
-	})
 }
 
 func (app *desktopApp) panelView(c *ui.Context) {

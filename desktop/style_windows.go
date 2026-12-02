@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
@@ -23,30 +24,13 @@ type palette struct {
 	primary, onPrimary, pc, onPc        ui.Color
 	sc, onSc, tc, onTc                  ui.Color
 	ok, warn, err                       ui.Color
+	paperInk                            ui.Color // the primary at tone 40, for marks on the white score
 	primaryHex, trackHex, okHex, errHex string
-}
-
-var paletteDark = palette{
-	bg: ui.Hex("#0f0e13"), s1: ui.Hex("#17151d"), s2: ui.Hex("#1e1b26"), s3: ui.Hex("#272331"), s4: ui.Hex("#302a3c"), line: ui.Hex("#2e2a38"),
-	text: ui.Hex("#ece7f3"), textVar: ui.Hex("#b4aec0"), faint: ui.Hex("#7a7387"),
-	primary: ui.Hex("#cdb4ff"), onPrimary: ui.Hex("#2f1a5c"), pc: ui.Hex("#4a3487"), onPc: ui.Hex("#eadcff"),
-	sc: ui.Hex("#3a3346"), onSc: ui.Hex("#e6dff2"), tc: ui.Hex("#5b2a44"), onTc: ui.Hex("#ffd8e8"),
-	ok: ui.Hex("#8fdc9a"), warn: ui.Hex("#ffb870"), err: ui.Hex("#ffb4ab"),
-	primaryHex: "#cdb4ff", trackHex: "#302a3c", okHex: "#8fdc9a", errHex: "#ffb4ab",
-}
-
-var paletteLight = palette{
-	bg: ui.Hex("#fdf8ff"), s1: ui.Hex("#f6eff9"), s2: ui.Hex("#f0e8f4"), s3: ui.Hex("#ebe2f0"), s4: ui.Hex("#e4dbea"), line: ui.Hex("#ddd3e3"),
-	text: ui.Hex("#1d1a22"), textVar: ui.Hex("#4b4455"), faint: ui.Hex("#7c7488"),
-	primary: ui.Hex("#6750a4"), onPrimary: ui.Hex("#ffffff"), pc: ui.Hex("#e9ddff"), onPc: ui.Hex("#22005d"),
-	sc: ui.Hex("#e8def8"), onSc: ui.Hex("#1d192b"), tc: ui.Hex("#ffd8e4"), onTc: ui.Hex("#31111d"),
-	ok: ui.Hex("#2e7d32"), warn: ui.Hex("#b26a00"), err: ui.Hex("#ba1a1a"),
-	primaryHex: "#6750a4", trackHex: "#e4dbea", okHex: "#2e7d32", errHex: "#ba1a1a",
 }
 
 // pal is the palette of the frame being built; view picks it from the
 // system appearance (or the user's choice, mygo.Theme.SetSource).
-var pal = paletteDark
+var pal palette
 
 // The names the views use, kept in step with pal.
 var (
@@ -55,18 +39,51 @@ var (
 
 func init() { applyPalette(true) }
 
-func applyPalette(dark bool) {
-	pal = paletteLight
-	if dark {
-		pal = paletteDark
+// The color scheme the user picked (scheme_windows.go), and the switch to it
+// in progress: a palette fades for paletteFade from the one shown before.
+var (
+	schemeID    = "violet"
+	schemes     = map[string]palette{}
+	shownKey    string
+	fadeFrom    palette
+	fadeAt      time.Time
+	paletteFade = 360 * time.Millisecond
+)
+
+func targetPalette(dark bool) (palette, string) {
+	key := fmt.Sprintf("%s|%t", schemeID, dark)
+	target, ok := schemes[key]
+	if !ok {
+		target = schemeFor(schemeID, dark)
+		schemes[key] = target
+	}
+	return target, key
+}
+
+// applyPalette sets pal for this frame and reports whether a fade is still
+// running, in which case the view asks for the next frame.
+func applyPalette(dark bool) bool {
+	target, key := targetPalette(dark)
+	if shownKey != "" && key != shownKey {
+		fadeFrom, fadeAt = pal, time.Now()
+	}
+	shownKey = key
+	pal = target
+	fading := false
+	if t := float32(time.Since(fadeAt)) / float32(paletteFade); t < 1 {
+		t = 1 - (1-t)*(1-t)*(1-t)
+		pal, fading = mixPalette(fadeFrom, target, t), true
 	}
 	colorLine, colorBone, colorFaint = pal.line, pal.s2, pal.faint
 	colorAccent, colorDone = pal.primary, pal.ok
 	colorHover, colorAccentSoft = pal.text.Alpha(0.08), pal.sc
+	return fading
 }
 
-func styleTheme(dark bool) *ui.Theme {
-	applyPalette(dark)
+func styleTheme(c *ui.Context, dark bool) *ui.Theme {
+	if applyPalette(dark) {
+		c.After(16 * time.Millisecond)
+	}
 	theme := ui.LightTheme()
 	if dark {
 		theme = ui.DarkTheme()
@@ -132,6 +149,9 @@ var icons = map[string]*ui.SVG{
 	"search":    icon(`<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>`),
 	"trash":     icon(`<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>`),
 	"theme":     icon(`<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/>`),
+	"system":    icon(`<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>`),
+	"sun":       icon(`<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>`),
+	"moon":      icon(`<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>`),
 	// pipeline stages
 	"load":       icon(`<path d="M3 12h1M7 8v8M11 5v14M15 9v6M19 11v2"/>`),
 	"beats":      icon(`<path d="M8 20 11 4h2l3 16M9.5 13h5M12 8l5-3"/>`),
@@ -167,6 +187,33 @@ func iconButton(c *ui.Context, name, tip string, disabled bool, onClick func()) 
 	case button.Pressed():
 		button.Background(pal.text.Alpha(0.12))
 		color = pal.text
+	case button.Hovered():
+		button.Background(pal.text.Alpha(0.08))
+		color = pal.text
+	}
+	button.Children(func() { ui.Icon(c, icons[name]).Size(22, 22).TextColor(color) })
+	return button.OnClick(onClick)
+}
+
+// toggleButton is an icon button that stays chosen: a primary-container
+// rounded square when on, a circle when off.
+func toggleButton(c *ui.Context, name, tip string, on bool, onClick func()) ui.Element {
+	button := ui.ButtonBase(c.Key("tg-"+name+tip)).Size(44, 40).Label(tip).Tooltip(tip)
+	if on {
+		button.Description("已選取")
+	}
+	target := float32(20)
+	if on {
+		target = 12
+	}
+	button.Radius(button.AnimateTo("radius", target, ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.35}}))
+	color := pal.textVar
+	switch {
+	case on:
+		button.Background(pal.pc)
+		color = pal.onPc
+	case button.Pressed():
+		button.Background(pal.text.Alpha(0.12))
 	case button.Hovered():
 		button.Background(pal.text.Alpha(0.08))
 		color = pal.text
@@ -422,9 +469,15 @@ func art(c *ui.Context, name string, size float32, primary bool) {
 
 func hexOf(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
-// The appearance the user picked (system, light or dark) is kept next to
-// the app's other data and applied before the first window opens.
-func themeFile() string {
+// The appearance the user picked, light, dark or the system's, and the color
+// scheme are kept next to the app's other data and applied before the first
+// window opens. An older file holds the mode alone.
+type appearance struct {
+	Mode   mygo.ThemeSource `json:"mode"`
+	Scheme string           `json:"scheme"`
+}
+
+func appearanceFile() string {
 	dir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
 		return ""
@@ -432,16 +485,19 @@ func themeFile() string {
 	return filepath.Join(dir, "appearance")
 }
 
-func saveThemeSource(source mygo.ThemeSource) {
-	if file := themeFile(); file != "" {
-		if err := os.WriteFile(file, []byte(source), 0o644); err != nil {
-			log.Printf("Save appearance: %v", err)
-		}
+func saveAppearance() {
+	file := appearanceFile()
+	if file == "" {
+		return
+	}
+	data, _ := json.Marshal(appearance{Mode: mygo.Theme.Source(), Scheme: schemeID})
+	if err := os.WriteFile(file, data, 0o644); err != nil {
+		log.Printf("Save appearance: %v", err)
 	}
 }
 
-func loadThemeSource() {
-	file := themeFile()
+func loadAppearance() {
+	file := appearanceFile()
 	if file == "" {
 		return
 	}
@@ -449,8 +505,15 @@ func loadThemeSource() {
 	if err != nil {
 		return
 	}
-	switch source := mygo.ThemeSource(strings.TrimSpace(string(data))); source {
+	var saved appearance
+	if json.Unmarshal(data, &saved) != nil {
+		saved.Mode = mygo.ThemeSource(strings.TrimSpace(string(data)))
+	}
+	switch saved.Mode {
 	case mygo.ThemeLight, mygo.ThemeDark, mygo.ThemeSystem:
-		mygo.Theme.SetSource(source)
+		mygo.Theme.SetSource(saved.Mode)
+	}
+	if saved.Scheme != "" {
+		schemeID = seedByID(saved.Scheme).ID
 	}
 }

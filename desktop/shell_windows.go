@@ -90,7 +90,7 @@ func (app *desktopApp) syncShell() {
 // trayView is the tray's panel: every run followed and every batch item,
 // with the way into each result.
 func (app *desktopApp) trayView(c *ui.Context) {
-	c.SetTheme(styleTheme(c.Theme().Dark))
+	c.SetTheme(styleTheme(c, c.Theme().Dark))
 	ui.Column(c).Fill().Padding(14).Gap(6).Background(pal.s1).Children(func() {
 		ui.Row(c).Gap(10).Padding(0, 4, 6, 4).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icons["logo"]).Size(20, 20).TextColor(pal.primary)
@@ -193,9 +193,10 @@ func (app *desktopApp) showProject(id string) {
 // without the app's logo.
 func noticeImage(ok bool) []byte {
 	const size = 128
-	from, to := paletteDark.pc, paletteDark.tc
+	dark, _ := targetPalette(true)
+	from, to := dark.pc, dark.tc
 	if !ok {
-		from, to = paletteDark.tc, ui.Hex("#6b2b2b")
+		from, to = dark.tc, ui.Hex("#6b2b2b")
 	}
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
 	mix := func(a, b uint8, t float64) uint8 { return uint8(float64(a) + (float64(b)-float64(a))*t) }
@@ -205,7 +206,7 @@ func noticeImage(ok bool) []byte {
 			img.Set(x, y, color.RGBA{mix(from.R, to.R, t), mix(from.G, to.G, t), mix(from.B, to.B, t), 255})
 		}
 	}
-	bar := paletteDark.onPc
+	bar := dark.onPc
 	for i := range 15 {
 		h := 10 + int(44*math.Abs(math.Sin(float64(i)*0.55)*math.Cos(float64(i)*0.17)))
 		x0 := 19 + i*6

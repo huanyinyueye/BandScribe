@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -23,9 +24,11 @@ type panelState struct {
 	Revision           int
 	ReviewSession      int
 	Sequence           int
-	// Theme is the appearance the shell draws in, "dark" or "light": the
-	// embedded WebView does not follow mygo.Theme on its own.
-	Theme string
+	// Theme is the appearance the shell draws in, "dark" or "light", and
+	// Colors its color scheme as the WebView's CSS variables: the embedded
+	// WebView does not follow mygo.Theme on its own.
+	Theme  string
+	Colors map[string]string
 }
 
 var panelChanged = mygo.NewEvent[panelState]("bandscribe:panel")
@@ -70,7 +73,10 @@ func (app *desktopApp) syncPanel() {
 	state.Running = app.busy || app.jobPending()
 	state.HasResult = app.project.canReview()
 	state.ReviewSession = app.reviews[state.Project].session
-	state.Theme = app.theme
+	if dark := strings.HasPrefix(app.theme, "true"); app.theme != "" {
+		target, _ := targetPalette(dark)
+		state.Theme, state.Colors = map[bool]string{true: "dark", false: "light"}[dark], target.cssVars()
+	}
 	state.Sequence++
 	app.panelState = state
 	if app.panelReady {

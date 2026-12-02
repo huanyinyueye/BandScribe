@@ -6,7 +6,7 @@
   --on-surface: #ece7f3; --on-var: #b4aec0;
   --primary: #cdb4ff; --on-primary: #2f1a5c; --pc: #4a3487; --on-pc: #eadcff;
   --sc: #3a3346; --on-sc: #e6dff2; --tc: #5b2a44; --on-tc: #ffd8e8;
-  --paper: #f3f1ec;
+  --paper: #f3f1ec; --paper-ink: #6750a4;
   --bg: var(--surface); --chrome: var(--surface); --panel: var(--s2); --hover: rgba(236, 231, 243, 0.08);
   --ink: var(--on-surface); --muted: var(--on-var); --faint: #7a7387; --line: #2e2a38; --line-2: #3b3547;
   --accent: var(--primary); --accent-hover: #d9c6ff; --accent-ink: var(--on-primary); --accent-soft: var(--sc);
@@ -411,10 +411,10 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .stage-msg { margin: 0; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .scorewrap { flex: 1; overflow: auto; position: relative; padding: 18px 0 48px; }
 .scorewrap > .page { position: relative; width: calc(100% - 40px); max-width: 1120px; margin: 0 auto; background: #fff; color: #000; border: 1px solid var(--line-2); min-height: 200px; }
-.at-cursor-bar { background: rgba(103, 80, 164, 0.08); }
-.at-cursor-beat { background: #6750a4; width: 2px; }
-.at-selection div { background: rgba(103, 80, 164, 0.16); }
-.at-highlight * { fill: #6750a4; stroke: #6750a4; }
+.at-cursor-bar { background: color-mix(in srgb, var(--paper-ink) 8%, transparent); }
+.at-cursor-beat { background: var(--paper-ink); width: 2px; }
+.at-selection div { background: color-mix(in srgb, var(--paper-ink) 16%, transparent); }
+.at-highlight * { fill: var(--paper-ink); stroke: var(--paper-ink); }
 
 .insp { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 .insp-tabs { display: flex; align-items: stretch; height: 36px; padding-right: 4px; background: var(--chrome); border-bottom: 1px solid var(--line); flex-shrink: 0; }
@@ -762,3 +762,7 @@ kbd { border: 0; background: var(--s4); border-radius: 5px; }
 .wavy .ind { stroke: var(--primary); }
 .meter { background: var(--s4); border-radius: 3px; }
 .meter > i { background: var(--primary); border-radius: 3px; }
+
+/* A switch of color scheme fades instead of jumping (DesktopPanel.applyAppearance). */
+html.theming, html.theming * { transition: background-color .36s ease, color .36s ease, border-color .36s ease,
+  box-shadow .36s ease, fill .36s ease, stroke .36s ease !important; }

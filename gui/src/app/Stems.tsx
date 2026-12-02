@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, Config, Project, Waveform } from '../shared/api';
 import { familyLabel, fmtTime } from '../shared/display';
 import { familyIcon, I } from '../shared/icons';
+import { Hint } from '../shared/Hint';
 
 const ORDER = ['vocals', 'guitar', 'piano', 'other', 'bass', 'drums'];
 
@@ -80,7 +81,7 @@ export function StemsPage({ project, waveform, config, running, overrideBusy = f
           <span className="legend"><i style={{ background: heatColor(0, true) }} />不一致，該段音符信心降低</span>
           <span className="legend"><i style={{ background: 'var(--line)' }} />無聲</span>
           <span className="dim">點色帶跳到該位置</span>
-        </div> : <p className="small dim">這次只用一個分離模型，沒有信心色帶。高精度模式會再用一個模型比對人聲、鼓與貝斯。</p>}
+        </div> : <Hint text="這次只用一個分離模型，沒有信心色帶。高精度模式會再用一個模型比對人聲、鼓與貝斯。" />}
       </section>
       <section className="sec">
         {names.map((n) => {
@@ -101,15 +102,16 @@ export function StemsPage({ project, waveform, config, running, overrideBusy = f
               </div>
               <div>
                 <div className="row">
-                  <button className={`tbtn text sm ${solo === n ? 'on' : ''}`} aria-pressed={solo === n} title="獨奏"
-                    onClick={() => setSolo(solo === n ? null : n)}>S</button>
-                  <button className={`tbtn text sm ${muted[n] ? 'on' : ''}`} aria-pressed={!!muted[n]} title="靜音"
-                    onClick={() => setMuted({ ...muted, [n]: !muted[n] })}>M</button>
-                  <label className="check">
-                    <input type="checkbox" checked={absent} disabled={overrideBusy}
-                      onChange={(e) => void onOverride(n, e.target.checked ? 'absent' : null)} />
-                    這軌其實不是{familyLabel(n)}（不要轉譜）
-                  </label>
+                  <button type="button" className={`tbtn solo ${solo === n ? 'on' : ''}`} aria-pressed={solo === n}
+                    title={solo === n ? `取消獨奏：${familyLabel(n)}` : `獨奏：${familyLabel(n)}`} aria-label={`獨奏 ${familyLabel(n)}`}
+                    onClick={() => setSolo(solo === n ? null : n)}><I.headphones size={16} /></button>
+                  <button type="button" className={`tbtn mute ${muted[n] ? 'on' : ''}`} aria-pressed={!!muted[n]}
+                    title={muted[n] ? `取消靜音：${familyLabel(n)}` : `靜音：${familyLabel(n)}`} aria-label={`靜音 ${familyLabel(n)}`}
+                    onClick={() => setMuted({ ...muted, [n]: !muted[n] })}>{muted[n] ? <I.mute size={16} /> : <I.speaker size={16} />}</button>
+                  <button type="button" className={`tbtn skip ${absent ? 'on' : ''}`} aria-pressed={absent} disabled={overrideBusy}
+                    title={absent ? `這軌會轉譜成${familyLabel(n)}（按一下恢復）` : `這軌其實不是${familyLabel(n)}：不要轉譜`}
+                    aria-label={`不要轉譜 ${familyLabel(n)}`}
+                    onClick={() => void onOverride(n, absent ? null : 'absent')}><I.ban size={16} /></button>
                 </div>
                 {conf ? (
                   <div className="heat" role="img" aria-label={`${familyLabel(n)}信心熱圖`}
@@ -122,7 +124,7 @@ export function StemsPage({ project, waveform, config, running, overrideBusy = f
                         title={`${fmtTime(i * conf.window)}：${conf.active[i] ? `信心 ${v.toFixed(2)}` : '無聲'}`} />
                     ))}
                   </div>
-                ) : anyConfidence ? <div className="small dim">這軌只有一個分離模型，沒有信心色帶。</div> : null}
+                ) : anyConfidence ? <Hint text="這軌只有一個分離模型，沒有信心色帶。" /> : null}
                 <audio ref={(el) => { audios.current[n] = el; }} preload="auto"
                   src={api.fileUrl(project.meta.id, `run/stems/${n}.wav`)} />
               </div>
@@ -134,7 +136,7 @@ export function StemsPage({ project, waveform, config, running, overrideBusy = f
         <button className="btn primary" disabled={!dirty || running} onClick={onRerun}>
           <I.refresh />套用修正並重跑後段流程
         </button>
-        <span className="dim">{dirty ? '分離結果沿用快取，只重跑轉譜之後的步驟。' : '勾選上方的修正後可重跑。'}</span>
+        <Hint text={dirty ? '分離結果沿用快取，只重跑轉譜之後的步驟。' : '先在上方標出不要轉譜的分軌（禁止圖示），再重跑。'} />
       </div>
     </>
   );

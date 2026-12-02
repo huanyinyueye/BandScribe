@@ -3,7 +3,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { Alignment, AlignmentAnchor, api, BarInfo, Project, Waveform } from '../shared/api';
 import { familyLabel, fmtTime } from '../shared/display';
 import { CorrectionPanel, EditorFocus } from './Corrections';
-import { ReviewSkeleton } from '../app/Loading';
+import { PageLoading } from '../app/Loading';
 import { ShapeLoader } from '../shared/Loader';
 import { ContributionExport } from '../export/ContributionExport';
 import { familyIcon, I, NoteGlyph } from '../shared/icons';
@@ -1601,7 +1601,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           {playError && <div className="msg bad stage-msg" role="alert"><I.error />{playError}</div>}
           {referencePlaybackBlocked && <div className="msg stage-msg" role="status"><I.info />這份參考譜的反覆記號無法可靠地播放，仍可看譜及下載原檔。</div>}
           {!scoreReady && !loadError && (loadedUrl ? <div className="stage-busy" role="status"><ShapeLoader size={20} />繪製中</div>
-            : <div className="stage-skeleton"><ReviewSkeleton /></div>)}
+            : <div className="stage-skeleton"><PageLoading text="正在繪製樂譜" /></div>)}
           <div className="scorewrap" ref={wrap}><div className="page" ref={host} /></div>
           {flash && <div key={flash.seq} className={`flash ${flash.tone ?? ''}`} role="status">
             {flash.tone === 'warn' ? <I.warn /> : <I.check />}{flash.text}</div>}

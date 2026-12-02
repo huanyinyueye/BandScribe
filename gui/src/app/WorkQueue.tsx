@@ -5,6 +5,7 @@ import { isWorkFinished } from './useWorkQueue';
 import type { WorkQueueState } from './useWorkQueue';
 import './WorkQueue.css';
 import { Hint } from '../shared/Hint';
+import { WavyProgress } from '../shared/Loader';
 
 const STATUS_LABEL = {
   waiting: '等待處理', uploading: '匯入音檔中', checking: '檢查既有結果中', starting: '送出轉譜工作中',
@@ -74,7 +75,7 @@ export function WorkQueue({ queue, config, onOpenProject }: Props) {
                         aria-live="polite">{status}</span>
                       {progress !== null && (
                         <>
-                          <progress max={100} value={progress} aria-label={`${item.name} 的轉譜進度`} />
+                          <span className="work-queue-wave"><WavyProgress value={progress / 100} label={`${item.name} 的轉譜進度`} /></span>
                           <span className="mono muted">{progress}%</span>
                         </>
                       )}

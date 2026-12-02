@@ -11,7 +11,7 @@
   --ink: var(--on-surface); --muted: var(--on-var); --faint: #7a7387; --line: #2e2a38; --line-2: #3b3547;
   --accent: var(--primary); --accent-hover: #d9c6ff; --accent-ink: var(--on-primary); --accent-soft: var(--sc);
   --warn: #ffb870; --bad: #ffb4ab; --good: #8fdc9a; --low: #ffb870; --wave: #4a4358;
-  --bone: var(--s2); --spring: cubic-bezier(.3, 1.5, .6, 1);
+  --spring: cubic-bezier(.3, 1.5, .6, 1);
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
@@ -265,9 +265,6 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .inst-b:hover { border-color: var(--faint); color: var(--ink); }
 .inst-b.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
-.meter { display: block; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
-.meter > i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
-.meter.thin { height: 4px; }
 .job-msg { margin: 8px 0 12px; font-size: 12.5px; min-height: 19px; }
 .stages { list-style: none; margin: 0; padding: 0; }
 .stages li { display: grid; grid-template-columns: 16px 112px minmax(0, 1fr) 40px; align-items: center; gap: 10px; padding: 4px 0; color: var(--faint); }
@@ -547,28 +544,10 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 
 .page-loading { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 80px 0; color: var(--muted); font-size: 13px; }
 
-.bone { display: block; background: var(--bone); border-radius: 6px; animation: bone 1.4s ease-in-out infinite; }
-@keyframes bone { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
-.sk-review { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
-.sk-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.sk-wave { padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.sk-body { flex: 1; display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 0; }
-.sk-rail { border-right: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
-.sk-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
-.sk-row > div { flex: 1; display: flex; flex-direction: column; gap: 6px; }
-.sk-sheet { position: relative; padding: 36px 48px; display: flex; flex-direction: column; gap: 46px; overflow: hidden; }
-.sk-staff { display: flex; flex-direction: column; gap: 8px; animation: bone 1.4s ease-in-out infinite; }
-.sk-staff i { height: 1px; background: var(--line-2); }
-.sk-center { position: absolute; inset: 0; display: grid; place-items: center; z-index: 1; }
-.sk-stems { display: flex; flex-direction: column; gap: 6px; padding: 24px 0; }
 .workspace { position: relative; }
 .stage-skeleton { position: absolute; inset: 0; z-index: 4; }
-.stage-skeleton .sk-review { position: absolute; }
-.stage-skeleton .sk-bar, .stage-skeleton .sk-wave, .stage-skeleton .sk-rail { display: none; }
-.stage-skeleton .sk-body { grid-template-columns: minmax(0, 1fr); height: 100%; }
 .stage-busy { display: inline-flex; align-items: center; gap: 6px; }
 .insp-title { margin: 0; align-self: center; padding: 0 14px; font-size: 13px; font-weight: 600; color: var(--ink); }
-@media (prefers-reduced-motion: reduce) { .bone, .sk-staff { animation: none; } }
 
 /* ---- Compact review header (one row) ---- */
 .transport { flex-wrap: nowrap; height: 44px; padding: 0 8px; gap: 10px; overflow: hidden; }
@@ -760,8 +739,6 @@ kbd { border: 0; background: var(--s4); border-radius: 5px; }
 .wavy { display: block; width: 100%; height: 12px; overflow: visible; }
 .wavy .track { stroke: var(--s4); }
 .wavy .ind { stroke: var(--primary); }
-.meter { background: var(--s4); border-radius: 3px; }
-.meter > i { background: var(--primary); border-radius: 3px; }
 
 /* A switch of color scheme fades instead of jumping (DesktopPanel.applyAppearance). */
 html.theming, html.theming * { transition: background-color .36s ease, color .36s ease, border-color .36s ease,
@@ -791,3 +768,8 @@ html.theming, html.theming * { transition: background-color .36s ease, color .36
 .notice.info .notice-ic { background: var(--pc); color: var(--on-pc); }
 .notice-text { flex: 1; min-width: 0; white-space: pre-wrap; font-size: 13px; }
 @keyframes notice-in { from { opacity: 0; transform: translate(-50%, 20px); } }
+.stem .tbtn.mute.on { color: var(--surface); background: var(--bad); }
+.stem .tbtn.solo.on { color: #1a1300; background: #f5c542; }
+.stem .tbtn.skip.on { color: var(--on-tc); background: var(--tc); }
+.stem { border-bottom: 0; }
+.stage-skeleton { display: grid; place-items: center; background: var(--surface); }

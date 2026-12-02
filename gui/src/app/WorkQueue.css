@@ -20,8 +20,4 @@
 .work-queue-row > svg { margin-top: 2px; }
 .work-queue-item { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .work-queue-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-.work-queue-progress progress {
-  width: min(9rem, 55%);
-  height: 8px;
-  accent-color: var(--accent);
-}
+.work-queue-wave { width: min(9rem, 55%); }

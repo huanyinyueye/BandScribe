@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { I } from '../shared/icons';
 import { DEFAULT_TRAINER, TUNINGS, Trainer, detectPitch, hzToMidi, midiName, trainerSpeed } from './practice';
 import './practice.css';
+import { WavyProgress } from '../shared/Loader';
 
 export type CountIn = { on: boolean; bars: number };
 
@@ -97,7 +98,7 @@ function TrainerSection({ playing, hasRange, loop, time, speed, onSpeed, onLoop 
       </div>
       {t.on && (
         <div className="pr-status" role="status">
-          <div className="pr-meter"><span style={{ width: `${progress * 100}%` }} /></div>
+          <div className="pr-meter"><WavyProgress value={progress} label="練習進度" /></div>
           <span className="pr-now">{done ? <I.ok /> : <I.loop />}{pct(speed)}</span>
           <span className="pr-sub">第 {passes + 1} 遍{!loop && '（循環已關閉）'}</span>
         </div>

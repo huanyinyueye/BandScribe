@@ -14,8 +14,7 @@
 .pr-grid label input:disabled { opacity: 0.55; }
 .pr-grid label span { grid-row: 2; align-self: center; }
 .pr-status { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; }
-.pr-meter { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
-.pr-meter span { display: block; height: 100%; background: var(--accent); transition: width 0.3s ease; }
+.pr-meter { grid-column: 1 / -1; }
 .pr-now { display: flex; align-items: center; gap: 6px; font-size: 20px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .pr-now svg { color: var(--accent); }
 .pr-sub { color: var(--muted); font-size: 12px; justify-self: end; }

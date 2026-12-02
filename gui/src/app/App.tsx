@@ -665,7 +665,7 @@ function ProgressPage({ job, project, onCancel, onView }: {
                   <li key={s} className={done ? 'done' : cur ? 'cur' : ''}>
                     <span className="st-i">{done ? <I.check size={14} /> : <span className="st-dot" />}</span>
                     <span className="st-n">{STAGE_LABEL[s] ?? s}</span>
-                    <span className="meter thin"><i style={{ width: `${frac * 100}%` }} /></span>
+                    <WavyProgress value={frac} label={`${STAGE_LABEL[s] ?? s}進度`} />
                     <span className="st-p mono">{Math.round(frac * 100)}%</span>
                   </li>
                 );

@@ -3,7 +3,7 @@ import { api, Project } from '../shared/api';
 import { ScoreConverter, useScoreImport } from '../scoreio/ScoreConverter';
 import { StemsPage } from './Stems';
 import { validateReference } from '../scoreio/reference';
-import { PageLoading, ReviewSkeleton, StemsSkeleton } from './Loading';
+import { PageLoading } from './Loading';
 import { Notice } from '../shared/Dialog';
 import { I } from '../shared/icons';
 
@@ -205,8 +205,7 @@ export function DesktopPanel() {
         <main className="doc">
           {banner}
           <div className="view">
-            {page !== 'convert' && id && !current && !projectError && (page === 'score' ? <ReviewSkeleton />
-              : page === 'stems' ? <StemsSkeleton /> : <PageLoading text="正在讀取專案" />)}
+            {page !== 'convert' && id && !current && !projectError && <PageLoading text={page === 'score' ? '正在開啟審譜' : page === 'stems' ? '正在讀取分軌' : '正在讀取專案'} />}
             {page === 'convert' && <ScoreConverter session={converter}
               onAttachReference={(file) => updateReference(file, id, true)}
               onOpenCreated={(newID) => bridgeAction('open', newID)}
@@ -237,7 +236,7 @@ function ReviewPanel({ entry, active, rememberDraft, onReference, onImportScore,
   return (
     <main className="workspace" hidden={!active}>
       {children}
-      <Suspense fallback={<ReviewSkeleton />}>
+      <Suspense fallback={<PageLoading text="正在開啟審譜" />}>
         <ScorePage project={entry.data} active={active} onUnsavedChange={setDraft}
           onAttachReference={(file) => onReference(file, id)} onClearReference={() => onReference(null, id)}
           onImportScore={onImportScore} />

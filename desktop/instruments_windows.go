@@ -43,7 +43,7 @@ func init() {
 	// families
 	icons["f-vocals"] = icon(`<path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/>`)
 	icons["f-guitar"] = icon(`<path d="M20 3 11 12M17.5 2.5l4 4M12 12c-3.5-2-7 0-7.6 2.7S6 20 9 20s5-2 5-4.5c0-1.4-.7-2.6-2-3.5z"/>`)
-	icons["f-bass"] = icon(`<path d="M19 3 9 13M16 3l5 5M11 12c-3-1.5-6 0-6.8 2.3S5 19 7.5 19.5s4-1 4.5-3.5.2-3.2-1-4z"/>`)
+	icons["f-bass"] = icon(`<path d="M5 9.5a4.5 4.5 0 1 1 6.5 4C9 15 7 17 5 19"/><circle cx="6.4" cy="9.6" r="1.4" fill="currentColor"/><circle cx="17" cy="8" r="1" fill="currentColor"/><circle cx="17" cy="13" r="1" fill="currentColor"/>`)
 	icons["f-piano"] = icon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M13 5v14M18 5v14"/><path d="M7 5h2v8H7zM12 5h2v8h-2zM17 5h2v8h-2z" fill="currentColor"/>`)
 	icons["f-drums"] = icons["n-drums"]
 	icons["f-other"] = icon(`<path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>`)

@@ -17,6 +17,19 @@ var profileOptions = []selectOption{
 	{"quality", "高精度（雙模型交叉驗證）"},
 }
 
+// profileChoices are the transcription modes as icons.
+var profileChoices = []iconOption{
+	{"lightweight", "p-light", "輕量：適合 CPU，最快"},
+	{"balanced", "p-balanced", "標準：單一高精度分離模型"},
+	{"quality", "p-quality", "高精度：雙模型交叉驗證，最慢"},
+}
+
+func init() {
+	icons["p-light"] = icon(`<path d="M20 4C10 4 5 9 5 19M5 19c7 0 12-4 13-11M9 15l4-4"/>`)
+	icons["p-balanced"] = icon(`<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1.2" fill="currentColor"/>`)
+	icons["p-quality"] = icon(`<path d="M6 4h12l3 5-9 11L3 9zM3 9h18M9 4l3 16M15 4l-3 16"/>`)
+}
+
 func choice(c *ui.Context, label, value string, options []selectOption, disabled bool, change func(string)) ui.Element {
 	names := make([]string, 0, len(options)+1)
 	var selected string
@@ -60,14 +73,36 @@ func (app *desktopApp) projectSettings(c *ui.Context, disabled bool) {
 			field()
 		})
 	}
-	ui.Row(c).Gap(18).Wrap().AlignItems(ui.Center).Children(func() {
-		labelled("模式", func() {
-			choice(c, "轉譜模式", cfg.Profile, profileOptions, disabled, func(profile string) {
-				next := app.info.defaults(profile)
-				next.Title, next.StemOverrides = cfg.Title, cfg.StemOverrides
-				app.config = next
-			}).MaxWidth(300)
+	ui.Row(c).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
+		iconChoice(c, "profile", profileChoices, cfg.Profile, disabled, func(profile string) {
+			next := app.info.defaults(profile)
+			next.Title, next.StemOverrides = cfg.Title, cfg.StemOverrides
+			app.config = next
+		}).Label("轉譜模式")
+		// Each instrument is a toggle with its icon; the split sits next to the guitar.
+		ui.Row(c).Gap(2).Padding(4).Radius(24).Background(pal.s3).AlignItems(ui.Center).Label("要轉譜的樂器").Children(func() {
+			for _, family := range app.info.defaults("quality").Instruments {
+				on := slices.Contains(cfg.Instruments, family)
+				glyph := "f-" + family
+				if icons[glyph] == nil {
+					glyph = "f-other"
+				}
+				tip := families[family]
+				if on {
+					tip += "（轉譜，按一下略過）"
+				} else {
+					tip += "（略過，按一下轉譜）"
+				}
+				toggleButton(c, glyph, tip, on, disabled, func() {
+					cfg.Instruments = changedList(cfg.Instruments, family, !on)
+				})
+			}
 		})
+		if slices.Contains(cfg.Instruments, "guitar") {
+			// Off by default: the split goes by register and cannot tell whether there really are two guitars.
+			toggleButton(c, "split", "分開吉他：依音域分成節奏（低音和弦）與主奏（高音旋律）兩軌。同音域的兩把吉他分不開，只有一把時也可能被拆開；審譜時可再合併。",
+				cfg.SplitGuitars, disabled, func() { cfg.SplitGuitars = !cfg.SplitGuitars })
+		}
 		for _, tuning := range []struct {
 			instrument string
 			key        *string
@@ -90,33 +125,11 @@ func (app *desktopApp) projectSettings(c *ui.Context, disabled bool) {
 			})
 		}
 	})
-	ui.Row(c).Gap(16).Wrap().AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "樂器").TextColor(theme.TextMuted)
-		for _, family := range app.info.defaults("quality").Instruments {
-			on := slices.Contains(cfg.Instruments, family)
-			ui.Checkbox(c.Key(family), &on, families[family]).Disabled(disabled).OnChange(func() {
-				cfg.Instruments = changedList(cfg.Instruments, family, on)
-			})
-		}
-		if slices.Contains(cfg.Instruments, "guitar") {
-			// Off by default: the split goes by register and cannot tell whether there really are two guitars.
-			ui.Row(c.Key("split-guitars")).Gap(6).AlignItems(ui.Center).
-				Tooltip("把吉他依音域分成節奏（低音和弦）與主奏（高音旋律）兩軌。適合兩把吉他一高一低的編曲；同音域的兩把吉他分不開，只有一把時也可能被拆開。審譜時可再合併。").
-				Children(func() {
-					ui.Icon(c, icons["split"]).Size(16, 16).TextColor(theme.TextMuted)
-					ui.Checkbox(c, &cfg.SplitGuitars, "分開吉他").Disabled(disabled)
-				})
-		}
-	})
-	toggle, tip := "expand", "展開進階設定"
+	toggle, tip := "expand", "展開進階設定：標題、低信心門檻與模型"
 	if app.advanced {
 		toggle, tip = "collapse", "收合進階設定"
 	}
-	ui.ButtonBase(c.Key("advanced")).AlignSelf(ui.Start).Height(28).Gap(6).Padding(0, 6, 0, 2).Radius(6).Label(tip).Tooltip("標題、低信心門檻與模型").
-		OnClick(func() { app.advanced = !app.advanced }).Children(func() {
-		ui.Icon(c, icons[toggle]).Size(16, 16).TextColor(theme.TextMuted)
-		ui.Text(c, "進階").TextColor(theme.TextMuted)
-	})
+	iconButton(c, toggle, tip, false, func() { app.advanced = !app.advanced })
 	if !app.advanced {
 		return
 	}

@@ -211,7 +211,7 @@ func (app *desktopApp) modelsView(c *ui.Context) {
 		return
 	}
 	if app.models == nil {
-		actionButton(c, "retry", "重新讀取模型狀態", false, false, func() { app.loadModels(app.modelProfile) })
+		iconButton(c, "retry", "重新讀取模型狀態", false, func() { app.loadModels(app.modelProfile) })
 		return
 	}
 	setup := app.models
@@ -245,9 +245,9 @@ func (app *desktopApp) modelsView(c *ui.Context) {
 			actionButton(c, "export", label, true, disabled, func() { app.prepareModels(pending, nil) })
 		}
 		if app.cancelPrepare != nil {
-			actionButton(c, "close", "停止準備", false, false, app.cancelPrepare)
+			iconButton(c, "close", "停止準備", false, app.cancelPrepare)
 		}
-		actionButton(c, "folder", "開啟模型資料夾", false, app.busy, func() {
+		iconButton(c, "folder", "開啟模型資料夾", app.busy, func() {
 			desktopTask(app, func() (struct{}, error) {
 				return apiJSON[struct{}](app.ctx, app.api, http.MethodPost, "/api/models/open-folder", nil)
 			}, func(struct{}) {})
@@ -402,7 +402,7 @@ func (app *desktopApp) aboutView(c *ui.Context) {
 		inlineLoading(c, "正在檢測")
 	case app.checksError != "":
 		ui.Text(c, app.checksError).TextColor(c.Theme().Danger)
-		actionButton(c, "retry", "重新檢測", false, false, app.loadChecks)
+		iconButton(c, "retry", "重新檢測", false, app.loadChecks)
 	case app.checks != nil:
 		for _, check := range app.checks.Checks {
 			ui.Text(c.Key(check.Name), check.Name+" · "+check.Summary)

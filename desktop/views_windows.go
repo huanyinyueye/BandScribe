@@ -345,7 +345,7 @@ func (app *desktopApp) importView(c *ui.Context) {
 	switch {
 	case app.recentError != "":
 		ui.Text(c, app.recentError).TextColor(c.Theme().Danger)
-		actionButton(c, "retry", "重新讀取專案", false, false, app.loadRecent)
+		iconButton(c, "retry", "重新讀取專案", false, app.loadRecent)
 	case app.recent == nil:
 		card(c).Children(func() { inlineLoading(c, "正在讀取專案") })
 	case len(app.recent) == 0:
@@ -547,7 +547,7 @@ func (app *desktopApp) projectBody(c *ui.Context, pending bool) {
 				})
 			}
 			if app.rerun {
-				actionButton(c, "close", "取消", false, false, func() { app.rerun = false })
+				iconButton(c, "close", "不重新轉譜", false, func() { app.rerun = false })
 			}
 			if len(app.config.Instruments) == 0 {
 				muted(c, "至少選一種樂器")
@@ -713,7 +713,7 @@ func (app *desktopApp) exportView(c *ui.Context) {
 	project := app.project
 	theme := c.Theme()
 	ui.Row(c).Gap(9).Wrap().Children(func() {
-		actionButton(c, "folder", "開啟輸出資料夾", false, app.busy, app.openFolder)
+		iconButton(c, "folder", "開啟輸出資料夾", app.busy, app.openFolder)
 		if project.canReview() {
 			actionButton(c, "save", "另存修正版 Guitar Pro", true, app.busy || app.job.active() || app.jobPending(),
 				app.saveCorrectedExport)

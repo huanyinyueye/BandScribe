@@ -247,38 +247,6 @@ func (app *desktopApp) noticeView(c *ui.Context) {
 	})
 }
 
-var arcs = map[string]*ui.SVG{}
-
-// ringSVG draws a progress circle of the given stroke width on a 100-unit
-// box, optionally over a faint full track.
-func ringSVG(percent int, color string, width float64, track bool) *ui.SVG {
-	key := fmt.Sprintf("%d|%s|%g|%t|%s", percent, color, width, track, pal.trackHex)
-	if svg, ok := arcs[key]; ok {
-		return svg
-	}
-	r := 50 - width/2 - 1
-	body := ""
-	if track {
-		body = fmt.Sprintf(`<circle cx="50" cy="50" r="%g" stroke="%s"/>`, r, pal.trackHex)
-	}
-	switch {
-	case percent >= 100:
-		body += fmt.Sprintf(`<circle cx="50" cy="50" r="%g" stroke="%s"/>`, r, color)
-	case percent > 0:
-		angle := 2 * math.Pi * float64(percent) / 100
-		x, y := 50+r*math.Sin(angle), 50-r*math.Cos(angle)
-		large := 0
-		if percent > 50 {
-			large = 1
-		}
-		body += fmt.Sprintf(`<path d="M50 %g A%g %g 0 %d 1 %.2f %.2f" stroke="%s"/>`, 50-r, r, r, large, x, y, color)
-	}
-	svg := ui.MustParseSVG([]byte(fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke-width="%g" stroke-linecap="round">`, width) +
-		body + `</svg>`))
-	arcs[key] = svg
-	return svg
-}
-
 // errorView is the card that floats at the bottom of the page while app.err
 // is set, in place of a red bar across the top; it stays until closed.
 func (app *desktopApp) errorView(c *ui.Context) {

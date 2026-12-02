@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -148,6 +149,7 @@ var icons = map[string]*ui.SVG{
 	"swap":      icon(`<path d="M5 8h13l-3-3M19 16H6l3 3"/>`),
 	"search":    icon(`<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>`),
 	"trash":     icon(`<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>`),
+	"minus":     icon(`<path d="M5 12h14"/>`),
 	"theme":     icon(`<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/>`),
 	"system":    icon(`<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>`),
 	"sun":       icon(`<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>`),
@@ -197,8 +199,8 @@ func iconButton(c *ui.Context, name, tip string, disabled bool, onClick func()) 
 
 // toggleButton is an icon button that stays chosen: a primary-container
 // rounded square when on, a circle when off.
-func toggleButton(c *ui.Context, name, tip string, on bool, onClick func()) ui.Element {
-	button := ui.ButtonBase(c.Key("tg-"+name+tip)).Size(44, 40).Label(tip).Tooltip(tip)
+func toggleButton(c *ui.Context, name, tip string, on, disabled bool, onClick func()) ui.Element {
+	button := ui.ButtonBase(c.Key("tg-"+name+tip)).Size(44, 40).Label(tip).Tooltip(tip).Disabled(disabled)
 	if on {
 		button.Description("已選取")
 	}
@@ -209,6 +211,11 @@ func toggleButton(c *ui.Context, name, tip string, on bool, onClick func()) ui.E
 	button.Radius(button.AnimateTo("radius", target, ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.35}}))
 	color := pal.textVar
 	switch {
+	case on && disabled:
+		button.Background(pal.text.Alpha(0.10))
+		color = pal.text.Alpha(0.38)
+	case disabled:
+		color = pal.text.Alpha(0.38)
 	case on:
 		button.Background(pal.pc)
 		color = pal.onPc
@@ -428,33 +435,37 @@ func wavyProgress(c *ui.Context, value float64, label string) ui.Element {
 	})
 }
 
-// bone is one skeleton block, fading in and out with the others.
-func bone(c *ui.Context, width, height float32) ui.Element {
-	c.After(60 * time.Millisecond)
-	phase := float64(time.Now().UnixMilli()%1400) / 1400
-	element := ui.Box(c).Height(height).Radius(height / 2).Background(colorBone).
-		Opacity(float32(0.55 + 0.45*(0.5-0.5*math.Cos(2*math.Pi*phase))))
-	if width > 0 {
-		element.Width(width)
-	} else {
-		element.Grow(1)
-	}
-	return element
+// inlineLoading is the shape loader beside a short line, for a part of a
+// page that is still loading.
+func inlineLoading(c *ui.Context, text string) {
+	ui.Row(c).Gap(14).Padding(10, 4).AlignItems(ui.Center).Label(text).Children(func() {
+		shapeLoader(c, 32, true, ui.Color{})
+		ui.Text(c, text).TextColor(pal.textVar)
+	})
 }
 
-// skeletonRows stands in for a list while it loads: an art square, a
-// title line and a shorter detail line per row.
-func skeletonRows(c *ui.Context, rows int) {
-	ui.Column(c).Gap(4).Label("讀取中").Children(func() {
-		for i := range rows {
-			ui.Row(c.Key(i)).Gap(14).Padding(8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(48, 48).Radius(12).Background(colorBone)
-				ui.Column(c).Grow(1).Gap(8).Children(func() {
-					bone(c, 0, 12)
-					bone(c, 160, 10)
-				})
-			})
+// ringProgress is a progress ring size DIPs wide, the done part in the
+// primary over a faint track.
+func ringProgress(c *ui.Context, value float64, size float32) ui.Element {
+	value = max(0, min(1, value))
+	return ui.Box(c).Size(size, size).Draw(func(p *ui.Painter, r ui.Rect) {
+		cx, cy, radius := r.X+r.W/2, r.Y+r.H/2, r.W/2-2.5
+		p.StrokePath((&ui.Path{}).Circle(cx, cy, radius), 3, pal.s4)
+		if value <= 0 {
+			return
 		}
+		arc := &ui.Path{}
+		steps := max(2, int(72*value))
+		for i := 0; i <= steps; i++ {
+			angle := -math.Pi/2 + 2*math.Pi*value*float64(i)/float64(steps)
+			x, y := cx+radius*float32(math.Cos(angle)), cy+radius*float32(math.Sin(angle))
+			if i == 0 {
+				arc.MoveTo(x, y)
+			} else {
+				arc.LineTo(x, y)
+			}
+		}
+		p.StrokePath(arc, 3, pal.primary)
 	})
 }
 
@@ -519,4 +530,68 @@ func loadAppearance() {
 	if saved.Scheme != "" {
 		schemeID = seedByID(saved.Scheme).ID
 	}
+}
+
+// iconOption is one choice of an iconChoice: its value, icon and the words
+// that show on hover.
+type iconOption struct{ value, icon, tip string }
+
+// iconChoice is a row of toggle buttons in a tonal container, one chosen.
+func iconChoice(c *ui.Context, key string, options []iconOption, value string, disabled bool, change func(string)) ui.Element {
+	return ui.Row(c.Key("choice-" + key)).Gap(2).Padding(4).Radius(24).Background(pal.s3).AlignItems(ui.Center).Children(func() {
+		for _, option := range options {
+			toggleButton(c, option.icon, option.tip, option.value == value, disabled, func() {
+				if option.value != value {
+					change(option.value)
+				}
+			})
+		}
+	})
+}
+
+// switchControl is Material 3's switch: a pill track whose thumb grows and
+// slides across with a check when on.
+func switchControl(c *ui.Context, key string, on *bool, label string, disabled bool, change func()) ui.Element {
+	sw := ui.ButtonBase(c.Key("sw-"+key)).Size(52, 32).Radius(16).Label(label).Disabled(disabled)
+	if *on {
+		sw.Description("開")
+	} else {
+		sw.Description("關")
+	}
+	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 300 * time.Millisecond, Bounce: 0.3}}
+	position := sw.AnimateTo("on", map[bool]float32{true: 1}[*on], spring)
+	pressed := sw.AnimateTo("press", map[bool]float32{true: 1}[sw.Pressed() && !disabled], spring)
+	track, thumb, border := pal.s4, pal.faint, pal.faint
+	if *on {
+		track, thumb, border = pal.primary, pal.onPrimary, pal.primary
+	}
+	if disabled {
+		track, thumb, border = track.Alpha(0.38), thumb.Alpha(0.38), border.Alpha(0.38)
+	}
+	sw.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(r, border, 16)
+		p.Fill(ui.Rect{X: r.X + 2, Y: r.Y + 2, W: r.W - 4, H: r.H - 4}, track, 14)
+		size := 16 + 8*position + 4*pressed
+		x := r.X + 16 + (r.W-32)*position - size/2
+		y := r.Y + r.H/2 - size/2
+		p.Fill(ui.Rect{X: x, Y: y, W: size, H: size}, thumb, size/2)
+		if position > 0.6 && !disabled {
+			cx, cy := x+size/2, y+size/2
+			check := (&ui.Path{}).MoveTo(cx-4.5, cy).LineTo(cx-1.5, cy+3).LineTo(cx+4.5, cy-3.5)
+			p.StrokePath(check, 2, pal.primary.Alpha((position-0.6)/0.4))
+		}
+	})
+	return sw.OnClick(func() {
+		*on = !*on
+		change()
+	})
+}
+
+// stepper is a number between minus and plus icon buttons.
+func stepper(c *ui.Context, key, label string, value, low, high int, disabled bool, change func(int)) ui.Element {
+	return ui.Row(c.Key("step-" + key)).Gap(2).Padding(4).Radius(24).Background(pal.s3).AlignItems(ui.Center).Label(label).Children(func() {
+		iconButton(c, "minus", label+"減一", disabled || value <= low, func() { change(value - 1) })
+		ui.Text(c, strconv.Itoa(value)).FontSize(16).FontWeight(600).Width(32).TextAlign(ui.Center)
+		iconButton(c, "add", label+"加一", disabled || value >= high, func() { change(value + 1) })
+	})
 }

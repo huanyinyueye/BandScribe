@@ -163,8 +163,8 @@ func (app *desktopApp) songModelsView(c *ui.Context) bool {
 		progress, name := app.prepareProgress()
 		ui.Column(c).Gap(10).Children(func() {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Image(c, ringSVG(int(progress*100), pal.primaryHex, 9, true)).Size(26, 26)
-				ui.Text(c, fmt.Sprintf("%.0f%%", progress*100)).FontSize(22).FontWeight(300)
+				shapeLoader(c, 44, true, ui.Color{})
+				ui.Text(c, fmt.Sprintf("%.0f%%", progress*100)).FontSize(24).FontWeight(500)
 				text := "正在下載 " + name
 				if progress >= 1 {
 					text = "正在準備 " + name
@@ -175,7 +175,7 @@ func (app *desktopApp) songModelsView(c *ui.Context) bool {
 					FontSize(13).TextColor(theme.TextMuted)
 				iconButton(c, "close", "停止下載", false, app.cancelPrepare)
 			})
-			ui.Progress(c, progress).Label("模型下載進度")
+			wavyProgress(c, progress, "模型下載進度")
 		})
 		return true
 	}
@@ -207,7 +207,7 @@ func (app *desktopApp) modelsView(c *ui.Context) {
 		ui.Text(c, app.modelNotice)
 	}
 	if app.modelLoading {
-		skeletonRows(c, 4)
+		loading(c, "正在讀取模型清單")
 		return
 	}
 	if app.models == nil {
@@ -341,7 +341,7 @@ func (app *desktopApp) appearanceView(c *ui.Context) {
 				icon   string
 				tip    string
 			}{{mygo.ThemeSystem, "system", "跟隨系統"}, {mygo.ThemeLight, "sun", "亮色"}, {mygo.ThemeDark, "moon", "深色"}} {
-				toggleButton(c, mode.icon, mode.tip, source == mode.source, func() {
+				toggleButton(c, mode.icon, mode.tip, source == mode.source, false, func() {
 					mygo.Theme.SetSource(mode.source)
 					saveAppearance()
 				})
@@ -399,7 +399,7 @@ func (app *desktopApp) aboutView(c *ui.Context) {
 	subheading(c, "環境檢測")
 	switch {
 	case app.checksLoading:
-		skeletonRows(c, 3)
+		inlineLoading(c, "正在檢測")
 	case app.checksError != "":
 		ui.Text(c, app.checksError).TextColor(c.Theme().Danger)
 		actionButton(c, "retry", "重新檢測", false, false, app.loadChecks)

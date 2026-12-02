@@ -244,7 +244,7 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 			}).Children(func() {
 				if progress >= 0 {
 					// A running transcription rings the home icon with its progress.
-					ui.Image(c, ringSVG(int(progress*100), pal.primaryHex, 7, true)).Size(30, 30).Absolute().Top(1).Left(13)
+					ringProgress(c, progress, 30).Absolute().Top(1).Left(13)
 				}
 				ui.Icon(c, icons[railIcons[page]]).Size(20, 20).TextColor(color)
 				if busy {
@@ -347,7 +347,7 @@ func (app *desktopApp) importView(c *ui.Context) {
 		ui.Text(c, app.recentError).TextColor(c.Theme().Danger)
 		actionButton(c, "retry", "重新讀取專案", false, false, app.loadRecent)
 	case app.recent == nil:
-		card(c).Padding(10).Children(func() { skeletonRows(c, 3) })
+		card(c).Children(func() { inlineLoading(c, "正在讀取專案") })
 	case len(app.recent) == 0:
 		muted(c, "還沒有專案。")
 	default:

@@ -18,12 +18,49 @@ import (
 // /api/settings/instruments routes like the rest of the desktop app.
 
 func init() {
-	icons["up"] = icon(`<path d="M6 15l6-6 6 6"/>`)
-	icons["down"] = icon(`<path d="M6 9l6 6 6-6"/>`)
+	icons["up"] = icon(`<path d="M12 19V5M6 11l6-6 6 6"/>`)
+	icons["down"] = icon(`<path d="M12 5v14M6 13l6 6 6-6"/>`)
 	icons["expand"] = icon(`<path d="M9 6l6 6-6 6"/>`)
 	icons["collapse"] = icon(`<path d="M6 9l6 6 6-6"/>`)
 	icons["instruments"] = icon(`<path d="M14 4l6 6M17 7l-7.5 7.5M9.5 14.5a3.5 3.5 0 1 1-5 5 3.5 3.5 0 0 1 5-5z"/><path d="M6 17l1 1"/>`)
 	icons["reset"] = icon(`<path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/>`)
+	// notations
+	icons["n-staff"] = icon(`<path d="M3 7h18M3 10h18M3 13h18M3 16h18"/><ellipse cx="9" cy="14.5" rx="2.2" ry="1.6" fill="currentColor"/><path d="M11.2 14.5V4"/>`)
+	icons["n-tab"] = icon(`<path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><path d="M7 4.5v15" stroke-width="2.6"/>`)
+	icons["n-drums"] = icon(`<ellipse cx="12" cy="9" rx="8" ry="3"/><path d="M4 9v6c0 1.7 3.6 3 8 3s8-1.3 8-3V9"/>`)
+	icons["n-numbered"] = icon(`<path d="M5 8l2-1.5V17M11 8.5a2 2 0 1 1 3.5 1.4L11 17h4M18 7h3l-1.8 3a2 2 0 1 1-1.7 3.4"/>`)
+	icons["n-grand"] = icon(`<path d="M7 4h14M7 7h14M7 10h14M7 14h14M7 17h14M7 20h14"/><path d="M5 4c-2 1-1 6-2.5 8C4 14 3 19 5 20"/>`)
+	// note values for the quantize grid
+	icons["g-auto"] = icon(`<path d="M5 19l9-9M14 5l1 2 2 1-2 1-1 2-1-2-2-1 2-1zM18 12l.7 1.3L20 14l-1.3.7L18 16l-.7-1.3L16 14l1.3-.7z"/>`)
+	icons["g-4"] = icon(`<ellipse cx="9.5" cy="17" rx="3" ry="2.2" fill="currentColor" transform="rotate(-20 9.5 17)"/><path d="M12.3 16V4"/>`)
+	icons["g-8"] = icon(`<ellipse cx="9.5" cy="17" rx="3" ry="2.2" fill="currentColor" transform="rotate(-20 9.5 17)"/><path d="M12.3 16V4c0 3 5 4 4 8"/>`)
+	icons["g-16"] = icon(`<ellipse cx="9.5" cy="17" rx="3" ry="2.2" fill="currentColor" transform="rotate(-20 9.5 17)"/><path d="M12.3 16V4c0 2.5 5 3 4 6.5M12.3 8c0 2.5 5 3 4 6.5"/>`)
+	icons["g-32"] = icon(`<ellipse cx="9.5" cy="18" rx="3" ry="2.2" fill="currentColor" transform="rotate(-20 9.5 18)"/><path d="M12.3 17V3c0 2 5 2.5 4 5.5M12.3 6.5c0 2 5 2.5 4 5.5M12.3 10c0 2 5 2.5 4 5.5"/>`)
+	// triplets
+	icons["t-auto"] = icons["g-auto"]
+	icons["t-prefer"] = icon(`<path d="M4 9V6h16v3"/><path d="M9.5 11.5h3.5l-2 2.5a2.2 2.2 0 1 1-2 3.4"/><path d="M15 17h4"/>`)
+	icons["t-avoid"] = icon(`<path d="M4 9V6h16v3"/><path d="M9.5 11.5h3.5l-2 2.5a2.2 2.2 0 1 1-2 3.4"/><path d="M4 21L20 4"/>`)
+	// families
+	icons["f-vocals"] = icon(`<path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/>`)
+	icons["f-guitar"] = icon(`<path d="M20 3 11 12M17.5 2.5l4 4M12 12c-3.5-2-7 0-7.6 2.7S6 20 9 20s5-2 5-4.5c0-1.4-.7-2.6-2-3.5z"/>`)
+	icons["f-bass"] = icon(`<path d="M19 3 9 13M16 3l5 5M11 12c-3-1.5-6 0-6.8 2.3S5 19 7.5 19.5s4-1 4.5-3.5.2-3.2-1-4z"/>`)
+	icons["f-piano"] = icon(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M13 5v14M18 5v14"/><path d="M7 5h2v8H7zM12 5h2v8h-2zM17 5h2v8h-2z" fill="currentColor"/>`)
+	icons["f-drums"] = icons["n-drums"]
+	icons["f-other"] = icon(`<path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>`)
+}
+
+var notationChoices = []iconOption{
+	{"staff", "n-staff", "五線譜"}, {"tab", "n-tab", "TAB 譜"}, {"drums", "n-drums", "鼓譜"},
+	{"numbered", "n-numbered", "簡譜"}, {"grand_staff", "n-grand", "大譜表（左右手兩行）"},
+}
+
+var gridChoices = []iconOption{
+	{"auto", "g-auto", "量化：自動"}, {"1/4", "g-4", "量化到四分音符"}, {"1/8", "g-8", "量化到八分音符"},
+	{"1/16", "g-16", "量化到十六分音符"}, {"1/32", "g-32", "量化到三十二分音符"},
+}
+
+var tripletChoices = []iconOption{
+	{"auto", "t-auto", "三連音：自動判斷"}, {"prefer", "t-prefer", "偏好三連音"}, {"avoid", "t-avoid", "避免三連音"},
 }
 
 type instrumentSettingsDoc struct {
@@ -88,14 +125,16 @@ func (app *desktopApp) instrumentsView(c *ui.Context) {
 	}
 	if !page.loaded {
 		if page.err != "" {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icons["warn"]).Size(18, 18).TextColor(c.Theme().Danger)
-				ui.Text(c, "無法讀取樂器設定："+page.err).TextColor(c.Theme().Danger)
+			ui.Row(c).Gap(12).Padding(12).Radius(20).Background(pal.s2).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Size(36, 36).Radius(12).Background(pal.err.Alpha(0.2)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Icon(c, icons["warn"]).Size(20, 20).TextColor(pal.err)
+				})
+				ui.Text(c, "無法讀取樂器設定："+page.err).Grow(1).MinWidth(0)
 				iconButton(c, "retry", "重新讀取", false, func() { page.err = "" })
 			})
 			return
 		}
-		skeletonRows(c, 6)
+		loading(c, "正在讀取樂器設定")
 		return
 	}
 	disabled := app.busy
@@ -103,7 +142,7 @@ func (app *desktopApp) instrumentsView(c *ui.Context) {
 		hint(c, "新的轉譜會從這些預設開始，每首歌轉譜前仍可在歌曲頁調整。")
 		hint(c, "設定檔："+page.doc.Path)
 	})
-	ui.Column(c).Gap(0).Children(func() {
+	ui.Column(c).Gap(10).Children(func() {
 		for index := range page.draft.Instruments {
 			app.instrumentRow(c, page, index, disabled)
 		}
@@ -112,52 +151,64 @@ func (app *desktopApp) instrumentsView(c *ui.Context) {
 		ui.Text(c, page.err).TextColor(c.Theme().Danger)
 	}
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		actionButton(c, "save", "儲存設定", true, disabled || !page.dirty, func() { app.saveInstruments(page) })
-		actionButton(c, "close", "放棄變更", false, disabled || !page.dirty, func() { page.adopt(page.doc) })
-		actionButton(c, "reset", "恢復預設", false, disabled || !page.doc.Saved, func() { app.resetInstruments(page) })
+		button(c, buttonFilled, "save", "儲存設定", true, disabled || !page.dirty, false, func() { app.saveInstruments(page) })
+		button(c, buttonTonal, "close", "放棄變更", true, disabled || !page.dirty, false, func() { page.adopt(page.doc) })
+		tip := "恢復預設"
 		if !page.doc.Saved {
-			muted(c, "目前使用預設值")
+			tip = "目前就是預設值"
 		}
+		iconButton(c, "reset", tip, disabled || !page.doc.Saved, func() { app.resetInstruments(page) })
 	})
 }
 
+// instrumentRow is one instrument's card: its art, a switch for whether it is
+// transcribed, what it defaults to, and its settings when opened.
 func (app *desktopApp) instrumentRow(c *ui.Context, page *instrumentsPage, index int, disabled bool) {
 	item := &page.draft.Instruments[index]
 	family := item.Family
 	name := instrumentsettings.Label(instrumentsettings.Families, family)
 	changed := func() { page.dirty = true }
-	ui.Row(c.Key("inst-row-"+family)).Gap(6).Padding(8, 0).AlignItems(ui.Center).Children(func() {
-		iconButton(c, "up", name+"往前移", disabled || index == 0, func() {
-			list := page.draft.Instruments
-			list[index-1], list[index] = list[index], list[index-1]
-			changed()
-		})
-		iconButton(c, "down", name+"往後移", disabled || index == len(page.draft.Instruments)-1, func() {
-			list := page.draft.Instruments
-			list[index+1], list[index] = list[index], list[index+1]
-			changed()
-		})
-		ui.Checkbox(c.Key("inst-on-"+family), &item.Enabled, name).Disabled(disabled).OnChange(changed)
-		ui.Text(c, instrumentSummary(page, item)).TextColor(c.Theme().TextMuted).Grow(1).MinWidth(0).TruncateMiddle()
-		open := page.open == family
-		tip, glyph := "展開"+name+"設定", "expand"
-		if open {
-			tip, glyph = "收合"+name+"設定", "collapse"
-		}
-		iconButton(c, glyph, tip, false, func() {
-			if open {
-				page.open = ""
-			} else {
-				page.open = family
+	open := page.open == family
+	card(c).Key("inst-"+family).Padding(12, 14, 12, 12).Gap(0).Children(func() {
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			glyph := "f-" + family
+			if icons[glyph] == nil {
+				glyph = "f-other"
 			}
+			art(c, glyph, 44, item.Enabled)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, name).FontSize(15).FontWeight(600)
+				ui.Text(c, instrumentSummary(page, item)).FontSize(12.5).TextColor(pal.textVar).TruncateMiddle()
+			})
+			switchControl(c, "inst-on-"+family, &item.Enabled, "轉譜"+name, disabled, changed)
+			iconButton(c, "up", name+"往前移", disabled || index == 0, func() {
+				list := page.draft.Instruments
+				list[index-1], list[index] = list[index], list[index-1]
+				changed()
+			})
+			iconButton(c, "down", name+"往後移", disabled || index == len(page.draft.Instruments)-1, func() {
+				list := page.draft.Instruments
+				list[index+1], list[index] = list[index], list[index+1]
+				changed()
+			})
+			tip, glyph := "展開"+name+"設定", "expand"
+			if open {
+				tip, glyph = "收合"+name+"設定", "collapse"
+			}
+			iconButton(c, glyph, tip, false, func() {
+				if open {
+					page.open = ""
+				} else {
+					page.open = family
+				}
+			})
 		})
+		if open {
+			ui.Column(c.Key("inst-body-"+family)).Gap(14).Padding(16, 0, 6, 56).Children(func() {
+				app.instrumentDetails(c, page, item, disabled || !item.Enabled)
+			})
+		}
 	})
-	if page.open == family {
-		ui.Column(c.Key("inst-body-"+family)).Gap(10).Padding(4, 0, 14, 82).Children(func() {
-			app.instrumentDetails(c, page, item, disabled || !item.Enabled)
-		})
-	}
-	ui.Box(c).Height(1).Background(colorLine)
 }
 
 func instrumentSummary(page *instrumentsPage, item *instrumentsettings.Instrument) string {
@@ -226,21 +277,19 @@ func (app *desktopApp) instrumentDetails(c *ui.Context, page *instrumentsPage, i
 			build()
 		})
 	}
-	field("記譜", func() {
-		choice(c, name+"預設記譜", item.Notation, optionsOf(instrumentsettings.Notations), disabled, func(value string) {
+	ui.Row(c).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
+		iconChoice(c, family+"-notation", notationChoices, item.Notation, disabled, func(value string) {
 			item.Notation = value
 			changed()
-		}).MaxWidth(260)
-	})
-	field("量化", func() {
-		choice(c, name+"量化格線", item.Quantization.Grid, optionsOf(instrumentsettings.Grids), disabled, func(value string) {
+		}).Label(name + "預設記譜")
+		iconChoice(c, family+"-grid", gridChoices, item.Quantization.Grid, disabled, func(value string) {
 			item.Quantization.Grid = value
 			changed()
-		}).MaxWidth(200)
-		choice(c, name+"三連音", item.Quantization.Triplets, optionsOf(instrumentsettings.TripletModes), disabled, func(value string) {
+		}).Label(name + "量化格線")
+		iconChoice(c, family+"-triplets", tripletChoices, item.Quantization.Triplets, disabled, func(value string) {
 			item.Quantization.Triplets = value
 			changed()
-		}).MaxWidth(200)
+		}).Label(name + "三連音")
 	})
 	field(fmt.Sprintf("低信心 %.2f", item.LowConfidence), func() {
 		ui.Slider(c.Key("conf-"+family), &item.LowConfidence, 0, 1).Step(.05).Label(name + "低信心門檻").Width(240).
@@ -276,11 +325,12 @@ func (app *desktopApp) instrumentDetails(c *ui.Context, page *instrumentsPage, i
 		technique := item.Techniques[option.ID]
 		on, threshold := technique.Enabled, technique.Confidence
 		ui.Row(c.Key("tech-" + family + option.ID)).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Checkbox(c.Key("tech-on-"+family+option.ID), &on, option.Label).Disabled(disabled).Width(170).OnChange(func() {
+			switchControl(c, "tech-on-"+family+option.ID, &on, option.Label, disabled, func() {
 				technique.Enabled = on
 				item.Techniques[option.ID] = technique
 				changed()
 			})
+			ui.Text(c, option.Label).Width(120).TextColor(map[bool]ui.Color{true: pal.text, false: pal.textVar}[on])
 			ui.Slider(c.Key("tech-conf-"+family+option.ID), &threshold, 0, 1).Step(.05).Label(option.Label + "信心門檻").
 				Width(200).Disabled(disabled || !on).OnChange(func() {
 				technique.Confidence = threshold
@@ -360,10 +410,9 @@ func (app *desktopApp) tuningFields(c *ui.Context, page *instrumentsPage, item *
 			}
 		})
 	}
-	capo := float64(item.Capo)
 	field("移調夾", func() {
-		ui.NumberInput(c.Key("capo-"+family), &capo, 0, 12, 1).Label(name + "移調夾格數").Width(120).Disabled(disabled).OnChange(func() {
-			item.Capo = int(capo)
+		stepper(c, "capo-"+family, name+"移調夾格數", item.Capo, 0, 12, disabled, func(value int) {
+			item.Capo = value
 			changed()
 		})
 		hint(c, "TAB 的格數從移調夾算起，0 表示不夾。")

@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -236,7 +237,7 @@ func (server *Server) project(r *http.Request) (any, error) {
 	for field, path := range map[string]string{"config": "config.json",
 		"analysis": "run/analysis.json", "stems": "run/stems/stems.json",
 		"qa": "run/qa.json", "attribution": "run/notes/attribution.json", "reference": "reference.json"} {
-		if summary && field != "config" && field != "analysis" {
+		if summary && field != "config" && field != "analysis" && field != "reference" {
 			continue
 		}
 		var data json.RawMessage
@@ -331,6 +332,9 @@ func (server *Server) uploadReference(r *http.Request) (any, error) {
 	if written == 0 {
 		return nil, apiError(http.StatusBadRequest, "score is empty")
 	}
+	if !referenceLooksValid(file.Name(), suffix) {
+		return nil, apiError(http.StatusBadRequest, "這不是可讀取的 Guitar Pro 或 MusicXML 樂譜。請確認檔案能在原本的打譜工具開啟。")
+	}
 	relative := "reference/" + hex.EncodeToString(digest.Sum(nil)) + suffix
 	path := filepath.Join(dir, relative)
 	server.edits.Lock()
@@ -346,6 +350,33 @@ func (server *Server) uploadReference(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return reference, nil
+}
+
+// referenceLooksValid checks the file's signature against its extension, so
+// a renamed audio or PDF file is refused when it is attached rather than
+// when the review page fails to draw it.
+func referenceLooksValid(path, suffix string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	head := make([]byte, 64<<10)
+	n, _ := io.ReadFull(file, head)
+	head = head[:n]
+	switch suffix {
+	case ".gp", ".mxl":
+		return bytes.HasPrefix(head, []byte("PK\x03\x04"))
+	case ".gpx":
+		return bytes.HasPrefix(head, []byte("BCFZ")) || bytes.HasPrefix(head, []byte("BCFS"))
+	case ".gp3", ".gp4", ".gp5":
+		return bytes.Contains(head[:min(len(head), 40)], []byte("GUITAR PRO"))
+	default: // .musicxml, .xml
+		if bytes.HasPrefix(head, []byte{0xff, 0xfe}) || bytes.HasPrefix(head, []byte{0xfe, 0xff}) {
+			return true // UTF-16 text; leave it to the score reader
+		}
+		return bytes.Contains(head, []byte("<score-partwise")) || bytes.Contains(head, []byte("<score-timewise"))
+	}
 }
 
 func (server *Server) clearReference(r *http.Request) (any, error) {

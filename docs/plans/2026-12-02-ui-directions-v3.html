@@ -278,6 +278,32 @@ h2.sec { font-size: 15px; color: #c9ccd2; margin: 28px 0 10px; font-weight: 600;
 .rowflex { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .cols3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+/* ---------- color schemes (section 0) ---------- */
+.swatches { display: flex; gap: 6px; padding: 4px 6px; border-radius: 12px; background: #141619; align-items: center; }
+.sw { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; position: relative;
+  transition: border-radius .3s cubic-bezier(.3,1.5,.6,1), transform .2s; }
+.sw:hover { transform: scale(1.08); }
+.sw.on { border-radius: 8px; box-shadow: 0 0 0 2px #060708, 0 0 0 4px #e4e6ea; }
+.schemes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.sp { border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 10px; cursor: pointer;
+  background: var(--surface); color: var(--on-surface); transition: transform .25s cubic-bezier(.3,1.5,.6,1), box-shadow .2s; }
+.sp:hover { transform: translateY(-3px); box-shadow: 0 10px 26px rgba(0,0,0,.35); }
+.sp.on { box-shadow: 0 0 0 3px var(--primary); }
+.sp .top { display: flex; gap: 10px; align-items: center; }
+.sp .cv { width: 52px; height: 52px; border-radius: 14px; background: linear-gradient(135deg, var(--pc), var(--tc)); display: grid; place-items: center; color: var(--on-pc); }
+.sp b { font-size: 14px; display: block; }
+.sp small { color: var(--on-var); font-size: 12px; }
+.sp .acts { display: flex; gap: 6px; }
+.sp .acts i { font-style: normal; height: 30px; padding: 0 14px; border-radius: 15px; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 500; }
+.sp .acts .f { background: var(--primary); color: var(--on-primary); }
+.sp .acts .t { background: var(--sc); color: var(--on-sc); }
+.sp .rw { display: flex; gap: 8px; align-items: center; padding: 6px; border-radius: 12px; background: var(--s2); }
+.sp .rw .a { width: 28px; height: 28px; border-radius: 8px; background: var(--tc); }
+.sp .rw .l { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--primary) 55%, var(--s4) 55%); }
+.sp .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sp .half { border-radius: 12px; padding: 8px; background: var(--s1); display: flex; gap: 6px; align-items: center; }
+.sp .dot { width: 14px; height: 14px; border-radius: 50%; }
 </style>
 </head>
 <body>
@@ -287,6 +313,7 @@ h2.sec { font-size: 15px; color: #c9ccd2; margin: 28px 0 10px; font-weight: 600;
     <button data-d="b">B M3 Expressive 鮮明</button>
     <button data-d="c">C 霧面玻璃</button>
   </div>
+  <div class="swatches" id="swatches" aria-label="配色"></div>
   <div class="grp" id="themes">
     <button data-t="auto" class="on">跟隨系統</button>
     <button data-t="dark">深色</button>
@@ -302,6 +329,8 @@ h2.sec { font-size: 15px; color: #c9ccd2; margin: 28px 0 10px; font-weight: 600;
 </div>
 
 <section class="board">
+  <h2 class="sec">0　配色：8 種種子色，各自產生一整組深色、亮色色調（點一張套用到整頁，上方色點也可以切）</h2>
+  <div class="schemes" id="schemes"></div>
   <h2 class="sec">1　App：首頁 → 開始轉譜 → 完成 → 審譜（可以實際點）</h2>
   <div class="skin a dark" data-skin>
     <div class="app">
@@ -490,10 +519,73 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 // ---------- skin switching ----------
 let dir = 'a', theme = 'auto';
 const mq = matchMedia('(prefers-color-scheme: light)');
+// ---------- Material 3 tonal palettes from a seed (same steps as desktop/scheme_windows.go) ----------
+const SEEDS = [['violet', '紫', '#6750a4'], ['blue', '藍', '#2f6fdf'], ['teal', '青', '#00838f'], ['green', '綠', '#3a8f4c'],
+  ['orange', '橘', '#e8710a'], ['red', '紅', '#c62828'], ['pink', '粉', '#c2477e'], ['gray', '灰', '#6f7378']];
+const toLin = (v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+const toGam = (v) => v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+const fL = (t) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+const fLi = (t) => t ** 3 > 216 / 24389 ? t ** 3 : (116 * t - 16) / (24389 / 27);
+function lch(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => toLin(parseInt(hex.slice(i, i + 2), 16) / 255));
+  const x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, y = 0.2126 * r + 0.7152 * g + 0.0722 * b, z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+  const A = 500 * (fL(x) - fL(y)), B = 200 * (fL(y) - fL(z));
+  return [116 * fL(y) - 16, Math.hypot(A, B), (Math.atan2(B, A) * 180 / Math.PI + 360) % 360];
+}
+function tone([hue, chroma], T) {
+  if (T >= 100) return '#ffffff';
+  const h = hue * Math.PI / 180;
+  for (let c = chroma; ; c -= 0.5) {
+    c = Math.max(0, c);
+    const fy = (T + 16) / 116, fx = fy + c * Math.cos(h) / 500, fz = fy - c * Math.sin(h) / 200;
+    const x = fLi(fx) * 0.95047, y = fLi(fy), z = fLi(fz) * 1.08883;
+    const lin = [3.2406 * x - 1.5372 * y - 0.4986 * z, -0.9689 * x + 1.8758 * y + 0.0415 * z, 0.0557 * x - 0.2040 * y + 1.0570 * z];
+    if (lin.every((v) => v >= -0.0005 && v <= 1.0005) || c === 0)
+      return '#' + lin.map((v) => Math.round(toGam(Math.min(1, Math.max(0, v))) * 255).toString(16).padStart(2, '0')).join('');
+  }
+}
+function scheme(seedHex, dark) {
+  const [, C, H] = lch(seedHex);
+  let p = [H, Math.max(C, 42)], s2 = [H, 14], t3 = [(H + 60) % 360, 26], n = [H, 4], nv = [H, 8];
+  if (C < 12) { p = [H, C]; s2 = [H, 4]; t3 = [(H + 60) % 360, 8]; n = [H, 1.5]; nv = [H, 3]; }
+  const T = (pal, v) => tone(pal, v);
+  return dark ? {
+    '--surface': T(n, 6), '--s1': T(n, 10), '--s2': T(n, 12), '--s3': T(n, 17), '--s4': T(n, 22), '--line': T(nv, 30),
+    '--on-surface': T(n, 90), '--on-var': T(nv, 80), '--faint': T(nv, 60),
+    '--primary': T(p, 80), '--on-primary': T(p, 20), '--pc': T(p, 30), '--on-pc': T(p, 90),
+    '--sc': T(s2, 30), '--on-sc': T(s2, 90), '--tc': T(t3, 30), '--on-tc': T(t3, 90),
+  } : {
+    '--surface': T(n, 98), '--s1': T(n, 96), '--s2': T(n, 94), '--s3': T(n, 92), '--s4': T(n, 90), '--line': T(nv, 80),
+    '--on-surface': T(n, 10), '--on-var': T(nv, 30), '--faint': T(nv, 50),
+    '--primary': T(p, 40), '--on-primary': T(p, 100), '--pc': T(p, 90), '--on-pc': T(p, 10),
+    '--sc': T(s2, 90), '--on-sc': T(s2, 10), '--tc': T(t3, 90), '--on-tc': T(t3, 10),
+  };
+}
+let seed = 'violet';
+function paint(el, vars) { Object.entries(vars).forEach(([k, v]) => el.style.setProperty(k, v)); }
 function apply() {
   const t = theme === 'auto' ? (mq.matches ? 'light' : 'dark') : theme;
-  $$('[data-skin]').forEach((s) => { s.className = `skin ${dir} ${t}`; });
+  const vars = scheme(SEEDS.find((x) => x[0] === seed)[2], t === 'dark');
+  $$('[data-skin]').forEach((s) => {
+    s.className = `skin ${dir} ${t}`;
+    s.removeAttribute('style');
+    if (dir === 'a') paint(s, vars);
+  });
+  $$('#swatches .sw').forEach((b) => b.classList.toggle('on', b.dataset.s === seed));
+  $$('#schemes .sp').forEach((b) => b.classList.toggle('on', b.dataset.s === seed && b.dataset.t === t));
 }
+$('#swatches').innerHTML = SEEDS.map(([id, name, hex]) => `<button class="sw" data-s="${id}" title="${name}" aria-label="${name}" style="background:${scheme(hex, true)['--primary']}"></button>`).join('');
+$('#schemes').innerHTML = SEEDS.map(([id, name, hex]) => ['dark', 'light'].map((t) => `<div class="sp" data-s="${id}" data-t="${t}" title="${name}・${t === 'dark' ? '深色' : '亮色'}">
+  <div class="top"><div class="cv"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg></div>
+  <div><b>1-08 軌跡</b><small>85 BPM・A major</small></div></div>
+  <div class="acts"><i class="f">開始轉譜</i><i class="t">重新轉譜</i></div>
+  <div class="rw"><span class="a"></span><span class="l"></span></div></div>`).join('')).join('');
+$$('#schemes .sp').forEach((el) => {
+  paint(el, scheme(SEEDS.find((x) => x[0] === el.dataset.s)[2], el.dataset.t === 'dark'));
+  el.onclick = () => { seed = el.dataset.s; theme = el.dataset.t; dir = 'a';
+    $$('#themes button').forEach((x) => x.classList.toggle('on', x.dataset.t === theme)); $$('#dirs button').forEach((x) => x.classList.toggle('on', x.dataset.d === 'a')); apply(); };
+});
+$$('#swatches .sw').forEach((b) => b.onclick = () => { seed = b.dataset.s; dir = 'a'; $$('#dirs button').forEach((x) => x.classList.toggle('on', x.dataset.d === 'a')); apply(); });
 mq.addEventListener('change', apply);
 $$('#dirs button').forEach((b) => b.onclick = () => { $$('#dirs button').forEach((x) => x.classList.toggle('on', x === b)); dir = b.dataset.d; apply(); });
 $$('#themes button').forEach((b) => b.onclick = () => { $$('#themes button').forEach((x) => x.classList.toggle('on', x === b)); theme = b.dataset.t; apply(); });

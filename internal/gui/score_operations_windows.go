@@ -14,7 +14,7 @@ func scoreOperationError(err error) error {
 		return apiError(http.StatusNotFound, err.Error())
 	case errors.Is(err, scoreops.ErrInvalid):
 		return apiError(http.StatusBadRequest, err.Error())
-	case errors.Is(err, scoreops.ErrConflict), errors.Is(err, scoreops.ErrNoUndo), errors.Is(err, scoreops.ErrNoChanges):
+	case errors.Is(err, scoreops.ErrConflict), errors.Is(err, scoreops.ErrNoUndo), errors.Is(err, scoreops.ErrNoRedo), errors.Is(err, scoreops.ErrNoChanges):
 		return apiError(http.StatusConflict, err.Error())
 	default:
 		return err
@@ -41,6 +41,14 @@ func (server *Server) editScore(r *http.Request) (any, error) {
 }
 
 func (server *Server) undoScore(r *http.Request) (any, error) {
+	return server.stepScore(r, scoreops.Undo)
+}
+
+func (server *Server) redoScore(r *http.Request) (any, error) {
+	return server.stepScore(r, scoreops.Redo)
+}
+
+func (server *Server) stepScore(r *http.Request, step func(string, scoreops.Version) (scoreops.EditResult, error)) (any, error) {
 	id := r.PathValue("project")
 	dir, err := server.projectDir(id)
 	if err != nil {
@@ -55,7 +63,7 @@ func (server *Server) undoScore(r *http.Request) (any, error) {
 	if server.jobs.active(id) != nil {
 		return nil, apiError(http.StatusConflict, "wait for transcription to finish")
 	}
-	result, err := scoreops.Undo(dir, request)
+	result, err := step(dir, request)
 	return result, scoreOperationError(err)
 }
 

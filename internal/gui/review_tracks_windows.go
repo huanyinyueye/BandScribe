@@ -58,7 +58,7 @@ func reviewView(dir string, record editedScore, hash string) object {
 	exportInfo, exportErr := os.Stat(filepath.Join(correctionDir, "corrected.gp"))
 	exportCurrent := scoreErr == nil && exportErr == nil && !exportInfo.ModTime().Before(scoreInfo.ModTime())
 	return object{"score_hash": hash, "revision": record.Revision, "tracks": tracks,
-		"bars": record.Score.Bars, "can_undo": record.UndoRevision > 0,
+		"bars": record.Score.Bars, "can_undo": record.UndoRevision > 0, "can_redo": record.RedoRevision > 0,
 		"instruments": reviewInstruments, "tunings": tab.Tunings(), "export_current": exportCurrent}
 }
 
@@ -157,7 +157,7 @@ func (server *Server) addReviewTrack(r *http.Request) (any, error) {
 		return nil, scoreOperationError(err)
 	}
 	record.Revision = saved.Revision
-	record.UndoRevision = saved.Revision
+	record.UndoRevision, record.RedoRevision = saved.Revision, 0
 	result := reviewView(dir, record, hash)
 	result["track_id"] = track.ID
 	return result, nil

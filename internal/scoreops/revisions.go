@@ -22,6 +22,7 @@ var (
 	ErrConflict  = errors.New("score or revision changed")
 	ErrInvalid   = errors.New("invalid score operation")
 	ErrNoUndo    = errors.New("no revision to undo")
+	ErrNoRedo    = errors.New("no revision to redo")
 	ErrNoChanges = errors.New("operation produced no changes")
 )
 
@@ -34,6 +35,7 @@ type Record struct {
 	Revision     int          `json:"revision"`
 	Score        *score.Score `json:"score"`
 	UndoRevision int          `json:"undo_revision,omitempty"`
+	RedoRevision int          `json:"redo_revision,omitempty"`
 }
 
 type EditRequest struct {
@@ -63,6 +65,7 @@ type EditResult struct {
 	Operation string  `json:"operation"`
 	Changes   Changes `json:"changes"`
 	CanUndo   bool    `json:"can_undo"`
+	CanRedo   bool    `json:"can_redo"`
 }
 
 type Entry struct {
@@ -76,6 +79,7 @@ type snapshot struct {
 	Entry
 	Before json.RawMessage `json:"before"`
 	Undo   int             `json:"undo_revision,omitempty"`
+	Redo   int             `json:"redo_revision,omitempty"`
 }
 
 var operations = make(map[string]func(*score.Score, json.RawMessage) error)
@@ -118,6 +122,7 @@ func Load(project string) (Record, string, error) {
 		Revision     int             `json:"revision"`
 		Score        json.RawMessage `json:"score"`
 		UndoRevision int             `json:"undo_revision"`
+		RedoRevision int             `json:"redo_revision"`
 	}
 	edited, err := os.ReadFile(filepath.Join(correctionDir(project, hash), "score.json"))
 	if err == nil {
@@ -129,7 +134,7 @@ func Load(project string) (Record, string, error) {
 		return Record{}, "", err
 	}
 	sheet, err := score.Parse(data)
-	return Record{Revision: stored.Revision, Score: sheet, UndoRevision: stored.UndoRevision}, hash, err
+	return Record{Revision: stored.Revision, Score: sheet, UndoRevision: stored.UndoRevision, RedoRevision: stored.RedoRevision}, hash, err
 }
 
 func readVersion(project string, expected Version) (Record, error) {
@@ -160,30 +165,50 @@ func Edit(project string, request EditRequest) (EditResult, error) {
 		return EditResult{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	result := EditResult{Version: request.Version, Operation: request.Operation,
-		Changes: difference(current.Score, draft), CanUndo: current.UndoRevision > 0}
+		Changes: difference(current.Score, draft), CanUndo: current.UndoRevision > 0, CanRedo: current.RedoRevision > 0}
 	if request.DryRun {
 		return result, nil
 	}
 	return Save(project, request.Version, draft, request.Operation)
 }
 
+// Save writes a new revision. A new edit drops what could be redone, as in any editor.
 func Save(project string, expected Version, draft *score.Score, operation string) (EditResult, error) {
-	return change(project, expected, operation, func(current Record) (*score.Score, int, error) {
-		return draft, current.Revision + 1, nil
+	return change(project, expected, operation, func(current Record) (*score.Score, int, int, error) {
+		return draft, current.Revision + 1, 0, nil
 	})
 }
 
+// Undo and redo are revisions too, so history only grows. Each revision's
+// snapshot holds the score before it and the undo and redo pointers of that
+// moment: undo restores the snapshot of the revision it points at and leaves
+// a redo pointer to itself; redo restores the snapshot of that undo (the
+// score just before it) and points undo back at itself.
 func Undo(project string, expected Version) (EditResult, error) {
-	return change(project, expected, "undo", func(current Record) (*score.Score, int, error) {
+	return change(project, expected, "undo", func(current Record) (*score.Score, int, int, error) {
 		if current.UndoRevision == 0 {
-			return nil, 0, ErrNoUndo
+			return nil, 0, 0, ErrNoUndo
 		}
 		entry, err := readSnapshot(correctionDir(project, expected.Hash), current.UndoRevision)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, 0, err
 		}
 		before, err := score.Parse(entry.Before)
-		return before, entry.Undo, err
+		return before, entry.Undo, current.Revision + 1, err
+	})
+}
+
+func Redo(project string, expected Version) (EditResult, error) {
+	return change(project, expected, "redo", func(current Record) (*score.Score, int, int, error) {
+		if current.RedoRevision == 0 {
+			return nil, 0, 0, ErrNoRedo
+		}
+		entry, err := readSnapshot(correctionDir(project, expected.Hash), current.RedoRevision)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		before, err := score.Parse(entry.Before)
+		return before, current.Revision + 1, entry.Redo, err
 	})
 }
 
@@ -214,7 +239,7 @@ func History(project string) ([]Entry, Version, error) {
 	return history, version, nil
 }
 
-func change(project string, expected Version, operation string, edit func(Record) (*score.Score, int, error)) (EditResult, error) {
+func change(project string, expected Version, operation string, edit func(Record) (*score.Score, int, int, error)) (EditResult, error) {
 	var result EditResult
 	lock, err := revisionLock(project)
 	if err != nil {
@@ -225,7 +250,7 @@ func change(project string, expected Version, operation string, edit func(Record
 	if err != nil {
 		return result, err
 	}
-	draft, undo, err := edit(current)
+	draft, undo, redo, err := edit(current)
 	if err != nil {
 		return result, err
 	}
@@ -243,13 +268,13 @@ func change(project string, expected Version, operation string, edit func(Record
 		return result, err
 	}
 	entry := Entry{Revision: revision, Operation: operation, Time: time.Now().UTC(), Changes: changes}
-	if err := writeJSON(historyPath(corrected, revision), snapshot{Entry: entry, Before: before, Undo: current.UndoRevision}); err != nil {
+	if err := writeJSON(historyPath(corrected, revision), snapshot{Entry: entry, Before: before, Undo: current.UndoRevision, Redo: current.RedoRevision}); err != nil {
 		return result, err
 	}
-	if err := writeJSON(filepath.Join(corrected, "score.json"), Record{Revision: revision, Score: draft, UndoRevision: undo}); err != nil {
+	if err := writeJSON(filepath.Join(corrected, "score.json"), Record{Revision: revision, Score: draft, UndoRevision: undo, RedoRevision: redo}); err != nil {
 		return result, err
 	}
-	return EditResult{Version: Version{expected.Hash, revision}, Operation: operation, Changes: changes, CanUndo: undo > 0}, nil
+	return EditResult{Version: Version{expected.Hash, revision}, Operation: operation, Changes: changes, CanUndo: undo > 0, CanRedo: redo > 0}, nil
 }
 
 func revisionLock(project string) (*os.File, error) {

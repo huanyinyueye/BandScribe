@@ -85,6 +85,7 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	router.HandleFunc("GET /api/projects/{project}/review/score/sections", jsonHandler(server.scoreSections))
 	router.HandleFunc("POST /api/projects/{project}/review/score/edit", jsonHandler(server.editScore))
 	router.HandleFunc("POST /api/projects/{project}/review/score/undo", jsonHandler(server.undoScore))
+	router.HandleFunc("POST /api/projects/{project}/review/score/redo", jsonHandler(server.redoScore))
 	router.HandleFunc("POST /api/projects/{project}/review/score/export", jsonHandler(server.exportScoreRevision))
 	server.registerSongRoutes(router)
 	router.HandleFunc("GET /api/projects/{project}/review/musicxml", server.exportReviewMusicXML)

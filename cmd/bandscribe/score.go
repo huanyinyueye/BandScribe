@@ -16,7 +16,7 @@ import (
 )
 
 const scoreUsage = "usage: bandscribe-cli score <command> <project-dir> [options]\n" +
-	"commands: summary query low-confidence sections techniques song chords ops edit undo history export render"
+	"commands: summary query low-confidence sections techniques song chords ops edit undo redo history export render"
 
 type scoreCommandInput struct {
 	scoreops.EditRequest
@@ -55,7 +55,7 @@ func runScore(args []string, stdout io.Writer) (string, error) {
 		input:         flags.String("input", "", "JSON input file, or - for stdin"),
 		versionHash:   flags.String("score-hash", "", "expected original score hash"),
 		revision:      flags.Int("revision", -1, "expected score revision"),
-		latest:        flags.Bool("latest", false, "edit or undo whatever revision is current (skips the conflict check)"),
+		latest:        flags.Bool("latest", false, "edit, undo or redo whatever revision is current (skips the conflict check)"),
 		operation:     flags.String("operation", "", "operation name"),
 		options:       flags.String("options", "", "operation options as JSON"),
 		dryRun:        flags.Bool("dry-run", false, "preview changes and a readable diff without saving"),
@@ -248,6 +248,8 @@ func runScoreCommand(action, project string, input scoreCommandInput, f scoreFla
 		return scoreops.Edit(project, input.EditRequest)
 	case "undo":
 		return scoreops.Undo(project, input.Version)
+	case "redo":
+		return scoreops.Redo(project, input.Version)
 	case "history":
 		entries, version, err := scoreops.History(project)
 		return map[string]any{"score_hash": version.Hash, "revision": version.Revision, "history": entries}, err

@@ -31,7 +31,7 @@
 
 - 8 種種子色：紫、藍、青、綠、橘、紅、粉、灰。每種用 Material 3 的方式產生五組色調（主色、次色、第三色、中性、中性變體），再排成深色、亮色兩組角色：卡片底色、按鈕、進度、選取狀態一起換。原生在 `desktop/scheme_windows.go`，比較頁 `docs/plans/2026-12-02-ui-directions-v3.html` 第 0 區用同樣的步驟（CIE L* 當色調、LCh 色相與彩度、超出 sRGB 就降彩度）。
 - 設定頁（導覽列最下面，原本的「關於」）最上面一張卡片：跟隨系統／亮色／深色三個圖示切換，下面一排色塊，滑過顯示名稱，選中的變圓角方形加勾號。
-- 選擇存在 `%AppData%\BandScribeppearance`（`{"mode":…,"scheme":…}`），重開沿用；原生端在 0.36 秒內用 Oklab 漸變過去，WebView 從殼收到整組 CSS 變數，同樣淡入。
+- 選擇存在 `%AppData%\BandScribe\appearance`（`{"mode":…,"scheme":…}`），重開沿用；原生端在 0.36 秒內用 Oklab 漸變過去，WebView 從殼收到整組 CSS 變數，同樣淡入。
 - 實測：選「青」：`settings-teal.png`，審譜頁播放鍵、軌道選取、導覽列一起換：`review-teal.png`。選「橘」加亮色：`settings-orange-light.png`、`review-orange-light.png`，譜上的游標也跟著換成橘色。
 
 ## 修掉的問題

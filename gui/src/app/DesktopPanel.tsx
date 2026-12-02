@@ -4,6 +4,8 @@ import { ScoreConverter, useScoreImport } from '../scoreio/ScoreConverter';
 import { StemsPage } from './Stems';
 import { validateReference } from '../scoreio/reference';
 import { PageLoading, ReviewSkeleton, StemsSkeleton } from './Loading';
+import { Notice } from '../shared/Dialog';
+import { I } from '../shared/icons';
 
 const ScorePage = lazy(() => import('../review/ScoreView').then(({ ScorePage }) => ({ default: ScorePage })));
 
@@ -188,14 +190,9 @@ export function DesktopPanel() {
   }, [staged]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const fire = (action: string) => void bridgeAction(action, id).catch(report);
-  const banner = (errors || projectError) && (
-    <div className="app-err msg bad" role="alert">
-      <span>{projectError || errors}</span>
-      {projectError
-        ? <button className="btn" onClick={() => setFetchAttempt((attempt) => attempt + 1)}>重試</button>
-        : <button className="btn" onClick={() => setError('')}>關閉訊息</button>}
-    </div>
-  );
+  const banner = (errors || projectError) && (projectError
+    ? <Notice text={projectError} action={{ label: '重試', icon: <I.refresh size={16} />, run: () => setFetchAttempt((attempt) => attempt + 1) }} />
+    : <Notice text={errors} onClose={() => setError('')} />);
 
   return (
     <div className="app desktop-panel">

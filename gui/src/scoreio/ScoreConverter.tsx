@@ -8,6 +8,7 @@ import { musicXmlFormats, readMusicXml } from './musicXml';
 import ScoreCatalog from './ScoreCatalog';
 import { maxEditableTracks, prepareEditableScore, type EditableScore } from './editableScoreImport';
 import { PageLoading } from '../app/Loading';
+import { askConfirm } from '../shared/Dialog';
 
 const PdfPreview = lazy(() => import('./PdfPreview'));
 export const REFERENCE_FORMATS = ['.gp', '.gpx', '.gp3', '.gp4', '.gp5', ...musicXmlFormats];
@@ -442,8 +443,9 @@ export function ScoreConverter({ session, reviewProject, onAttachReference, onOp
           {reviewProject && (
             <>
               <p className="note">可將這份樂譜加入「{reviewProject.name}」，在審譜頁從「參考譜」開啟對照。</p>
-              <button className="btn" disabled={busy} onClick={() => {
-                if (reviewProject.reference && !window.confirm(`要更換「${reviewProject.name}」的參考譜「${reviewProject.reference}」嗎？`)) return;
+              <button className="btn" disabled={busy} onClick={async () => {
+                if (reviewProject.reference && !await askConfirm({ title: '更換參考譜？',
+                  body: `「${reviewProject.name}」目前的參考譜是「${reviewProject.reference}」。`, confirm: '更換' })) return;
                 void attach(onAttachReference);
               }}><I.score />{attaching ? '正在加入參考譜…' : '加入參考譜並前往審譜'}</button>
               {attachError && <p className="msg bad" role="alert"><I.error />{attachError}</p>}

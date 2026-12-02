@@ -11,6 +11,7 @@ import { validateReference } from '../scoreio/reference';
 import { Player } from '../shared/Player';
 import { Hint } from '../shared/Hint';
 import { WavyProgress } from '../shared/Loader';
+import { askConfirm, Notice } from '../shared/Dialog';
 
 const ScorePage = lazy(() => import('../review/ScoreView').then(({ ScorePage }) => ({ default: ScorePage })));
 
@@ -64,7 +65,7 @@ export function App() {
     const p = await api.project(id);
     if (request !== selection.current) return;
     if (selectedProject.current !== id && reviewDraft.current &&
-        !window.confirm('這份譜還有未儲存的改音或對齊。要放棄草稿並切換專案嗎？')) return;
+        !await askConfirm({ title: '放棄未儲存的修改？', body: '這份譜還有未儲存的改音或對齊，切換專案會放棄草稿。', confirm: '放棄並切換', danger: true })) return;
     selectedProject.current = id;
     setProject(p);
     setJob(p.job ?? null);
@@ -101,7 +102,7 @@ export function App() {
 
   const start = async (cfg: Config) => {
     if (!projectId || starting) return;
-    if (reviewDraft.current && !window.confirm('重新轉譜會清除未儲存的改音與對齊。要繼續嗎？')) return;
+    if (reviewDraft.current && !await askConfirm({ title: '重新轉譜？', body: '重新轉譜會清除未儲存的改音與對齊。', confirm: '重新轉譜', danger: true })) return;
     setError(null);
     setStarting(true);
     try {
@@ -157,12 +158,7 @@ export function App() {
     </button>
   );
 
-  const banner = error && (
-    <div className="app-err msg bad" role="alert">
-      <I.error /><span>{error}</span>
-      <button className="tbtn sm" onClick={() => setError(null)} aria-label="關閉" title="關閉"><I.close size={14} /></button>
-    </div>
-  );
+  const banner = error && <Notice text={error} onClose={() => setError(null)} />;
 
   return (
     <div className="app">

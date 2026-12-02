@@ -547,6 +547,8 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .popwrap { position: relative; }
 .pop { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; min-width: 180px; padding: 6px;
   background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); }
+/* Bridge the gap above the menu so moving onto it does not leave a hover-closing .popwrap. */
+.pop::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 6px; }
 .pop-list { display: flex; flex-direction: column; }
 .pop-list + .pop-list, .pop-list + .zoom { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
 .pop-list > button, .pop-list > a { font: inherit; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px;

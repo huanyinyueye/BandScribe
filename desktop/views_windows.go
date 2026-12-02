@@ -99,8 +99,10 @@ func (app *desktopApp) view(c *ui.Context) {
 			}
 			if isPanel(app.tab) {
 				app.panelView(c)
+				app.noticeView(c)
 				return
 			}
+			defer app.noticeView(c)
 			ui.Scroll(c.Key(app.tab)).Grow(1).Children(func() {
 				ui.Column(c).WidthPercent(100).MaxWidth(1060).Padding(28, 36).Gap(18).Children(func() {
 					ui.Column(c).Gap(4).Children(func() {
@@ -181,10 +183,12 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 	tip := pageNames[page]
 	selected := app.tab == page || (page == "import" && (app.tab == "queue" || app.tab == "convert" && app.project == nil))
 	busy := false
+	progress := -1.0
 	switch page {
 	case "import":
-		if app.job.active() {
-			tip, busy = fmt.Sprintf("%s（轉譜 %.0f%%）", tip, 100*app.job.Overall), true
+		if run := app.activeRun(); run != nil {
+			progress = run.job.Overall
+			tip = fmt.Sprintf("%s（%s 轉譜 %.0f%%）", tip, run.name, 100*run.job.Overall)
 		}
 		count := 0
 		for _, entry := range app.queue {
@@ -221,6 +225,10 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 			button.Background(colorHover)
 		}
 		button.Children(func() {
+			if progress >= 0 {
+				// A running transcription rings the home icon with its progress.
+				ui.Image(c, ringSVG(int(progress*100), "#4f8bff", 5, true)).Size(36, 36).Absolute().Top(1).Left(2)
+			}
 			ui.Icon(c, icons[page]).Size(20, 20).TextColor(color)
 			if busy {
 				ui.Box(c).Absolute().Top(5).Right(6).Size(7, 7).Radius(4).Background(colorAccent)
@@ -491,7 +499,7 @@ func (app *desktopApp) jobProgress(c *ui.Context) {
 	ui.Column(c).Gap(14).Children(func() {
 		app.stageSteps(c, job)
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			heartbeat(c, 22)
+			ui.Image(c, ringSVG(int(job.Overall*100), "#4f8bff", 9, true)).Size(26, 26)
 			ui.Text(c, fmt.Sprintf("%.0f%%", job.Overall*100)).FontSize(22).FontWeight(300)
 			activity := jobActivity(job)
 			if !active {

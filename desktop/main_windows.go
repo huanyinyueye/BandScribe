@@ -76,6 +76,7 @@ func run() error {
 				app.acceptAudio(event.Paths, app.tab == "queue")
 			}
 		})
+		mygo.App.OnNotificationClick(app.openNotified)
 		app.initialize()
 	})
 	err := mygo.App.Run()

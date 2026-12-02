@@ -31,6 +31,9 @@ type desktopApp struct {
 	advanced bool
 	rerun    bool // transcription settings shown again for a finished project
 
+	running map[string]*runningJob // every transcription followed, by job ID
+	notice  *doneNotice
+
 	project      *desktopProject
 	config       pipeline.Config
 	job          *desktopJob
@@ -390,7 +393,7 @@ func (app *desktopApp) startRun() {
 	if app.project == nil || app.project.Meta.Kind == "score" || app.jobPending() {
 		return
 	}
-	id, config := app.projectID(), app.config
+	id, config, name := app.projectID(), app.config, app.project.Meta.Name
 	var panel *mygo.WebView
 	if app.panelReady {
 		panel = app.panel
@@ -413,6 +416,7 @@ func (app *desktopApp) startRun() {
 		return app.api.run(app.ctx, id, config, false, false)
 	}, func(job *desktopJob) {
 		if job != nil {
+			app.track(job, name)
 			app.setJob(job)
 			app.rerun = false
 			app.navigate("import")
@@ -441,6 +445,9 @@ func (app *desktopApp) setJob(initial *desktopJob) {
 	app.job = initial
 	if !initial.active() {
 		return
+	}
+	if app.project != nil && app.project.Meta.ID == initial.Project {
+		app.track(initial, app.project.Meta.Name)
 	}
 	ctx, cancel := context.WithCancel(app.ctx)
 	app.stopJobWatch = cancel

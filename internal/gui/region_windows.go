@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"math"
 	"net/http"
 	"os"
@@ -190,7 +189,7 @@ func (server *Server) commitRegion(r *http.Request, undo bool) (any, error) {
 		return nil, err
 	}
 	if len(request.Token) != 48 {
-		return nil, apiError(http.StatusBadRequest, "請提供選區預覽憑證。")
+		return nil, apiError(http.StatusBadRequest, "api.regionTokenMissing")
 	}
 	server.edits.Lock()
 	defer server.edits.Unlock()
@@ -198,7 +197,7 @@ func (server *Server) commitRegion(r *http.Request, undo bool) (any, error) {
 	draft, found := regionPreviews.drafts[request.Token]
 	regionPreviews.Unlock()
 	if !found || draft.server != server || draft.project != id || draft.undo != undo || !time.Now().Before(draft.expires) {
-		return nil, &requestError{status: http.StatusConflict, detail: "選區操作憑證已失效。", code: "region_token_expired"}
+		return nil, &requestError{status: http.StatusConflict, detail: "api.regionTokenExpired", code: "region_token_expired"}
 	}
 	result := draft.result
 	record, err := server.regionSource(id, dir, result.Hash, result.Revision)
@@ -255,14 +254,14 @@ func (server *Server) commitRegion(r *http.Request, undo bool) (any, error) {
 
 func (server *Server) regionSource(id, dir, hash string, revision int) (editedScore, error) {
 	if server.jobs.active(id) != nil {
-		return editedScore{}, apiError(http.StatusConflict, "請等轉譜完成後再編輯選區。")
+		return editedScore{}, apiError(http.StatusConflict, "api.regionWaitJob")
 	}
 	record, currentHash, err := corrections(dir)
 	if err != nil {
 		return editedScore{}, err
 	}
 	if hash != currentHash || revision != record.Revision {
-		return editedScore{}, &requestError{status: http.StatusConflict, detail: "譜面有更新，請重新載入再編輯選區。", code: "review_version_changed"}
+		return editedScore{}, &requestError{status: http.StatusConflict, detail: "api.regionScoreChanged", code: "review_version_changed"}
 	}
 	return record, nil
 }
@@ -271,48 +270,48 @@ func (r regionRequest) validate() error {
 	bad := func(message string) error { return apiError(http.StatusBadRequest, message) }
 	if r.Hash == "" || r.Revision == nil || *r.Revision < 0 || r.TrackID == "" ||
 		r.First == nil || r.Last == nil || *r.First < 0 || *r.Last < *r.First {
-		return bad("請提供譜面版本、軌道與有效的小節範圍。")
+		return bad("api.regionBadRequest")
 	}
 	if (r.Operation != "move" && r.TargetID != "") ||
 		(r.Operation != "rerun" && (r.Stem != "" || r.Boundaries != nil || r.Engines != nil || r.Sensitivity != nil)) ||
 		(r.Operation != "transpose" && r.Semitones != nil) ||
 		(r.Operation != "quantize" && r.Grid != nil) ||
 		(r.Operation != "voice" && (r.FromVoice != 0 || r.ToVoice != 0)) {
-		return bad("請只提供此選區操作需要的設定。")
+		return bad("api.regionExtraFields")
 	}
 	switch r.Operation {
 	case "move":
 		if r.TargetID == "" || r.TargetID == r.TrackID {
-			return bad("請選擇另一條目的軌道。")
+			return bad("api.regionPickOtherTarget")
 		}
 	case "rerun":
 		allowed := pipeline.RegionTranscribers(r.Stem)
 		if len(allowed) == 0 {
-			return bad("請選擇現有的分離音軌。")
+			return bad("api.regionPickStem")
 		}
 		for index, engine := range r.Engines {
 			if !slices.Contains(allowed, engine) || slices.Contains(r.Engines[:index], engine) {
-				return bad("這條分離音軌不能用所選的辨識模型。")
+				return bad("api.regionEngineMismatch")
 			}
 		}
 		if s := r.Sensitivity; s != nil && (math.IsNaN(*s) || *s < 0 || *s > 1) {
-			return bad("靈敏度須介於 0 與 1 之間。")
+			return bad("api.regionSensitivity")
 		}
 	case "transpose":
 		if r.Semitones == nil || *r.Semitones == 0 || *r.Semitones < -12 || *r.Semitones > 12 {
-			return bad("移調須在正負 12 個半音內，且至少移動一個半音。")
+			return bad("api.regionTransposeRange")
 		}
 	case "quantize":
 		if r.Grid == nil || !slices.Contains([]int{4, 8, 16, 32}, *r.Grid) {
-			return bad("量化格線須為 4、8、16 或 32 分音符。")
+			return bad("api.regionQuantizeGrid")
 		}
 	case "voice":
 		if r.FromVoice < 1 || r.FromVoice > 2 || r.ToVoice != 3-r.FromVoice {
-			return bad("請在第 1 和第 2 聲部之間移動音符。")
+			return bad("api.regionVoiceMove")
 		}
 	case "chords":
 	default:
-		return bad("找不到這個選區操作。")
+		return bad("api.regionUnknownOperation")
 	}
 	return nil
 }
@@ -320,7 +319,7 @@ func (r regionRequest) validate() error {
 func (server *Server) buildRegionDraft(ctx context.Context, dir string, sheet *score.Score, request regionRequest) (regionDraft, error) {
 	first, last := *request.First, *request.Last
 	if last >= len(sheet.Bars) {
-		return regionDraft{}, apiError(http.StatusBadRequest, "選區超出小節範圍。")
+		return regionDraft{}, apiError(http.StatusBadRequest, "api.regionOutOfRange")
 	}
 	findTrack := func(id string) *score.Track {
 		index := slices.IndexFunc(sheet.Tracks, func(track score.Track) bool { return track.ID == id })
@@ -331,7 +330,7 @@ func (server *Server) buildRegionDraft(ctx context.Context, dir string, sheet *s
 	}
 	source := findTrack(request.TrackID)
 	if source == nil {
-		return regionDraft{}, apiError(http.StatusNotFound, "找不到來源軌道。")
+		return regionDraft{}, apiError(http.StatusNotFound, "api.regionNoSource")
 	}
 	draft := regionDraft{result: regionResult{Hash: request.Hash, Revision: *request.Revision, Operation: request.Operation},
 		notes: make(map[string][]score.Note, 2)}
@@ -378,10 +377,10 @@ func (server *Server) buildRegionDraft(ctx context.Context, dir string, sheet *s
 	case "move":
 		target := findTrack(request.TargetID)
 		if target == nil {
-			return regionDraft{}, apiError(http.StatusNotFound, "找不到目的軌道。")
+			return regionDraft{}, apiError(http.StatusNotFound, "api.regionNoTarget")
 		}
 		if (source.Kind == "drums") != (target.Kind == "drums") {
-			return regionDraft{}, apiError(http.StatusBadRequest, "鼓組音符只能移到另一條鼓組軌。")
+			return regionDraft{}, apiError(http.StatusBadRequest, "api.regionDrumsToDrums")
 		}
 		placed, err := regionPlaceNotes(ctx, sheet.Bars, target, selected, target.Notes, false)
 		if err != nil {
@@ -414,25 +413,25 @@ func (server *Server) buildRegionDraft(ctx context.Context, dir string, sheet *s
 			})
 		})
 		if len(notes) == 0 {
-			return regionDraft{}, apiError(http.StatusConflict, "辨識到的音符都已由保留音符覆蓋，沒有可套用的新音符。")
+			return regionDraft{}, apiError(http.StatusConflict, "api.regionNothingNew")
 		}
 		placed, err := regionPlaceNotes(ctx, sheet.Bars, source, notes, fixed, true)
 		if err != nil {
 			return regionDraft{}, err
 		}
 		if len(placed) == 0 {
-			return regionDraft{}, apiError(http.StatusConflict, "辨識到的音符都無法在目前調弦與既有指法下安排。")
+			return regionDraft{}, apiError(http.StatusConflict, "api.regionNoFingering")
 		}
 		draft.result.SkippedNotes = len(notes) - len(placed)
 		putTrack(source, regionMerge(fixed, placed))
 	case "transpose":
 		if source.Kind == "drums" {
-			return regionDraft{}, apiError(http.StatusBadRequest, "只有有音高的軌道可以移調。")
+			return regionDraft{}, apiError(http.StatusBadRequest, "api.regionTransposePitched")
 		}
 		for index := range selected {
 			selected[index].Pitch += *request.Semitones
 			if selected[index].Pitch < 0 || selected[index].Pitch > 127 {
-				return regionDraft{}, apiError(http.StatusBadRequest, "移調會超出 MIDI 音高範圍。")
+				return regionDraft{}, apiError(http.StatusBadRequest, "api.regionTransposeOverflow")
 			}
 		}
 		placed, err := regionPlaceNotes(ctx, sheet.Bars, source, selected, outside, false)
@@ -450,7 +449,7 @@ func (server *Server) buildRegionDraft(ctx context.Context, dir string, sheet *s
 		putTrack(source, regionMerge(outside, selected))
 	case "chords":
 		if !supportsChordReview(source) {
-			return regionDraft{}, apiError(http.StatusBadRequest, "和弦修正適用於可定音的五線譜軌及吉他六線譜軌。")
+			return regionDraft{}, apiError(http.StatusBadRequest, "api.regionChordTracks")
 		}
 		track := *source
 		track.Notes = slices.Clone(source.Notes)
@@ -533,7 +532,7 @@ func regionPlaceNotes(ctx context.Context, bars []score.Bar, track *score.Track,
 		return notes, nil
 	}
 	if len(track.Tuning) == 0 {
-		return nil, apiError(http.StatusBadRequest, "這條六線譜軌沒有可用的調弦。")
+		return nil, apiError(http.StatusBadRequest, "api.regionNoTuning")
 	}
 	slices.SortStableFunc(notes, regionCompare)
 	locked := make([][]regionSpan, len(track.Tuning))
@@ -576,7 +575,7 @@ func regionPlaceNotes(ctx context.Context, bars []score.Bar, track *score.Track,
 		}
 		assigned := tab.Assign(input, tuning, tab.DefaultOptions())
 		if !allowSkipped && len(assigned.Notes) != len(input) {
-			return nil, apiError(http.StatusConflict, fmt.Sprintf("第 %d 小節有音符無法在目前調弦與既有指法下完整安排。", notes[index].Bar+1))
+			return nil, apiErrorf(http.StatusConflict, "api.regionBarNoFingering", "bar", notes[index].Bar+1)
 		}
 		for _, placement := range assigned.Notes {
 			offset := slices.IndexFunc(input, func(candidate transcription.Note) bool {
@@ -600,7 +599,7 @@ func regionQuantize(bars []score.Bar, tabbed bool, notes, fixed []score.Note, gr
 		bar := bars[note.Bar]
 		position := step.Mul(rat.Int(note.PosQ.Div(step).RoundHalfEven()))
 		if position.Sign() < 0 || position.Add(note.DurQ).Cmp(bar.LengthQ()) > 0 {
-			return apiError(http.StatusConflict, fmt.Sprintf("量化會讓第 %d 小節的音符跨過小節線。", note.Bar+1))
+			return apiErrorf(http.StatusConflict, "api.quantizeCrossesBar", "bar", note.Bar+1)
 		}
 		if !position.Equal(note.PosQ) {
 			note.PosQ = position
@@ -641,7 +640,7 @@ func regionQuantize(bars []score.Bar, tabbed bool, notes, fixed []score.Note, gr
 			ends = allEnds
 		}
 		if end, found := ends[event.lane]; found && event.span.start.Less(end) {
-			return apiError(http.StatusConflict, fmt.Sprintf("量化會讓第 %d 小節的同音或同弦音符重疊。", event.bar+1))
+			return apiErrorf(http.StatusConflict, "api.quantizeOverlap", "bar", event.bar+1)
 		}
 		if end, found := allEnds[event.lane]; !found || end.Less(event.span.end) {
 			allEnds[event.lane] = event.span.end
@@ -656,13 +655,13 @@ func regionQuantize(bars []score.Bar, tabbed bool, notes, fixed []score.Note, gr
 func (server *Server) rerunRegion(ctx context.Context, dir string, sheet *score.Score, track *score.Track, request regionRequest) ([]score.Note, error) {
 	first, last := *request.First, *request.Last
 	if len(request.Boundaries) != last-first+2 {
-		return nil, apiError(http.StatusBadRequest, "對齊邊界須包含每小節起點與最後一小節的終點。")
+		return nil, apiError(http.StatusBadRequest, "api.alignBoundaryCount")
 	}
 	times := make([]float64, len(request.Boundaries))
 	for index, boundary := range request.Boundaries {
 		if boundary == nil || math.IsNaN(*boundary) || math.IsInf(*boundary, 0) || *boundary < 0 ||
 			(index > 0 && *boundary <= times[index-1]) {
-			return nil, apiError(http.StatusBadRequest, "對齊邊界須為有限且嚴格遞增的非負秒數。")
+			return nil, apiError(http.StatusBadRequest, "api.alignBoundaryOrder")
 		}
 		times[index] = *boundary
 	}
@@ -677,7 +676,7 @@ func (server *Server) rerunRegion(ctx context.Context, dir string, sheet *score.
 	}
 	info, statErr := os.Lstat(stemPath)
 	if _, exists := stems.Stems[request.Stem]; !exists || statErr != nil || !info.Mode().IsRegular() {
-		return nil, apiError(http.StatusNotFound, "這次轉譜沒有可用的指定分離音軌。")
+		return nil, apiError(http.StatusNotFound, "api.regionStemMissing")
 	}
 	var manifest struct {
 		Config *pipeline.Config `json:"config"`
@@ -692,7 +691,7 @@ func (server *Server) rerunRegion(ctx context.Context, dir string, sheet *score.
 	}
 	readThrough := float64(firstFrame+int64(tail.Frames())) / float64(tail.Rate)
 	if tail.Frames() == 0 || start >= readThrough || end > readThrough+0.001 {
-		return nil, apiError(http.StatusBadRequest, "對齊邊界超出錄音長度。")
+		return nil, apiError(http.StatusBadRequest, "api.alignBeyondRecording")
 	}
 	if manifest.Config == nil {
 		var saved pipeline.Config
@@ -701,7 +700,7 @@ func (server *Server) rerunRegion(ctx context.Context, dir string, sheet *score.
 			return nil, err
 		}
 		if !found {
-			return nil, apiError(http.StatusConflict, "找不到這次轉譜的模型設定。")
+			return nil, apiError(http.StatusConflict, "api.regionNoModelConfig")
 		}
 		manifest.Config = &saved
 	}

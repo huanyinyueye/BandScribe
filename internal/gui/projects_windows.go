@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"bandscribe/internal/audio"
+	"bandscribe/internal/i18n"
 	"bandscribe/internal/pipeline"
 	"bandscribe/internal/pyfmt"
 )
@@ -148,7 +149,12 @@ func (server *Server) upload(r *http.Request) (any, error) {
 	id := hex.EncodeToString(digest.Sum(nil))[:16]
 	signal, err := server.runtime.Decode(r.Context(), source, false)
 	if err != nil {
-		return nil, apiError(http.StatusBadRequest, "cannot decode audio: "+err.Error())
+		// The decoder names the temporary upload; the person knows the file by its own name.
+		detail := strings.ReplaceAll(err.Error(), "decode "+source+": ", "")
+		return nil, apiError(http.StatusBadRequest, "cannot decode audio: "+strings.ReplaceAll(detail, source, name))
+	}
+	if signal.Duration() < 1 {
+		return nil, apiError(http.StatusBadRequest, "audio is shorter than one second")
 	}
 	info := object{"id": id, "name": strings.TrimSuffix(name, filepath.Ext(name)),
 		"filename": name, "created": timestamp(time.Now()), "audio": audioDetails(signal)}
@@ -221,11 +227,9 @@ func (server *Server) project(r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		signal, err := server.runtime.Decode(r.Context(), source, false)
-		if err != nil {
+		if out["waveform"], err = server.signals.get(r.Context(), source, "waveform", server.decodeSignal, waveform); err != nil {
 			return nil, err
 		}
-		out["waveform"] = waveform(signal)
 	}
 	server.edits.Lock()
 	defer server.edits.Unlock()
@@ -326,7 +330,7 @@ func (server *Server) uploadReference(r *http.Request) (any, error) {
 	name := filepath.Base(part.FileName())
 	suffix := strings.ToLower(filepath.Ext(name))
 	if !slices.Contains(referenceFormats, suffix) {
-		return nil, apiError(http.StatusBadRequest, "請選擇 Guitar Pro 或 MusicXML 樂譜。")
+		return nil, apiError(http.StatusBadRequest, "api.chooseGpOrMusicXml")
 	}
 	referenceDir := filepath.Join(dir, "reference")
 	if err := os.MkdirAll(referenceDir, 0o755); err != nil {
@@ -346,7 +350,7 @@ func (server *Server) uploadReference(r *http.Request) (any, error) {
 		return nil, apiError(http.StatusBadRequest, "score is empty")
 	}
 	if !referenceLooksValid(file.Name(), suffix) {
-		return nil, apiError(http.StatusBadRequest, "這不是可讀取的 Guitar Pro 或 MusicXML 樂譜。請確認檔案能在原本的打譜工具開啟。")
+		return nil, apiError(http.StatusBadRequest, "api.unreadableGpOrMusicXml")
 	}
 	relative := "reference/" + hex.EncodeToString(digest.Sum(nil)) + suffix
 	path := filepath.Join(dir, relative)
@@ -496,7 +500,7 @@ func (server *Server) serveProjectFile(w http.ResponseWriter, r *http.Request) {
 			Name string `json:"name"`
 		}
 		if data, err := project.ReadFile("project.json"); err == nil && json.Unmarshal(data, &meta) == nil {
-			filename = ExportFilename(meta.Name, filename)
+			filename = ExportFilenameIn(i18n.FromRequest(r), meta.Name, filename)
 		}
 	}
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
@@ -505,7 +509,12 @@ func (server *Server) serveProjectFile(w http.ResponseWriter, r *http.Request) {
 
 // ExportFilename names a pipeline output after the project instead of the
 // fixed input/corrected stems the run directory uses. Other names pass through.
+// The corrected copy's suffix is in 繁體中文; ExportFilenameIn picks the language.
 func ExportFilename(project, file string) string {
+	return ExportFilenameIn(i18n.Chinese, project, file)
+}
+
+func ExportFilenameIn(lang, project, file string) string {
 	ext := filepath.Ext(file)
 	name := strings.Map(func(r rune) rune {
 		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
@@ -520,7 +529,7 @@ func ExportFilename(project, file string) string {
 	case "input":
 		return name + ext
 	case "corrected":
-		return name + "（修正版）" + ext
+		return name + i18n.T(lang, "api.correctedSuffix") + ext
 	}
 	return file
 }

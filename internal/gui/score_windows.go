@@ -238,7 +238,7 @@ func (change noteEdit) applyArticulations(note *score.Note) (bool, error) {
 		case score.NoAccent, score.AccentNormal, score.AccentMarcato:
 			marks.Accent = *change.Accent
 		default:
-			return false, apiError(http.StatusBadRequest, "無效的重音記號。")
+			return false, apiError(http.StatusBadRequest, "api.invalidAccent")
 		}
 	}
 	if marks == original {
@@ -310,7 +310,7 @@ func (server *Server) putCorrections(r *http.Request) (any, error) {
 		if change.Voice != nil {
 			voice = *change.Voice
 			if voice < 1 || voice > 2 {
-				return nil, apiError(http.StatusBadRequest, "聲部須為第 1 或第 2 聲部。")
+				return nil, apiError(http.StatusBadRequest, "api.voiceOneOrTwo")
 			}
 		}
 		pitch, err := correctionPitch(track, change, note)
@@ -365,7 +365,7 @@ func (server *Server) putCorrections(r *http.Request) (any, error) {
 		if addition.Voice != nil {
 			voice = *addition.Voice
 			if voice < 1 || voice > 2 {
-				return nil, apiError(http.StatusBadRequest, "聲部須為第 1 或第 2 聲部。")
+				return nil, apiError(http.StatusBadRequest, "api.voiceOneOrTwo")
 			}
 		}
 		pitch, err := correctionPitch(track, addition, nil)
@@ -515,7 +515,7 @@ func (server *Server) reviewMusicXML(r *http.Request) ([]byte, error) {
 	hash := query.Get("score_hash")
 	revision, err := strconv.Atoi(query.Get("revision"))
 	if err != nil || revision < 0 || hash == "" {
-		return nil, apiError(http.StatusBadRequest, "匯出前請先載入樂譜。")
+		return nil, apiError(http.StatusBadRequest, "api.exportLoadFirst")
 	}
 	server.edits.Lock()
 	var sheet *score.Score
@@ -524,7 +524,7 @@ func (server *Server) reviewMusicXML(r *http.Request) ([]byte, error) {
 		var currentHash string
 		data, currentHash, err = originalScore(dir)
 		if err == nil && (currentHash != hash || server.jobs.active(id) != nil) {
-			err = apiError(http.StatusConflict, "樂譜已更新，請重新載入後匯出。")
+			err = apiError(http.StatusConflict, "api.exportScoreChanged")
 		}
 		if err == nil {
 			sheet, err = score.Parse(data)
@@ -544,13 +544,13 @@ func (server *Server) reviewMusicXML(r *http.Request) ([]byte, error) {
 	}
 	index := slices.IndexFunc(sheet.Tracks, func(track score.Track) bool { return track.ID == trackID })
 	if index < 0 {
-		return nil, apiError(http.StatusBadRequest, "找不到所選軌道。")
+		return nil, apiError(http.StatusBadRequest, "api.trackNotFound")
 	}
 	track := sheet.Tracks[index]
 	if voiceText != "" {
 		voice, err := strconv.Atoi(voiceText)
 		if err != nil || voice < 1 || voice > 2 {
-			return nil, apiError(http.StatusBadRequest, "聲部須為第 1 或第 2 聲部。")
+			return nil, apiError(http.StatusBadRequest, "api.voiceOneOrTwo")
 		}
 		notes := make([]score.Note, 0, len(track.Notes))
 		for _, note := range track.Notes {
@@ -563,7 +563,7 @@ func (server *Server) reviewMusicXML(r *http.Request) ([]byte, error) {
 			}
 		}
 		if len(notes) == 0 {
-			return nil, apiError(http.StatusBadRequest, "所選聲部沒有音符。")
+			return nil, apiError(http.StatusBadRequest, "api.voiceEmpty")
 		}
 		track.Notes = notes
 	}

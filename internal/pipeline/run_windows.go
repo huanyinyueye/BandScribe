@@ -8,9 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"bandscribe/internal/arrange"
 	"bandscribe/internal/models"
 	"bandscribe/internal/pyfmt"
 	"bandscribe/internal/qa"
@@ -19,6 +22,11 @@ import (
 )
 
 type Progress func(stage string, fraction float64, message string)
+
+// MaxMinutes is the longest recording a run takes. A 90-second clip already peaks at 2.3 GB in
+// this process (2026-12-04, Neo-Aspect) and every decoded stem grows with length; past this a run
+// on a 16 GB machine would run out of memory and take the whole app down instead of failing.
+const MaxMinutes = 15
 
 var Stages = [...]string{"load", "beats", "separate", "attribute", "transcribe", "tab", "notation", "qa", "export"}
 
@@ -116,6 +124,9 @@ func (run *run) execute(source string) error {
 	if err != nil {
 		return err
 	}
+	if minutes := mix.Duration() / 60; minutes > MaxMinutes {
+		return fmt.Errorf("the recording is %.0f minutes long; BandScribe transcribes up to %d minutes at a time, so cut it into songs first", minutes, MaxMinutes)
+	}
 	run.manifest.Audio = map[string]any{"path": source, "sha256": mix.SHA256,
 		"duration": pyfmt.Round(mix.Duration(), 3), "orig_sr": mix.OriginalRate,
 		"orig_channels": mix.OriginalChannels, "gain": mix.Gain}
@@ -127,18 +138,33 @@ func (run *run) execute(source string) error {
 		return err
 	}
 	defer beatSession.close()
+	// Beat tracking runs on the CPU; while audio.cpp separates and transcribes on the GPU it
+	// runs beside them. Its warnings go where they would have been, so the manifest is the same.
+	var background sync.WaitGroup
+	defer background.Wait() // before the session closes
+	overlap := run.audioCPP.PreferredDevice().Backend == "cuda"
 	mono := mix.Mono()
-	beats, downbeats, err := beatSession.track(mono, mix.Rate)
-	if err != nil {
-		return err
-	}
-	if len(beats) < 2 {
-		run.warn("fewer than two beats were tracked: the score uses a fallback tempo")
+	var beats, downbeats []float64
+	var beatErr error
+	beatWarning := len(run.manifest.Warnings)
+	trackMix := func() { beats, downbeats, beatErr = beatSession.track(mono, mix.Rate) }
+	if overlap {
+		background.Go(trackMix)
+	} else if trackMix(); beatErr != nil {
+		return beatErr
 	}
 	if err := run.stage("separate", "separating stems"); err != nil {
 		return err
 	}
 	stems, meta, err := run.separate(mix)
+	background.Wait()
+	if beatErr != nil {
+		return beatErr
+	}
+	if len(beats) < 2 {
+		run.manifest.Warnings = slices.Insert(run.manifest.Warnings, beatWarning,
+			"fewer than two beats were tracked: the score uses a fallback tempo")
+	}
 	if err != nil {
 		return err
 	}
@@ -163,25 +189,42 @@ func (run *run) execute(source string) error {
 	if run.config.StemsOnly {
 		return nil
 	}
-	if activity["drums"].Present {
-		drumBeats, _, err := beatSession.track(stems["drums"].Mono(), stems["drums"].Rate)
-		if err != nil {
-			run.warn("drum-stem beat cross-check failed: " + err.Error())
-		} else {
-			agreement := beatAgreement(beats, drumBeats)
-			run.manifest.BeatAgreement = new(pyfmt.Round(agreement, 3))
-			if agreement < 0.8 {
-				run.warn(fmt.Sprintf("beats tracked on the mix and on the drum stem agree only %.0f%%", 100*agreement))
-			}
+	var drumBeats []float64
+	var drumErr error
+	drumWarning := len(run.manifest.Warnings)
+	checkDrums := func() {
+		if activity["drums"].Present {
+			drumBeats, _, drumErr = beatSession.track(stems["drums"].Mono(), stems["drums"].Rate)
 		}
 	}
-	beatSession.close()
+	if overlap {
+		background.Go(checkDrums)
+	} else {
+		checkDrums()
+	}
 	if err := run.stage("transcribe", "transcribing"); err != nil {
 		return err
 	}
 	input, err := run.transcribe(mix.Samples, stems, activity)
+	background.Wait()
+	beatSession.close()
 	if err != nil {
 		return err
+	}
+	if activity["drums"].Present {
+		var warning string
+		if drumErr != nil {
+			warning = "drum-stem beat cross-check failed: " + drumErr.Error()
+		} else {
+			agreement := beatAgreement(beats, drumBeats)
+			run.manifest.BeatAgreement = new(pyfmt.Round(agreement, 3))
+			if agreement < 0.8 {
+				warning = fmt.Sprintf("beats tracked on the mix and on the drum stem agree only %.0f%%", 100*agreement)
+			}
+		}
+		if warning != "" {
+			run.manifest.Warnings = slices.Insert(run.manifest.Warnings, drumWarning, warning)
+		}
 	}
 	input.Config, input.Activity, input.Confidence = run.config.Config, activity, confidence
 	input.AudioTitle, input.SourceAudio = audioTitle(source), filepath.Base(source)
@@ -196,6 +239,7 @@ func (run *run) execute(source string) error {
 		return err
 	}
 	run.config.applyInstrumentArrangement(result)
+	arrange.FitStems(result.Score)
 	return run.finishScore(result, input)
 }
 

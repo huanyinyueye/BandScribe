@@ -9,39 +9,37 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"bandscribe/internal/arrange"
+	"bandscribe/internal/i18n"
 	"bandscribe/internal/score"
 	"bandscribe/internal/scoreops"
 	"bandscribe/internal/tab"
 )
 
-type reviewInstrument struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Family  string `json:"family"`
-	Kind    string `json:"kind"`
-	Program int    `json:"-"`
+// reviewInstruments are the instruments a new track (and 換成…) can use: the arrange
+// catalog with its ranges, clefs and transpositions, plus a drum kit.
+func reviewInstruments() []arrange.Instrument {
+	return append(arrange.Instruments(), arrange.Instrument{ID: "drums", Name: "鼓組", Group: "drums", Family: "drums", Kind: "drums"})
 }
 
-var reviewInstruments = []reviewInstrument{
-	{"clean-guitar", "清音吉他", "guitar", "tab", 27},
-	{"electric-guitar", "破音吉他", "guitar", "tab", 30},
-	{"acoustic-guitar", "民謠吉他", "guitar", "tab", 25},
-	{"bass", "電貝斯", "bass", "tab", 33},
-	{"piano", "鋼琴", "piano", "staff", 0},
-	{"electric-piano", "電鋼琴", "piano", "staff", 4},
-	{"organ", "風琴", "other", "staff", 19},
-	{"strings", "弦樂合奏", "other", "staff", 48},
-	{"violin", "小提琴", "other", "staff", 40},
-	{"cello", "大提琴", "other", "staff", 42},
-	{"trumpet", "小號", "other", "staff", 56},
-	{"saxophone", "中音薩克斯風", "other", "staff", 65},
-	{"flute", "長笛", "other", "staff", 73},
-	{"synth", "合成器", "other", "staff", 81},
-	{"voice", "人聲", "vocals", "staff", 53},
-	{"drums", "鼓組", "drums", "drums", 0},
+// instrumentsIn names instruments in lang (api.instrument<ID>); 繁體中文 keeps the catalog's names.
+func instrumentsIn(lang string, instruments []arrange.Instrument) []arrange.Instrument {
+	for index := range instruments {
+		instruments[index].Name = localLabel(lang, labelKey("instrument", instruments[index].ID), instruments[index].Name)
+	}
+	return instruments
 }
 
-func reviewView(dir string, record editedScore, hash string) object {
+func tuningInstrument(key string) string {
+	for _, tuning := range tab.Tunings() {
+		if tuning.Key == key {
+			return tuning.Instrument
+		}
+	}
+	return ""
+}
+
+func reviewView(lang, dir string, record editedScore, hash string) object {
 	tracks := make([]trackSummary, 0, len(record.Score.Tracks))
 	for _, track := range record.Score.Tracks {
 		summary := trackSummary{ID: track.ID, Name: track.Name, Family: track.Family, Kind: track.Kind,
@@ -59,7 +57,8 @@ func reviewView(dir string, record editedScore, hash string) object {
 	exportCurrent := scoreErr == nil && exportErr == nil && !exportInfo.ModTime().Before(scoreInfo.ModTime())
 	return object{"score_hash": hash, "revision": record.Revision, "tracks": tracks,
 		"bars": record.Score.Bars, "can_undo": record.UndoRevision > 0, "can_redo": record.RedoRevision > 0,
-		"instruments": reviewInstruments, "tunings": tab.Tunings(), "export_current": exportCurrent}
+		"instruments": instrumentsIn(lang, reviewInstruments()), "tunings": tab.Tunings(), "export_current": exportCurrent,
+		"saved_revision": savedRevision(dir, hash, record.Revision)}
 }
 
 func (server *Server) getReview(r *http.Request) (any, error) {
@@ -73,7 +72,7 @@ func (server *Server) getReview(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return reviewView(dir, record, hash), nil
+	return reviewView(i18n.FromRequest(r), dir, record, hash), nil
 }
 
 func (server *Server) addReviewTrack(r *http.Request) (any, error) {
@@ -94,34 +93,40 @@ func (server *Server) addReviewTrack(r *http.Request) (any, error) {
 	}
 	name := strings.TrimSpace(request.Name)
 	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 {
-		return nil, apiError(http.StatusBadRequest, "軌道名稱最多 60 個字。")
+		return nil, apiError(http.StatusBadRequest, "api.trackNameTooLong")
 	}
-	var instrument reviewInstrument
-	for _, candidate := range reviewInstruments {
+	var instrument arrange.Instrument
+	for _, candidate := range reviewInstruments() {
 		if candidate.ID == request.Instrument {
 			instrument = candidate
 			break
 		}
 	}
 	if instrument.ID == "" {
-		return nil, apiError(http.StatusBadRequest, "請選擇樂器。")
+		return nil, apiError(http.StatusBadRequest, "api.chooseInstrument")
 	}
 	if name == "" {
-		name = instrument.Name
+		name = instrumentsIn(i18n.FromRequest(r), []arrange.Instrument{instrument})[0].Name
 	}
 	identifier := make([]byte, 8)
 	if _, err := rand.Read(identifier); err != nil {
 		return nil, err
 	}
-	track := score.Track{ID: "track-" + hex.EncodeToString(identifier), Name: name, Family: instrument.Family,
-		Kind: instrument.Kind, MidiProgram: instrument.Program, Info: map[string]any{}}
-	if track.Kind == "tab" {
-		if request.Tuning == "" {
-			request.Tuning = track.Family + "_standard"
+	track := score.Track{ID: "track-" + hex.EncodeToString(identifier), Family: "drums", Kind: "drums", Info: map[string]any{}}
+	if instrument.Kind != "drums" {
+		instrument.Apply(&track, 0)
+	}
+	track.Name = name
+	if track.Kind == "tab" && request.Tuning != "" && request.Tuning != *track.TuningKey {
+		// Another tuning of the same instrument (a guitar tuning for a guitar, never for a ukulele).
+		var tuning tab.Tuning
+		for _, candidate := range tab.Tunings() {
+			if candidate.Key == request.Tuning {
+				tuning = candidate
+			}
 		}
-		tuning, err := tab.Lookup(request.Tuning, track.Family)
-		if err != nil {
-			return nil, apiError(http.StatusBadRequest, "請選擇這個樂器的調弦。")
+		if tuning.Key == "" || tuning.Instrument != tuningInstrument(*track.TuningKey) {
+			return nil, apiError(http.StatusBadRequest, "api.chooseTuning")
 		}
 		track.TuningKey, track.Tuning = &tuning.Key, tuning.Strings
 		track.Info["tuning_name"] = tuning.Name
@@ -130,26 +135,26 @@ func (server *Server) addReviewTrack(r *http.Request) (any, error) {
 	server.edits.Lock()
 	defer server.edits.Unlock()
 	if server.jobs.active(id) != nil {
-		return nil, apiError(http.StatusConflict, "請等轉譜完成後再新增軌道。")
+		return nil, apiError(http.StatusConflict, "api.addTrackWaitJob")
 	}
 	record, hash, err := corrections(dir)
 	if err != nil {
 		return nil, err
 	}
 	if request.Revision == nil || request.Hash != hash || *request.Revision != record.Revision {
-		return nil, apiError(http.StatusConflict, "譜面有更新，請重新載入再新增軌道。")
+		return nil, apiError(http.StatusConflict, "api.addTrackScoreChanged")
 	}
 	melodic := 0
 	for _, existing := range record.Score.Tracks {
 		if strings.EqualFold(existing.Name, name) {
-			return nil, apiError(http.StatusConflict, "請為新軌道使用不同的名稱。")
+			return nil, apiError(http.StatusConflict, "api.trackNameTaken")
 		}
 		if existing.Kind != "drums" {
 			melodic++
 		}
 	}
 	if len(record.Score.Tracks) >= 16 || (melodic >= 15 && track.Kind != "drums") {
-		return nil, apiError(http.StatusBadRequest, "這份譜的樂器軌已達上限。")
+		return nil, apiError(http.StatusBadRequest, "api.trackLimit")
 	}
 	record.Score.Tracks = append(record.Score.Tracks, track)
 	saved, err := scoreops.Save(dir, scoreops.Version{Hash: hash, Revision: record.Revision}, record.Score, "add-track")
@@ -158,7 +163,7 @@ func (server *Server) addReviewTrack(r *http.Request) (any, error) {
 	}
 	record.Revision = saved.Revision
 	record.UndoRevision, record.RedoRevision = saved.Revision, 0
-	result := reviewView(dir, record, hash)
+	result := reviewView(i18n.FromRequest(r), dir, record, hash)
 	result["track_id"] = track.ID
 	return result, nil
 }

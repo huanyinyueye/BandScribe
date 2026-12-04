@@ -9,7 +9,7 @@ import (
 	"bandscribe/internal/score"
 )
 
-const unavailableBatchScore = "既有樂譜或預覽不完整，無法確認版本。批次轉譜已保留現有資料。"
+const unavailableBatchScore = "api.batchScoreUnavailable"
 
 var previewFormats = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\.gp$`),

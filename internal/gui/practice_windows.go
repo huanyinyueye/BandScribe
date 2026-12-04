@@ -2,9 +2,11 @@ package gui
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"bandscribe/internal/pipeline"
 	"bandscribe/internal/practice"
@@ -42,7 +44,10 @@ func (server *Server) exportBackingTrack(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if server.jobs.active(id) != nil {
-		return nil, apiError(http.StatusConflict, "請等轉譜完成後再匯出伴奏")
+		return nil, apiError(http.StatusConflict, "api.backingWaitJob")
+	}
+	if err := backingOptionsError(dir, options); err != nil {
+		return nil, err
 	}
 	relative := filepath.Join("exports", "practice", practice.FileName(options))
 	target := filepath.Join(dir, relative)
@@ -52,14 +57,42 @@ func (server *Server) exportBackingTrack(r *http.Request) (any, error) {
 	result, err := practice.Export(r.Context(), dir, target, pipeline.AppRoot(), options)
 	switch {
 	case errors.Is(err, practice.ErrNoStems):
-		return nil, apiError(http.StatusConflict, "這個專案還沒有分軌音訊，請先完成轉譜")
+		return nil, apiError(http.StatusConflict, "api.backingNoStems")
 	case errors.Is(err, practice.ErrOptions):
-		return nil, apiError(http.StatusBadRequest, err.Error())
+		return nil, apiError(http.StatusBadRequest, "api.backingInvalid")
 	case err != nil:
 		return nil, err
 	}
 	return object{"path": filepath.ToSlash(relative), "stems": result.Stems, "speed": result.Speed,
 		"semitones": result.Semitones, "format": result.Format}, nil
+}
+
+// backingOptionsError checks the options as practice.Export does, so the reason reaches
+// the page in its language (practice reports it in 繁體中文 only).
+func backingOptionsError(dir string, options practice.Options) error {
+	bad := func(key string, args ...any) error { return apiErrorf(http.StatusBadRequest, key, args...) }
+	if options.Format != "wav" && options.Format != "mp3" {
+		return bad("api.backingFormat")
+	}
+	if speed := options.Speed; speed != nil && (math.IsNaN(*speed) || *speed < 0.5 || *speed > 1) {
+		return bad("api.backingSpeed")
+	}
+	if options.Semitones < -12 || options.Semitones > 12 {
+		return bad("api.backingSemitones")
+	}
+	stems, err := practice.Stems(dir)
+	if err != nil {
+		return nil // Export reports a missing stems folder itself
+	}
+	for _, stem := range options.Omit {
+		if !slices.Contains(stems, stem) {
+			return bad("api.backingNoStem", "stem", stem)
+		}
+	}
+	if !slices.ContainsFunc(stems, func(stem string) bool { return !slices.Contains(options.Omit, stem) }) {
+		return bad("api.backingKeepOne")
+	}
+	return nil
 }
 
 func soundFontStatus(*http.Request) (any, error) {

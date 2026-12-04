@@ -19,7 +19,7 @@ func (server *Server) keyboard(r *http.Request) (any, error) {
 	}
 	track := r.URL.Query().Get("track_id")
 	if track == "" {
-		return nil, apiError(http.StatusBadRequest, "請選擇軌道。")
+		return nil, apiError(http.StatusBadRequest, "api.chooseTrack")
 	}
 	report, err := scoreops.Keyboard(dir, track)
 	return report, scoreOperationError(err)

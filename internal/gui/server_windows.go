@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"bandscribe/internal/contrib"
+	"bandscribe/internal/i18n"
 	"bandscribe/internal/layout"
 	"bandscribe/internal/pipeline"
 	"bandscribe/internal/tab"
@@ -29,7 +31,10 @@ type Server struct {
 	jobs        jobQueue
 	edits       sync.Mutex
 	recognizing chan struct{}
+	omr         omrEngine
 	handler     http.Handler
+	signals     *signalCache
+	contrib     *contrib.Service
 }
 
 func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
@@ -51,7 +56,7 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{runtime: rt, projects: root, recognizing: make(chan struct{}, 1)}
+	server := &Server{runtime: rt, projects: root, recognizing: make(chan struct{}, 1), signals: newSignalCache()}
 	server.jobs.start(rt, &server.edits)
 	router := http.NewServeMux()
 	router.HandleFunc("GET /api/info", jsonHandler(server.info))
@@ -62,12 +67,14 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	router.HandleFunc("POST /api/models/open-folder", jsonHandler(server.openModelFolder))
 	router.HandleFunc("GET /api/scores/pdf-support", jsonHandler(server.pdfSupport))
 	router.HandleFunc("POST /api/scores/recognize-pdf", server.recognizePDF)
+	router.HandleFunc("POST /api/scores/pdf-engine", jsonHandler(server.installPDFEngine))
 	router.HandleFunc("POST /api/scores/catalog", jsonHandler(searchScoreCatalog))
 	router.HandleFunc("POST /api/scores/catalog/pdf", downloadCatalogPDF)
 	router.HandleFunc("POST /api/scores/projects", server.createScoreProject)
 	router.HandleFunc("POST /api/scores/staged", jsonHandler(server.stageScore))
 	router.HandleFunc("GET /api/scores/staged/{id}", server.stagedScore)
 	router.HandleFunc("POST /api/scores/musicxml", server.convertScoreMusicXML)
+	router.HandleFunc("POST /api/scores/midi", server.importMIDI)
 	router.HandleFunc("GET /api/projects", jsonHandler(server.list))
 	router.HandleFunc("POST /api/projects", jsonHandler(server.upload))
 	router.HandleFunc("GET /api/projects/{project}", jsonHandler(server.project))
@@ -91,10 +98,11 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	router.HandleFunc("GET /api/projects/{project}/review/musicxml", server.exportReviewMusicXML)
 	server.registerKeyboardRoutes(router)
 	router.HandleFunc("POST /api/projects/{project}/review/tracks", jsonHandler(server.addReviewTrack))
+	server.registerReviewSaveRoutes(router)
 	router.HandleFunc("POST /api/projects/{project}/review/region/preview", jsonHandler(server.previewRegion))
 	router.HandleFunc("POST /api/projects/{project}/review/region/apply", jsonHandler(server.saveRegion))
 	router.HandleFunc("POST /api/projects/{project}/review/region/undo", jsonHandler(server.undoRegion))
-	router.HandleFunc("POST /api/projects/{project}/contribution", server.exportContribution)
+	server.openContribution(router)
 	router.HandleFunc("POST /api/projects/{project}/run", jsonHandler(server.submit))
 	router.HandleFunc("POST /api/projects/{project}/stems/{stem}/override", jsonHandler(server.override))
 	router.HandleFunc("GET /api/projects/{project}/files/{path...}", server.serveProjectFile)
@@ -107,7 +115,8 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	}))
 	server.registerPracticeRoutes(router)
 	server.registerDrumRoutes(router)
-	router.Handle("GET /", http.FileServer(http.Dir(dist)))
+	server.registerEnvelopeRoutes(router)
+	router.Handle("GET /", staticFiles(dist))
 	guard := http.NewCrossOriginProtection().Handler(router)
 	server.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host {
@@ -115,9 +124,27 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 			return
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// writeError translates its message into this language.
+		w.Header().Set("Content-Language", i18n.FromRequest(r))
 		guard.ServeHTTP(w, r)
 	})
 	return server, nil
+}
+
+// staticFiles serves the WebView build. Vite names everything under assets/ by its content
+// hash, so the WebView keeps those for good instead of asking again on every page load;
+// index.html and the other fixed names are checked each time so an update shows at once.
+func staticFiles(dist string) http.Handler {
+	files := http.FileServer(http.Dir(dist))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, hashed := strings.CutPrefix(r.URL.Path, "/assets/")
+		if info, err := os.Stat(filepath.Join(dist, "assets", filepath.FromSlash(name))); hashed && filepath.IsLocal(name) && err == nil && info.Mode().IsRegular() {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		files.ServeHTTP(w, r)
+	})
 }
 
 func (server *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -129,33 +156,54 @@ func (server *Server) Close() error {
 	return server.projects.Close()
 }
 
+// requestError is an error the user sees. detail is a dictionary key
+// (internal/i18n/locales/<lang>/api.json) with args as name/value pairs, or
+// plain text; writeError translates it into the request's language.
 type requestError struct {
 	status int
 	detail string
 	code   string
+	args   []any
 }
 
-func (err *requestError) Error() string { return err.detail }
+func (err *requestError) Error() string { return i18n.T(i18n.English, err.detail, err.args...) }
 
 func apiError(status int, message string) error {
 	return &requestError{status: status, detail: message}
 }
 
+// apiErrorf is apiError with placeholder values: apiErrorf(400, "api.barOverflow", "bar", 3).
+func apiErrorf(status int, key string, args ...any) error {
+	return &requestError{status: status, detail: key, args: args}
+}
+
+// errorLang is the language the server handler picked for this response.
+func errorLang(w http.ResponseWriter) string {
+	if lang := w.Header().Get("Content-Language"); lang != "" {
+		return lang
+	}
+	return i18n.Chinese
+}
+
 func writeError(w http.ResponseWriter, err error) {
 	var expected *requestError
 	if errors.As(err, &expected) {
-		body := object{"detail": expected.detail}
+		body := object{"detail": i18n.T(errorLang(w), expected.detail, expected.args...)}
 		if expected.code != "" {
 			body["code"] = expected.code
 		}
 		writeJSON(w, expected.status, body)
 		return
 	}
+	var message *i18n.Message
+	if errors.As(err, &message) {
+		writeJSON(w, http.StatusUnprocessableEntity, object{"detail": message.In(errorLang(w))})
+		return
+	}
 	var timing *layout.TimingError
 	if errors.As(err, &timing) {
-		writeJSON(w, http.StatusUnprocessableEntity, object{"detail": fmt.Sprintf(
-			"「%s」第 %d 小節、第 %d 聲部的音符（MIDI %d）無法保留原拍位和時值。請調整節奏，或將重疊的音符移到另一個聲部。",
-			timing.Track, timing.Bar, timing.Voice, timing.Pitch)})
+		writeJSON(w, http.StatusUnprocessableEntity, object{"detail": i18n.T(errorLang(w), "api.timingError",
+			"track", timing.Track, "bar", timing.Bar, "voice", timing.Voice, "pitch", timing.Pitch)})
 		return
 	}
 	log.Print(err)
@@ -248,10 +296,11 @@ func (server *Server) info(*http.Request) (any, error) {
 		"notice": "Personal, non-commercial use only: the default pipeline uses weights under CC BY-NC 4.0 (MuScriptor) and CC BY-NC-SA 4.0 (ADTOF). Output must not be used commercially."}, nil
 }
 
-func (server *Server) doctor(*http.Request) (any, error) {
-	checks := []object{{"name": "BandScribe 執行元件", "status": "ok", "summary": pipeline.Version}}
+func (server *Server) doctor(r *http.Request) (any, error) {
+	lang := i18n.FromRequest(r)
+	checks := []object{{"name": i18n.T(lang, "api.doctorRuntime"), "status": "ok", "summary": pipeline.Version}}
 	for _, device := range server.runtime.Devices() {
-		checks = append(checks, object{"name": fmt.Sprintf("推論裝置（%s）", strings.ToUpper(device.Backend)),
+		checks = append(checks, object{"name": i18n.T(lang, "api.doctorDevice", "backend", strings.ToUpper(device.Backend)),
 			"status": "ok", "summary": device.Name})
 	}
 	overall := "ok"
@@ -261,16 +310,16 @@ func (server *Server) doctor(*http.Request) (any, error) {
 	if err == nil {
 		err = windows.GetDiskFreeSpaceEx(pathPtr, &available, nil, nil)
 	}
-	disk := object{"name": "磁碟空間", "status": "ok", "details": object{"path": path}}
+	disk := object{"name": i18n.T(lang, "api.doctorDisk"), "status": "ok", "details": object{"path": path}}
 	if err != nil {
-		disk["status"], disk["summary"] = "warn", fmt.Sprintf("無法讀取 %s 的可用空間：%v", path, err)
+		disk["status"], disk["summary"] = "warn", i18n.T(lang, "api.doctorDiskUnreadable", "path", path, "error", err)
 	} else {
 		free := float64(available) / (1 << 30)
-		disk["summary"] = fmt.Sprintf("可用 %.1f GB（%s）", free, path)
+		disk["summary"] = i18n.T(lang, "api.doctorDiskFree", "free", fmt.Sprintf("%.1f", free), "path", path)
 		disk["details"].(object)["free_gb"] = free
 		if available < 20<<30 {
 			disk["status"] = "warn"
-			disk["hint"] = "模型權重與分軌快取約需 20 GB"
+			disk["hint"] = i18n.T(lang, "api.doctorDiskHint")
 		}
 	}
 	if disk["status"] == "warn" {
@@ -285,7 +334,7 @@ func (server *Server) setupProfile(r *http.Request) (string, error) {
 		profile = server.runtime.DefaultProfile()
 	}
 	if !slices.Contains(pipeline.DesktopProfiles[:], profile) {
-		return "", apiError(http.StatusBadRequest, "找不到這個轉譜模式")
+		return "", apiError(http.StatusBadRequest, "api.unknownProfile")
 	}
 	return profile, nil
 }
@@ -298,6 +347,11 @@ func (server *Server) modelSetup(r *http.Request) (any, error) {
 	models, err := server.runtime.SetupModels(profile)
 	if err != nil {
 		return nil, err
+	}
+	for i := range models {
+		if models[i].ID == pipeline.CUBLASID {
+			models[i].Name = i18n.T(i18n.FromRequest(r), "api.cublasName", "name", models[i].Name)
+		}
 	}
 	return object{"cache": server.runtime.ModelCache(), "profile": profile, "models": models,
 		"device": server.runtime.ModelDevice()}, nil
@@ -314,7 +368,7 @@ func (server *Server) prepareModel(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if !slices.ContainsFunc(models, func(model pipeline.SetupModel) bool { return model.ID == id }) {
-		return nil, apiError(http.StatusNotFound, "找不到這個模型")
+		return nil, apiError(http.StatusNotFound, "api.unknownModel")
 	}
 	if err := server.runtime.PrepareSetupModel(r.Context(), id); err != nil {
 		return nil, apiError(http.StatusBadGateway, err.Error())

@@ -57,6 +57,7 @@ func Open(ctx context.Context, root string) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	cpp.SetCUBLASCache(filepath.Join(registry.Cache, cublasID))
 	signal, err := dsp.Open(firstPath("BANDSCRIBE_BSDSP", filepath.Join(root, "bsdsp.dll"),
 		filepath.Join(root, "bin", "bsdsp.dll")))
 	if err != nil {
@@ -113,7 +114,7 @@ func (rt *Runtime) ModelDevice() audiocpp.Device {
 }
 
 func (rt *Runtime) Devices() []audiocpp.Device {
-	return rt.audioCPP.Devices
+	return rt.audioCPP.Devices()
 }
 
 func (rt *Runtime) ModelEntries() map[string]models.Entry {
@@ -171,8 +172,23 @@ func (rt *Runtime) SetupModels(profile string) ([]SetupModel, error) {
 		model.Receiving = models.Receiving(id)
 		result = append(result, model)
 	}
+	if rt.audioCPP.HasCUDA() {
+		model := SetupModel{ID: cublasID, Name: "NVIDIA cuBLAS " + audiocpp.CUBLASVersion,
+			Bytes: audiocpp.CUBLASBytes, Cached: rt.audioCPP.CUBLASDir() != "", Receiving: audiocpp.CUBLASReceiving()}
+		if !model.Cached {
+			model.DownloadBytes = model.Bytes
+		}
+		result = append(result, model)
+	}
 	return result, nil
 }
+
+// cublasID names the cuBLAS download in the model setup list and the model cache;
+// the API adds "(GPU acceleration)" to its name in the request's language.
+const cublasID = "cuda_cublas"
+
+// CUBLASID is cublasID for the API.
+const CUBLASID = cublasID
 
 func (rt *Runtime) PrepareSetupModel(ctx context.Context, id string) error {
 	select {
@@ -193,6 +209,8 @@ func (rt *Runtime) PrepareSetupModel(ctx context.Context, id string) error {
 		_, _, err = rt.registry.PrepareSCNet(ctx, rt.assets)
 	case "htdemucs_6s":
 		_, _, err = rt.registry.PrepareHTDemucs(ctx, rt.assets)
+	case cublasID:
+		err = rt.audioCPP.EnsureCUBLAS(ctx)
 	default:
 		_, err = rt.registry.Ensure(ctx, id)
 	}

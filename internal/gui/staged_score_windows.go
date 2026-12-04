@@ -32,7 +32,7 @@ func (server *Server) stageScore(r *http.Request) (any, error) {
 	}
 	name := filepath.Base(part.FileName())
 	if !slices.Contains(stagedFormats, strings.ToLower(filepath.Ext(name))) || strings.ContainsAny(name, "/\\:") {
-		return nil, apiError(http.StatusBadRequest, "請選擇 PDF、Guitar Pro、MusicXML 或 alphaTex 樂譜。")
+		return nil, apiError(http.StatusBadRequest, "api.choosePdfOrScore")
 	}
 	if err := os.RemoveAll(server.stagedDir()); err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func (server *Server) stageScore(r *http.Request) (any, error) {
 	}
 	if written == 0 || written > limit {
 		os.RemoveAll(dir)
-		return nil, apiError(http.StatusBadRequest, "樂譜是空的，或超過 64 MiB。")
+		return nil, apiError(http.StatusBadRequest, "api.stagedEmptyOrLarge")
 	}
 	return object{"id": id, "filename": name}, nil
 }

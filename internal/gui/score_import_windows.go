@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +14,7 @@ import (
 
 	"bandscribe/internal/export/gp"
 	"bandscribe/internal/export/musicxml"
+	"bandscribe/internal/i18n"
 	"bandscribe/internal/layout"
 	"bandscribe/internal/rat"
 	"bandscribe/internal/score"
@@ -26,7 +26,7 @@ func (server *Server) createScoreProject(w http.ResponseWriter, r *http.Request)
 	const maxFile = 64 << 20
 	r.Body = http.MaxBytesReader(w, r.Body, 2*maxFile+maxImportedScoreBytes+(1<<20))
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
-		writeError(w, apiError(http.StatusBadRequest, "無法讀取匯入的樂譜檔案。"))
+		writeError(w, apiError(http.StatusBadRequest, "api.importUnreadableUpload"))
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
@@ -41,23 +41,23 @@ func (server *Server) createScoreProject(w http.ResponseWriter, r *http.Request)
 func (server *Server) saveImportedScore(r *http.Request, maxFile int64) (object, error) {
 	source, header, err := r.FormFile("file")
 	if err != nil {
-		return nil, apiError(http.StatusBadRequest, "缺少原始樂譜。")
+		return nil, apiError(http.StatusBadRequest, "api.importMissingSource")
 	}
 	defer source.Close()
 	filename := header.Filename
 	ext := strings.ToLower(filepath.Ext(filename))
-	formats := []string{".pdf", ".gp", ".gpx", ".gp3", ".gp4", ".gp5", ".xml", ".musicxml", ".mxl", ".alphatex", ".atex", ".tex"}
+	formats := []string{".pdf", ".gp", ".gpx", ".gp3", ".gp4", ".gp5", ".xml", ".musicxml", ".mxl", ".alphatex", ".atex", ".tex", ".mid", ".midi"}
 	if filepath.Base(filename) != filename || !filepath.IsLocal(filename) || strings.ContainsAny(filename, "/\\:") ||
 		!slices.Contains(formats, ext) || header.Size == 0 || header.Size > maxFile {
-		return nil, apiError(http.StatusBadRequest, "檔名、樂譜格式或大小不符。原始檔上限為 64 MiB。")
+		return nil, apiError(http.StatusBadRequest, "api.importSourceInvalid")
 	}
 	scoreFile, scoreHeader, err := r.FormFile("score")
 	if err != nil {
-		return nil, apiError(http.StatusBadRequest, "缺少可編輯樂譜。")
+		return nil, apiError(http.StatusBadRequest, "api.importMissingScore")
 	}
 	defer scoreFile.Close()
 	if scoreHeader.Size > maxImportedScoreBytes {
-		return nil, apiError(http.StatusBadRequest, "可編輯樂譜資料超過 20 MiB。")
+		return nil, apiError(http.StatusBadRequest, "api.importScoreTooLarge")
 	}
 	sheet, err := readImportedScore(scoreFile)
 	if err != nil {
@@ -77,10 +77,10 @@ func (server *Server) saveImportedScore(r *http.Request, maxFile int64) (object,
 	}
 	report, err := gp.Write(sheet, filepath.Join(run, "exports", "Imported.gp"))
 	if err != nil {
-		return nil, apiError(http.StatusUnprocessableEntity, fmt.Sprintf("無法產生可編輯譜面（%v）。", err))
+		return nil, apiErrorf(http.StatusUnprocessableEntity, "api.importBuildFailed", "error", err)
 	}
 	if !report.Verified {
-		return nil, apiError(http.StatusUnprocessableEntity, "可編輯譜面回讀有差異。"+strings.Join(report.Mismatches, "；"))
+		return nil, apiErrorf(http.StatusUnprocessableEntity, "api.importRoundTrip", "details", strings.Join(report.Mismatches, "; "))
 	}
 	if err := os.Mkdir(filepath.Join(pending, "original"), 0o755); err != nil {
 		return nil, err
@@ -92,12 +92,12 @@ func (server *Server) saveImportedScore(r *http.Request, maxFile int64) (object,
 	if ext == ".pdf" {
 		recognized, header, err := r.FormFile("recognized")
 		if err != nil {
-			return nil, apiError(http.StatusBadRequest, "缺少 PDF 辨識結果。")
+			return nil, apiError(http.StatusBadRequest, "api.importMissingPdfResult")
 		}
 		defer recognized.Close()
 		ext := strings.ToLower(filepath.Ext(header.Filename))
 		if (ext != ".mxl" && ext != ".musicxml") || header.Size == 0 || header.Size > maxFile {
-			return nil, apiError(http.StatusBadRequest, "PDF 辨識結果的格式或大小不符。")
+			return nil, apiError(http.StatusBadRequest, "api.importPdfResultInvalid")
 		}
 		if err := copyImportedFile(recognized, filepath.Join(pending, "recognized"+ext)); err != nil {
 			return nil, err
@@ -125,7 +125,7 @@ func (server *Server) convertScoreMusicXML(w http.ResponseWriter, r *http.Reques
 	}
 	data, err := musicxml.Bytes(sheet)
 	if err != nil {
-		writeError(w, apiError(http.StatusUnprocessableEntity, fmt.Sprintf("無法產生 MusicXML（%v）。", err)))
+		writeError(w, apiErrorf(http.StatusUnprocessableEntity, "api.musicXmlFailed", "error", err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.recordare.musicxml+xml")
@@ -138,20 +138,20 @@ func readImportedScore(reader io.Reader) (*score.Score, error) {
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			return nil, apiError(http.StatusRequestEntityTooLarge, "可編輯樂譜資料超過 20 MiB。")
+			return nil, apiError(http.StatusRequestEntityTooLarge, "api.importScoreTooLarge")
 		}
 		return nil, err
 	}
 	sheet, err := score.Parse(data)
 	if err != nil {
-		return nil, apiError(http.StatusBadRequest, "無法讀取可編輯樂譜。")
+		return nil, apiError(http.StatusBadRequest, "api.importScoreUnreadable")
 	}
 	if err := validateImportedScore(sheet); err != nil {
-		return nil, apiError(http.StatusUnprocessableEntity, err.Error())
+		return nil, err // an i18n.Message: writeError answers 422 in the request's language
 	}
 	bars, err := score.NormalizeSinglePassRepeat(sheet.Bars)
 	if err != nil {
-		return nil, apiError(http.StatusUnprocessableEntity, fmt.Sprintf("無法安全轉入反覆記號（%v）。", err))
+		return nil, apiErrorf(http.StatusUnprocessableEntity, "api.importRepeatsFailed", "error", err)
 	}
 	sheet.Bars = bars
 	return sheet, nil
@@ -168,14 +168,14 @@ func copyImportedFile(source io.Reader, path string) error {
 
 func validateImportedScore(sheet *score.Score) error {
 	if len(sheet.Bars) == 0 || len(sheet.Bars) > 2000 || len(sheet.Tracks) == 0 || len(sheet.Tracks) > 24 {
-		return fmt.Errorf("每個匯入專案須有 1–2000 小節和 1–24 軌")
+		return i18n.New("api.importSize")
 	}
 	boundary := rat.Int(0)
 	for index, bar := range sheet.Bars {
 		if bar.Index != index || !bar.StartQ.Equal(boundary) || bar.Numerator > 32 ||
 			!slices.Contains([]int{1, 2, 4, 8, 16, 32}, bar.Denominator) || bar.BPM <= 0 ||
 			bar.StartTime < 0 || bar.EndTime <= bar.StartTime {
-			return fmt.Errorf("第 %d 小節的拍號或時間無法轉入", index+1)
+			return i18n.New("api.importBarTiming", "bar", index+1)
 		}
 		boundary = bar.EndQ()
 	}
@@ -187,22 +187,21 @@ func validateImportedScore(sheet *score.Score) error {
 			(track.Kind != "staff" && track.Kind != "tab" && track.Kind != "drums") || len(track.Tuning) > 12 ||
 			(track.Kind == "drums" && len(track.Tuning) != 0) ||
 			(track.Kind == "tab" && len(track.Tuning) == 0) {
-			return fmt.Errorf("第 %d 軌「%s」的樂器或音符資料無法轉入", index+1, track.Name)
+			return i18n.New("api.importTrackData", "index", index+1, "track", track.Name)
 		}
 		ids[track.ID], names[track.Name] = true, true
 		for _, note := range track.Notes {
 			bar := sheet.Bars[note.Bar]
 			if note.Pitch < 0 || note.Pitch > 127 || note.PosQ.Sign() < 0 || !note.PosQ.Less(bar.LengthQ()) ||
 				note.DurQ.Sign() <= 0 || boundary.Less(bar.StartQ.Add(note.PosQ).Add(note.DurQ)) {
-				return fmt.Errorf("「%s」第 %d 小節有無法轉入的音高或時值", track.Name, note.Bar+1)
+				return i18n.New("api.importNotePitch", "track", track.Name, "bar", note.Bar+1)
 			}
 			if track.Kind == "tab" && (note.String == nil || *note.String < 1 || *note.String > len(track.Tuning) ||
 				note.Fret == nil || *note.Fret < 0 || *note.Fret > 36 || track.Tuning[*note.String-1]+*note.Fret != note.Pitch) {
-				return fmt.Errorf("「%s」第 %d 小節有無法轉入的指法", track.Name, note.Bar+1)
+				return i18n.New("api.importNoteFingering", "track", track.Name, "bar", note.Bar+1)
 			}
 			if track.Kind == "drums" && (!gp.CanImportDrumPitch(note.Pitch) || note.String != nil || note.Fret != nil) {
-				return fmt.Errorf("「%s」第 %d 小節有無法保留原音色的鼓件（MIDI %d）。可以取消勾選此軌，並保留原檔",
-					track.Name, note.Bar+1, note.Pitch)
+				return i18n.New("api.importDrumPiece", "track", track.Name, "bar", note.Bar+1, "pitch", note.Pitch)
 			}
 		}
 		if track.Kind == "drums" {
@@ -221,8 +220,8 @@ func validateImportedScore(sheet *score.Score) error {
 func checkImportedTiming(track *score.Track, bars []score.Bar) error {
 	ends := make(map[*score.Note]rat.Q, len(track.Notes))
 	timingError := func(note *score.Note) error {
-		return fmt.Errorf("「%s」第 %d 小節的第 %d 聲部有無法完整轉入的拍位或時值（MIDI %d）",
-			track.Name, note.Bar+1, note.VoiceNumber(), note.Pitch)
+		return i18n.New("api.importVoiceTiming", "track", track.Name, "bar", note.Bar+1,
+			"voice", note.VoiceNumber(), "pitch", note.Pitch)
 	}
 	for bar, voices := range layout.TrackVoices(track, bars) {
 		for voice, beats := range voices {

@@ -1,207 +1,176 @@
 package gui
 
 import (
-	"archive/zip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"io"
+	"errors"
+	"log"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
-	"bandscribe/internal/export/gp"
+	"bandscribe/internal/contrib"
+	"bandscribe/internal/pipeline"
 )
 
-const contributionConsentScope = "audio_score_model_improvement"
-
-type contributionFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-	Bytes  int64  `json:"bytes"`
+// openContribution starts the consent-gated contribution worker. A broken
+// contribution folder only disables contribution, never the app.
+func (server *Server) openContribution(router *http.ServeMux) {
+	dir, err := contrib.DefaultDir()
+	if err == nil {
+		server.contrib, err = contrib.NewService(dir, pipeline.Version, server.contributableProjects)
+	}
+	if err != nil {
+		log.Printf("contribution disabled: %v", err)
+	} else {
+		go server.contrib.Run(context.Background(), 5*time.Minute)
+	}
+	router.HandleFunc("GET /api/contribution", server.withContribution(func(r *http.Request) (any, error) {
+		return server.contrib.Status(), nil
+	}))
+	router.HandleFunc("PUT /api/contribution/consent", server.withContribution(func(r *http.Request) (any, error) {
+		var request struct {
+			Granted *bool `json:"granted"`
+		}
+		if err := decode(r, &request); err != nil || request.Granted == nil {
+			return nil, apiError(http.StatusBadRequest, "api.contribGrantedRequired")
+		}
+		return server.contrib.SetConsent(*request.Granted)
+	}))
+	router.HandleFunc("PUT /api/contribution/songs/{project}", server.withContribution(func(r *http.Request) (any, error) {
+		var request struct {
+			OptOut bool `json:"opt_out"`
+		}
+		if err := decode(r, &request); err != nil {
+			return nil, err
+		}
+		if _, err := server.projectDir(r.PathValue("project")); err != nil {
+			return nil, err
+		}
+		return server.contrib.SetOptOut(r.PathValue("project"), request.OptOut)
+	}))
+	router.HandleFunc("GET /api/projects/{project}/contribution/preview", server.withContribution(server.previewContribution))
+	router.HandleFunc("POST /api/projects/{project}/contribution", server.withContribution(server.contributeNow))
+	router.HandleFunc("POST /api/contribution/send", server.withContribution(func(r *http.Request) (any, error) {
+		server.contrib.Flush(r.Context(), true)
+		return server.contrib.Status(), nil
+	}))
+	router.HandleFunc("DELETE /api/contribution", server.withContribution(func(r *http.Request) (any, error) {
+		return server.contrib.Delete(r.Context(), "")
+	}))
+	router.HandleFunc("DELETE /api/contribution/{id}", server.withContribution(func(r *http.Request) (any, error) {
+		return server.contrib.Delete(r.Context(), r.PathValue("id"))
+	}))
+	router.HandleFunc("GET /api/contribution/{id}/bundle", func(w http.ResponseWriter, r *http.Request) {
+		if server.contrib == nil {
+			writeError(w, apiError(http.StatusServiceUnavailable, "api.contribUnavailable"))
+			return
+		}
+		envelope, err := server.contrib.Envelope(r.PathValue("id"))
+		if errors.Is(err, os.ErrNotExist) {
+			err = apiError(http.StatusNotFound, "api.contribNoBundle")
+		}
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		name := "bandscribe-contribution-" + r.PathValue("id")[:8] + ".bsc"
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+		w.Header().Set("Content-Length", strconv.Itoa(len(envelope)))
+		_, _ = w.Write(envelope)
+	})
 }
 
-type contributionManifest struct {
-	SchemaVersion      int              `json:"schema_version"`
-	ConsentScope       string           `json:"consent_scope"`
-	Audio              contributionFile `json:"audio"`
-	CorrectedScore     contributionFile `json:"corrected_score"`
-	BaseScoreSHA256    string           `json:"base_score_sha256"`
-	CorrectionRevision int              `json:"correction_revision"`
-	Alignment          *alignment       `json:"alignment,omitempty"`
-	runAudioSHA256     string
+func (server *Server) withContribution(handler func(*http.Request) (any, error)) http.HandlerFunc {
+	return jsonHandler(func(r *http.Request) (any, error) {
+		if server.contrib == nil {
+			return nil, apiError(http.StatusServiceUnavailable, "api.contribUnavailable")
+		}
+		return handler(r)
+	})
 }
 
-func (server *Server) exportContribution(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Consent            bool   `json:"consent"`
-		ConsentScope       string `json:"consent_scope"`
-		BaseScoreSHA256    string `json:"base_score_sha256"`
-		CorrectionRevision int    `json:"correction_revision"`
-	}
-	if err := decode(r, &request); err != nil {
-		writeError(w, err)
-		return
-	}
-	if !request.Consent || request.ConsentScope != contributionConsentScope {
-		writeError(w, apiError(http.StatusBadRequest, "請先確認你有權分享，並同意貢獻資料的用途。"))
-		return
-	}
-
-	id := r.PathValue("project")
+// contributable resolves a transcribed (not imported) song that is not being re-run.
+func (server *Server) contributable(id string) (contrib.Project, error) {
 	dir, err := server.projectDir(id)
 	if err != nil {
-		writeError(w, err)
-		return
+		return contrib.Project{}, err
 	}
-	archive, err := os.CreateTemp("", "bandscribe-contribution-*.zip")
-	if err != nil {
-		writeError(w, err)
-		return
+	var meta struct {
+		Name string `json:"name"`
+		Kind string `json:"kind"`
 	}
-	defer os.Remove(archive.Name())
-	defer archive.Close()
-
-	if err := server.writeContribution(r, id, dir, request.BaseScoreSHA256, request.CorrectionRevision, archive); err != nil {
-		if r.Context().Err() == nil {
-			writeError(w, err)
-		}
-		return
+	if valid, err := readJSON(filepath.Join(dir, "project.json"), &meta); err != nil || !valid {
+		return contrib.Project{}, apiError(http.StatusNotFound, "unknown project")
 	}
-
-	filename := "bandscribe-contribution-" + id + ".zip"
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
-	w.Header().Set("Cache-Control", "no-store")
-	http.ServeContent(w, r, filename, time.Time{}, archive)
-}
-
-func (server *Server) contributionSnapshot(id, dir string) (editedScore, contributionManifest, error) {
-	server.edits.Lock()
-	defer server.edits.Unlock()
-
+	if meta.Kind == "score" {
+		return contrib.Project{}, apiError(http.StatusConflict, "api.contribImported")
+	}
 	if server.jobs.active(id) != nil {
-		return editedScore{}, contributionManifest{}, apiError(http.StatusConflict, "請等轉譜完成後再打包。")
+		return contrib.Project{}, apiError(http.StatusConflict, "api.contribWaitJob")
 	}
-	record, hash, err := corrections(dir)
-	if err != nil {
-		return editedScore{}, contributionManifest{}, err
-	}
-	if record.Revision <= 0 {
-		return editedScore{}, contributionManifest{}, apiError(http.StatusConflict, "請先在審譜頁儲存改音。")
-	}
-	saved, err := readAlignment(dir, hash)
-	if err != nil {
-		return editedScore{}, contributionManifest{}, err
-	}
-	var run struct {
-		Audio struct {
-			SHA256 string `json:"sha256"`
-		} `json:"audio"`
-	}
-	if _, err := readJSON(filepath.Join(dir, "run", "manifest.json"), &run); err != nil {
-		return editedScore{}, contributionManifest{}, err
-	}
-	manifest := contributionManifest{
-		SchemaVersion:      1,
-		ConsentScope:       contributionConsentScope,
-		BaseScoreSHA256:    hash,
-		CorrectionRevision: record.Revision,
-		runAudioSHA256:     run.Audio.SHA256,
-	}
-	if saved.Revision > 0 && !saved.Stale {
-		manifest.Alignment = &saved
-	}
-	return record, manifest, nil
+	return contrib.Project{ID: id, Dir: dir, Title: meta.Name}, nil
 }
 
-func (server *Server) writeContribution(r *http.Request, id, dir, baseHash string, revision int, destination io.Writer) error {
-	record, manifest, err := server.contributionSnapshot(id, dir)
+func (server *Server) contributableProjects() ([]contrib.Project, error) {
+	entries, err := os.ReadDir(server.projects.Name())
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if baseHash != manifest.BaseScoreSHA256 || revision != record.Revision {
-		return apiError(http.StatusConflict, "修訂譜已更新。請重新開啟審譜後確認要貢獻的版本。")
+	var projects []contrib.Project
+	for _, entry := range entries {
+		if project, err := server.contributable(entry.Name()); err == nil {
+			projects = append(projects, project)
+		}
 	}
-	source, err := inputFile(dir)
-	if err != nil {
-		return err
-	}
-	project, err := server.projects.OpenRoot(id)
-	if err != nil {
-		return err
-	}
-	defer project.Close()
-	audio, err := project.Open(filepath.Base(source))
-	if err != nil {
-		return err
-	}
-	defer audio.Close()
-	stop := context.AfterFunc(r.Context(), func() { _ = audio.Close() })
-	defer stop()
-	info, err := audio.Stat()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Size() == 0 {
-		return apiError(http.StatusConflict, "找不到可打包的原始錄音。")
-	}
-
-	scoreFile, err := os.CreateTemp("", "bandscribe-contribution-*.gp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(scoreFile.Name())
-	if err := scoreFile.Close(); err != nil {
-		return err
-	}
-	report, err := gp.Write(record.Score, scoreFile.Name())
-	if err != nil {
-		return err
-	}
-	if !report.Verified {
-		return apiError(http.StatusInternalServerError, "無法驗證修訂譜，請重新檢查已儲存的改音。")
-	}
-	corrected, err := os.Open(scoreFile.Name())
-	if err != nil {
-		return err
-	}
-	defer corrected.Close()
-
-	archive := zip.NewWriter(destination)
-	manifest.Audio, err = writeContributionFile(archive, "audio/original"+filepath.Ext(source), audio)
-	if err != nil {
-		return err
-	}
-	if manifest.Audio.Bytes != info.Size() ||
-		(manifest.runAudioSHA256 != "" && manifest.Audio.SHA256 != manifest.runAudioSHA256) {
-		return apiError(http.StatusConflict, "原始錄音與這次轉譜使用的檔案不一致。")
-	}
-	manifest.CorrectedScore, err = writeContributionFile(archive, "score/corrected.gp", corrected)
-	if err != nil {
-		return err
-	}
-	entry, err := archive.Create("manifest.json")
-	if err != nil {
-		return err
-	}
-	encoder := json.NewEncoder(entry)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(manifest); err != nil {
-		return err
-	}
-	return archive.Close()
+	return projects, nil
 }
 
-func writeContributionFile(archive *zip.Writer, path string, source io.Reader) (contributionFile, error) {
-	entry, err := archive.CreateHeader(&zip.FileHeader{Name: path, Method: zip.Store})
-	if err != nil {
-		return contributionFile{}, err
+func contributionError(err error) error {
+	switch {
+	case errors.Is(err, contrib.ErrNothingToShare):
+		return apiError(http.StatusConflict, "api.contribNothing")
+	case errors.Is(err, contrib.ErrNoConsent):
+		return apiError(http.StatusConflict, "api.contribNoConsent")
+	case errors.Is(err, contrib.ErrOptedOut):
+		return apiError(http.StatusConflict, "api.contribOptedOut")
 	}
-	digest := sha256.New()
-	size, err := io.Copy(io.MultiWriter(entry, digest), source)
-	return contributionFile{Path: path, SHA256: hex.EncodeToString(digest.Sum(nil)), Bytes: size}, err
+	return err
+}
+
+// previewContribution builds the bundle locally and returns exactly the JSON
+// that would be sealed, so the user can see what leaves the machine.
+func (server *Server) previewContribution(r *http.Request) (any, error) {
+	project, err := server.contributable(r.PathValue("project"))
+	if err != nil {
+		return nil, err
+	}
+	plain, summary, err := server.contrib.Preview(r.Context(), project)
+	if err != nil {
+		return nil, contributionError(err)
+	}
+	return object{"summary": summary, "bundle": json.RawMessage(plain)}, nil
+}
+
+func (server *Server) contributeNow(r *http.Request) (any, error) {
+	project, err := server.contributable(r.PathValue("project"))
+	if err != nil {
+		return nil, err
+	}
+	record, err := server.contrib.Contribute(r.Context(), project, true)
+	if err != nil {
+		return nil, contributionError(err)
+	}
+	server.contrib.Flush(r.Context(), true)
+	status := server.contrib.Status()
+	for _, latest := range status.Records {
+		if latest.ContributionID == record.ContributionID {
+			record = latest
+		}
+	}
+	return object{"record": record, "status": status}, nil
 }

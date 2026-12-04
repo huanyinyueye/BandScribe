@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type copyPlan struct {
@@ -182,7 +183,11 @@ func installAsset(ctx context.Context, source, target string) error {
 }
 
 func install(ctx context.Context, path string, spec File, write func(io.Writer) error) error {
-	if _, err := verify(ctx, path, spec); err == nil {
+	if _, ok := verifiedBefore(path, spec); ok {
+		return nil
+	}
+	if hash, err := verify(ctx, path, spec); err == nil {
+		rememberVerified(path, hash)
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -212,5 +217,6 @@ func install(ctx context.Context, path string, spec File, write func(io.Writer) 
 			return err
 		}
 	}
+	rememberVerified(path, strings.ToLower(spec.SHA256))
 	return nil
 }

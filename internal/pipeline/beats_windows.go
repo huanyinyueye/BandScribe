@@ -65,11 +65,12 @@ func (rt *Runtime) QuickAnalysis(ctx context.Context, path string) (map[string]a
 
 type beatTracker struct {
 	*run
-	model   string
 	session *infer.Session
-	gpu     bool
 }
 
+// openBeats runs Beat This! on the CPU in every profile. On Neo-Aspect (2026-12-04) the CPU
+// session took 21 s and DirectML 37 s alone and 72-188 s beside MuScriptor, with the same 654
+// beats and 172 downbeats; on the CPU it also never waits for the GPU separation running beside it.
 func (run *run) openBeats() (*beatTracker, error) {
 	if run.config.BeatModel != "beat_this" {
 		return nil, fmt.Errorf("unsupported beat tracker %q", run.config.BeatModel)
@@ -79,18 +80,11 @@ func (run *run) openBeats() (*beatTracker, error) {
 		return nil, err
 	}
 	run.model(run.config.BeatModel, weight.SHA256, nil)
-	if run.config.Profile != "lightweight" {
-		session, err := run.onnx.Session(path, true)
-		if err == nil {
-			return &beatTracker{run: run, model: path, session: session, gpu: true}, nil
-		}
-		run.warn("Beat This! could not start DirectML: " + err.Error())
-	}
 	session, err := run.onnx.Session(path, false)
 	if err != nil {
 		return nil, err
 	}
-	return &beatTracker{run: run, model: path, session: session}, nil
+	return &beatTracker{run: run, session: session}, nil
 }
 
 func (tracker *beatTracker) close() {
@@ -109,18 +103,6 @@ func (tracker *beatTracker) track(mono []float32, rate int) ([]float64, []float6
 	if err != nil {
 		return nil, nil, err
 	}
-	beats, downbeats, err := tracker.session.BeatThis(tracker.ctx, spectrogram)
-	if err == nil || !tracker.gpu || tracker.ctx.Err() != nil {
-		return beats, downbeats, err
-	}
-	tracker.warn("Beat This! inference failed on DirectML: " + err.Error())
-	tracker.close()
-	tracker.gpu = false
-	session, openErr := tracker.onnx.Session(tracker.model, false)
-	if openErr != nil {
-		return nil, nil, errors.Join(err, openErr)
-	}
-	tracker.session = session
 	return tracker.session.BeatThis(tracker.ctx, spectrogram)
 }
 

@@ -60,9 +60,11 @@ func readWAV(ctx context.Context, file *os.File, section *wavSection) (Samples, 
 	if err != nil {
 		return Samples{}, err
 	}
+	// A WAV written to a pipe or by a recorder that stopped early declares 0 or 0xFFFFFFFF
+	// bytes, or more than the file holds: read what the file has, as players do.
 	end := int64(binary.LittleEndian.Uint32(header[4:8])) + 8
-	if end > info.Size() {
-		return Samples{}, io.ErrUnexpectedEOF
+	if end > info.Size() || end <= int64(len(header)) {
+		end = info.Size()
 	}
 	var format [40]byte
 	var haveFormat bool
@@ -78,7 +80,10 @@ func readWAV(ctx context.Context, file *os.File, section *wavSection) (Samples, 
 		size := int64(binary.LittleEndian.Uint32(header[4:8]))
 		pos += 8
 		if pos+size > end {
-			return Samples{}, io.ErrUnexpectedEOF
+			if string(header[:4]) != "data" {
+				return Samples{}, io.ErrUnexpectedEOF
+			}
+			size = end - pos
 		}
 		switch string(header[:4]) {
 		case "fmt ":
@@ -110,9 +115,10 @@ func readWAV(ctx context.Context, file *os.File, section *wavSection) (Samples, 
 		encoding = binary.LittleEndian.Uint16(format[24:26])
 	}
 	width := bits / 8
-	if channels == 0 || rate <= 0 || width == 0 || align != width*channels || length%int64(align) != 0 {
+	if channels == 0 || rate <= 0 || width == 0 || align != width*channels {
 		return Samples{}, fmt.Errorf("invalid WAVE sample rate, channels, or data size")
 	}
+	length -= length % int64(align) // a cut-off last frame
 	var decode func([]byte) float32
 	switch {
 	case encoding == wavFloat && bits == 32:

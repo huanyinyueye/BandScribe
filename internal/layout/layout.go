@@ -534,13 +534,15 @@ func trackVoice(track *score.Track, bars []score.Bar, voice int) [][]Beat {
 			if s == 3 || s == 6 {
 				unitValue := 2 * den * s / 3
 				for _, ch := range chunks {
-					for _, v := range splitTuplet(int(ch.a.Div(unit).Trunc()), int(ch.b.Sub(ch.a).Div(unit).Trunc()), unitValue) {
+					start, stop := gridSpan(ch, unit)
+					for _, v := range splitTuplet(start, stop-start, unitValue) {
 						emit(ch.k, v, 0, &[2]int{3, 2})
 					}
 				}
 			} else {
 				for _, ch := range chunks {
-					for _, v := range splitBinary(int(ch.a.Div(unit).Trunc()), int(ch.b.Sub(ch.a).Div(unit).Trunc())) {
+					start, stop := gridSpan(ch, unit)
+					for _, v := range splitBinary(start, stop-start) {
 						emit(ch.k, v.duration, v.dots, nil)
 					}
 				}
@@ -550,6 +552,13 @@ func trackVoice(track *score.Track, bars []score.Bar, voice int) [][]Beat {
 		out = append(out, beats)
 	}
 	return out
+}
+
+// gridSpan is the chunk's start and end in grid units. A note off the cell's grid (a sixteenth
+// in a triplet beat) snaps both ends to the nearest unit, so neighbouring chunks still share a
+// boundary and the beat stays full; truncating each chunk's length on its own left beats short.
+func gridSpan(ch chunk, unit rat.Q) (int, int) {
+	return int(ch.a.Div(unit).RoundHalfEven()), int(ch.b.Div(unit).RoundHalfEven())
 }
 
 func strOr0(n *score.Note) int {

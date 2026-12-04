@@ -8,7 +8,8 @@ import (
 	"strings"
 )
 
-func readMP3(ctx context.Context, path, ffmpeg string) (Samples, error) {
+// readFFmpeg decodes the first audio stream of any file FFmpeg reads, as 32-bit float PCM.
+func readFFmpeg(ctx context.Context, path, ffmpeg string) (Samples, error) {
 	if ffmpeg == "" {
 		ffmpeg = "ffmpeg"
 	}

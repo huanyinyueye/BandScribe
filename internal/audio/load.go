@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/mewkiz/flac"
@@ -31,15 +32,23 @@ func Load(ctx context.Context, path string, normalize bool, resample Resampler, 
 		samples Samples
 		err     error
 	)
-	switch strings.ToLower(filepath.Ext(path)) {
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
 	case ".wav":
-		samples, err = ReadWAV(path)
+		samples, err = readWAVFile(ctx, path, nil)
 	case ".flac":
 		samples, err = readFLAC(ctx, path)
 	case ".mp3":
-		samples, err = readMP3(ctx, path, ffmpeg)
+		samples, err = readFFmpeg(ctx, path, ffmpeg)
 	default:
 		err = fmt.Errorf("unsupported format %q; use MP3, WAV or FLAC", filepath.Ext(path))
+	}
+	if err != nil && ctx.Err() == nil && (ext == ".wav" || ext == ".flac") {
+		// The Go readers take PCM and float WAV and plain FLAC. A-law, ADPCM, a FLAC
+		// variant they reject, or an MP3 renamed to .wav still decode through FFmpeg.
+		if fallback, ffmpegErr := readFFmpeg(ctx, path, ffmpeg); ffmpegErr == nil {
+			samples, err = fallback, nil
+		}
 	}
 	if err != nil {
 		return Input{}, fmt.Errorf("decode %s: %w", path, err)
@@ -149,6 +158,9 @@ func readFLAC(ctx context.Context, path string) (Samples, error) {
 		return Samples{}, fmt.Errorf("invalid FLAC stream metadata")
 	}
 	samples := Samples{Rate: int(info.SampleRate), Channels: int(info.NChannels)}
+	if info.NSamples > 0 && info.NSamples < 1<<32 {
+		samples.Data = make([]float32, 0, int(info.NSamples)*samples.Channels)
+	}
 	scale := float32(math.Ldexp(1, 1-int(info.BitsPerSample)))
 	for ctx.Err() == nil {
 		frame, err := stream.ParseNext()
@@ -161,12 +173,18 @@ func readFLAC(ctx context.Context, path string) (Samples, error) {
 		if len(frame.Subframes) != samples.Channels {
 			return Samples{}, fmt.Errorf("FLAC channel count changes between frames")
 		}
-		for index := range frame.Subframes[0].Samples {
-			for _, channel := range frame.Subframes {
-				if len(channel.Samples) <= index {
-					return Samples{}, fmt.Errorf("misaligned FLAC channels")
-				}
-				samples.Data = append(samples.Data, float32(channel.Samples[index])*scale)
+		count := len(frame.Subframes[0].Samples)
+		for _, channel := range frame.Subframes {
+			if len(channel.Samples) < count {
+				return Samples{}, fmt.Errorf("misaligned FLAC channels")
+			}
+		}
+		offset := len(samples.Data)
+		samples.Data = slices.Grow(samples.Data, count*samples.Channels)[:offset+count*samples.Channels]
+		for channel, subframe := range frame.Subframes {
+			out := samples.Data[offset+channel:]
+			for index, value := range subframe.Samples[:count] {
+				out[index*samples.Channels] = float32(value) * scale
 			}
 		}
 	}

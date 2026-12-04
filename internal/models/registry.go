@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -139,8 +140,12 @@ func ensure(ctx context.Context, dir string, spec File, gated bool, received *at
 		return Weight{}, errors.New("model file is missing a valid SHA-256 pin")
 	}
 	path := filepath.Join(dir, spec.Name)
+	if hash, ok := verifiedBefore(path, spec); ok {
+		return Weight{Path: path, SHA256: hash}, nil
+	}
 	hash, err := verify(ctx, path, spec)
 	if err == nil {
+		rememberVerified(path, hash)
 		return Weight{Path: path, SHA256: hash}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errWeightMismatch) {
@@ -203,7 +208,54 @@ func ensure(ctx context.Context, dir string, spec File, gated bool, received *at
 			return Weight{}, err
 		}
 	}
+	rememberVerified(path, hash)
 	return Weight{Path: path, SHA256: hash}, nil
+}
+
+// A verified weight records its size and modification time next to it, so the next run
+// (and every region re-run) skips hashing 2 GB of weights again. Any change to the file,
+// or a record for another pin, hashes it in full as before.
+type verifiedRecord struct {
+	Size    int64  `json:"size"`
+	ModTime int64  `json:"mod_time_ns"`
+	SHA256  string `json:"sha256"`
+}
+
+func verifiedPath(path string) string {
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".verified.json")
+}
+
+func verifiedBefore(path string, spec File) (string, bool) {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	data, err := os.ReadFile(verifiedPath(path))
+	if err != nil {
+		return "", false
+	}
+	var record verifiedRecord
+	if json.Unmarshal(data, &record) != nil || record.Size != info.Size() || record.ModTime != info.ModTime().UnixNano() ||
+		!strings.EqualFold(record.SHA256, spec.SHA256) || (spec.Size > 0 && spec.Size != record.Size) {
+		return "", false
+	}
+	return strings.ToLower(record.SHA256), true
+}
+
+func rememberVerified(path, hash string) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	data, err := json.Marshal(verifiedRecord{Size: info.Size(), ModTime: info.ModTime().UnixNano(), SHA256: hash})
+	if err != nil {
+		return
+	}
+	record := verifiedPath(path)
+	temp := fmt.Sprintf("%s.%d.tmp", record, os.Getpid())
+	if os.WriteFile(temp, data, 0o644) != nil || os.Rename(temp, record) != nil {
+		os.Remove(temp)
+	}
 }
 
 func verify(ctx context.Context, path string, spec File) (string, error) {

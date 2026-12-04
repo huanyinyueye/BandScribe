@@ -43,7 +43,7 @@ func searchScoreCatalog(r *http.Request) (any, error) {
 	}
 	query.Query = strings.TrimSpace(query.Query)
 	if query.Query == "" || utf8.RuneCountInString(query.Query) > 120 {
-		return nil, apiError(http.StatusBadRequest, "請輸入 1 到 120 個字來找譜。")
+		return nil, apiError(http.StatusBadRequest, "api.catalogQueryLength")
 	}
 	params := url.Values{"searchingfor": {mutopiaSearchTerm(query.Query)}}
 	document, err := catalogDocument(r.Context(), "/cgibin/make-table.cgi?"+params.Encode())
@@ -108,7 +108,7 @@ func downloadCatalogPDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if selection.ID <= 0 {
-		writeError(w, apiError(http.StatusBadRequest, "請從搜尋結果選擇樂譜。"))
+		writeError(w, apiError(http.StatusBadRequest, "api.catalogPickResult"))
 		return
 	}
 	document, err := catalogDocument(r.Context(), "/cgibin/piece-info.cgi?id="+strconv.Itoa(selection.ID))
@@ -118,7 +118,7 @@ func downloadCatalogPDF(w http.ResponseWriter, r *http.Request) {
 	}
 	pdf := catalogPDFURL(document)
 	if pdf == nil {
-		writeError(w, apiError(http.StatusNotFound, "譜庫沒有提供這份樂譜的 PDF。"))
+		writeError(w, apiError(http.StatusNotFound, "api.catalogNoPdf"))
 		return
 	}
 	data, err := fetchCatalog(r.Context(), pdf.String(), maxPDFBytes)
@@ -127,7 +127,7 @@ func downloadCatalogPDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !bytes.HasPrefix(data, []byte("%PDF-")) {
-		writeError(w, apiError(http.StatusBadGateway, "譜庫傳回的檔案不是有效的 PDF。"))
+		writeError(w, apiError(http.StatusBadGateway, "api.catalogBadPdf"))
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
@@ -165,15 +165,15 @@ func fetchCatalog(ctx context.Context, address string, limit int64) ([]byte, err
 	}
 	response, err := catalogHTTP.Do(request)
 	if err != nil {
-		return nil, apiError(http.StatusBadGateway, "目前無法連上 Mutopia 譜庫，請稍後再試。")
+		return nil, apiError(http.StatusBadGateway, "api.catalogOffline")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, apiError(http.StatusBadGateway, "Mutopia 譜庫目前無法提供這份內容。")
+		return nil, apiError(http.StatusBadGateway, "api.catalogUnavailable")
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil || int64(len(data)) > limit {
-		return nil, apiError(http.StatusBadGateway, "從譜庫收到的內容不完整或超過大小上限。")
+		return nil, apiError(http.StatusBadGateway, "api.catalogIncomplete")
 	}
 	return data, nil
 }

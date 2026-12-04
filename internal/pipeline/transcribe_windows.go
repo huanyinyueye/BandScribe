@@ -1,10 +1,12 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"bandscribe/internal/audio"
@@ -54,13 +56,7 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 	for _, id := range backends {
 		total += cost(id)
 	}
-	for _, id := range backends {
-		share := cost(id) / total
-		start := before
-		before += share
-		if err := run.ctx.Err(); err != nil {
-			return input, err
-		}
+	jobsFor := func(id string) []audiocpp.TranscriptionJob {
 		jobs := []audiocpp.TranscriptionJob{}
 		if slices.Contains(cfg.PitchedBackends, id) {
 			for _, family := range input.Pitched {
@@ -73,6 +69,18 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 		if cfg.MixVote != nil && id == *cfg.MixVote {
 			jobs = append(jobs, audiocpp.TranscriptionJob{Audio: mix, Family: "mix"})
 		}
+		return jobs
+	}
+	ahead, wait := run.inferONNXAhead(backends, jobsFor)
+	defer wait()
+	for _, id := range backends {
+		share := cost(id) / total
+		start := before
+		before += share
+		if err := run.ctx.Err(); err != nil {
+			return input, err
+		}
+		jobs := jobsFor(id)
 		if len(jobs) == 0 {
 			continue
 		}
@@ -81,7 +89,18 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 		}
 		progress(0, "transcribing with "+id)
 		started := time.Now()
-		results, last, err := run.transcribeBackend(id, jobs, progress)
+		var results [][]transcription.Note
+		var last map[string]any
+		var err error
+		if result, ok := ahead[id]; ok {
+			outcome := <-result
+			results, last, err = outcome.notes, outcome.last, outcome.err
+			if err == nil {
+				run.model(id, outcome.sha, nil)
+			}
+		} else {
+			results, last, err = run.transcribeBackend(id, jobs, progress)
+		}
 		if err != nil {
 			if run.ctx.Err() != nil {
 				return input, run.ctx.Err()
@@ -126,6 +145,56 @@ func (run *run) transcribeBackend(id string, jobs []audiocpp.TranscriptionJob, p
 		return notes, last, err
 	}
 
+	results, last, sha, err := run.inferONNX(id, weights, jobs, progress)
+	if err != nil {
+		return nil, nil, err
+	}
+	run.model(id, sha, nil)
+	return results, last, nil
+}
+
+type onnxOutcome struct {
+	notes [][]transcription.Note
+	last  map[string]any
+	sha   string
+	err   error
+}
+
+// inferONNXAhead starts the CPU (ONNX) transcribers while MuScriptor runs on the GPU, one after
+// another in the background, so they cost no wall time. The caller takes each result in the usual
+// backend order and does the manifest and file writes itself, so the output is the same as running
+// them in turn. On the CPU MuScriptor already uses every core, so nothing starts early.
+func (run *run) inferONNXAhead(backends []string, jobsFor func(string) []audiocpp.TranscriptionJob) (map[string]chan onnxOutcome, func()) {
+	ahead := map[string]chan onnxOutcome{}
+	if !slices.Contains(backends, audiocpp.MuScriptor) || run.audioCPP.PreferredDevice().Backend != "cuda" {
+		return ahead, func() {}
+	}
+	var order []string
+	for _, id := range backends {
+		if (id == "basic_pitch" || id == "adtof") && len(jobsFor(id)) > 0 {
+			ahead[id] = make(chan onnxOutcome, 1)
+			order = append(order, id)
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		quiet := func(float64, string) {}
+		for _, id := range order {
+			var outcome onnxOutcome
+			weights, err := run.registry.Ensure(run.ctx, id)
+			if err == nil {
+				outcome.notes, outcome.last, outcome.sha, err = run.inferONNX(id, weights, jobsFor(id), quiet)
+			}
+			outcome.err = err
+			ahead[id] <- outcome
+		}
+	}()
+	return ahead, func() { <-done }
+}
+
+func (run *run) inferONNX(id string, weights map[string]models.Weight, jobs []audiocpp.TranscriptionJob,
+	progress func(float64, string)) ([][]transcription.Note, map[string]any, string, error) {
 	var weight models.Weight
 	switch id {
 	case "basic_pitch":
@@ -133,11 +202,11 @@ func (run *run) transcribeBackend(id string, jobs []audiocpp.TranscriptionJob, p
 	case "adtof":
 		weight = weights["adtof_frame_rnn.onnx"]
 	default:
-		return nil, nil, fmt.Errorf("unsupported transcriber %q", id)
+		return nil, nil, "", fmt.Errorf("unsupported transcriber %q", id)
 	}
 	session, err := run.onnx.Session(weight.Path, false)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	defer session.Close()
 	results := make([][]transcription.Note, len(jobs))
@@ -149,22 +218,21 @@ func (run *run) transcribeBackend(id string, jobs []audiocpp.TranscriptionJob, p
 			const rate = 22050
 			samples, err := run.dsp.Resample(mono, 1, job.Audio.Rate, rate, dsp.ResampleHQ)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, "", err
 			}
 			length := int((int64(len(mono))*rate + int64(job.Audio.Rate) - 1) / int64(job.Audio.Rate))
 			results[index], err = session.BasicPitch(run.ctx, samples, length, job.Family)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, "", err
 			}
 		} else {
 			results[index], err = session.ADTOF(run.ctx, mono)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, "", err
 			}
 		}
 	}
-	run.model(id, weight.SHA256, nil)
-	return results, map[string]any{"device": "cpu (onnxruntime)", "peak_vram_gb": 0, "oom_retries": 0, "seconds": elapsed(started)}, nil
+	return results, map[string]any{"device": "cpu (onnxruntime)", "peak_vram_gb": 0, "oom_retries": 0, "seconds": elapsed(started)}, weight.SHA256, nil
 }
 
 func (run *run) transcribeMuScriptor(dir string, jobs []audiocpp.TranscriptionJob, progress func(float64, string)) ([][]transcription.Note, map[string]any, error) {
@@ -177,13 +245,22 @@ func (run *run) transcribeMuScriptor(dir string, jobs []audiocpp.TranscriptionJo
 			continue
 		}
 		for _, semitones := range ensemble.Shifts {
-			signal, err := run.shift(job.Audio, semitones)
-			if err != nil {
-				return nil, nil, err
-			}
 			shifted = append(shifted, shiftedJob{index, semitones})
-			all = append(all, audiocpp.TranscriptionJob{Audio: signal, Family: job.Family})
 		}
+	}
+	// Each shift of each channel is independent (about 3 s for a 5-minute stem), so they run together.
+	signals := make([]audio.Samples, len(shifted))
+	errs := make([]error, len(shifted))
+	var group sync.WaitGroup
+	for index, job := range shifted {
+		group.Go(func() { signals[index], errs[index] = run.shift(jobs[job.original].Audio, job.shift) })
+	}
+	group.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, nil, err
+	}
+	for index, job := range shifted {
+		all = append(all, audiocpp.TranscriptionJob{Audio: signals[index], Family: jobs[job.original].Family})
 	}
 	started := time.Now()
 	notes, metrics, err := run.audioCPP.TranscribeMuScriptor(run.ctx, dir,
@@ -222,21 +299,29 @@ func (run *run) transcribeMuScriptor(dir string, jobs []audiocpp.TranscriptionJo
 
 func (run *run) shift(samples audio.Samples, semitones int) (audio.Samples, error) {
 	output := audio.Samples{Rate: samples.Rate, Channels: samples.Channels, Data: make([]float32, len(samples.Data))}
-	channel := make([]float32, samples.Frames())
+	errs := make([]error, samples.Channels)
+	var group sync.WaitGroup
 	for index := range samples.Channels {
-		if err := run.ctx.Err(); err != nil {
-			return audio.Samples{}, err
-		}
-		for frame := range channel {
-			channel[frame] = samples.Data[frame*samples.Channels+index]
-		}
-		shifted, err := run.dsp.PitchShift(channel, samples.Rate, semitones)
-		if err != nil {
-			return audio.Samples{}, err
-		}
-		for frame, value := range shifted {
-			output.Data[frame*samples.Channels+index] = value
-		}
+		group.Go(func() {
+			if errs[index] = run.ctx.Err(); errs[index] != nil {
+				return
+			}
+			channel := make([]float32, samples.Frames())
+			for frame := range channel {
+				channel[frame] = samples.Data[frame*samples.Channels+index]
+			}
+			shifted, err := run.dsp.PitchShift(channel, samples.Rate, semitones)
+			if errs[index] = err; err != nil {
+				return
+			}
+			for frame, value := range shifted {
+				output.Data[frame*samples.Channels+index] = value
+			}
+		})
+	}
+	group.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return audio.Samples{}, err
 	}
 	return output, nil
 }

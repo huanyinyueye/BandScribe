@@ -185,7 +185,7 @@ func (queue *jobQueue) run(rt *pipeline.Runtime, edits *sync.Mutex, item *job) {
 	}
 	if err == nil && previousScore && config.StemsOnly {
 		// Its stems are already cached with the score; a stems-only run would replace the score with nothing.
-		err = apiError(http.StatusConflict, "這首歌已經有譜，不用先分軌。")
+		err = apiError(http.StatusConflict, "api.songHasScore")
 	}
 	if err == nil && previousScore {
 		staged, stageErr := stageRun(item.dir, item.out, config.ReuseCache)
@@ -286,7 +286,7 @@ func (queue *jobQueue) enqueue(id, dir, source string, config pipeline.Config, r
 			return nil, apiError(http.StatusConflict, unavailableBatchScore)
 		}
 		if reuseOnly {
-			return nil, apiError(http.StatusPreconditionFailed, "這份專案需要重新轉譜。")
+			return nil, apiError(http.StatusPreconditionFailed, "api.needsRetranscribe")
 		}
 	}
 	var random [6]byte

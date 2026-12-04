@@ -1,0 +1,7 @@
+home: 16 elements, 0 CJK
+instruments: 35 elements, 0 CJK
+models: 37 elements, 0 CJK
+settings: 73 elements, 0 CJK
+song-review: 16 elements, 0 CJK
+export: 41 elements, 0 CJK
+instruments-expanded: 42 elements, 0 CJK

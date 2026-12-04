@@ -15,7 +15,7 @@
 
 - `internal/audiocpp` finds the runtime (`BANDSCRIBE_AUDIOCPP`, `audiocpp/`, then `.cache/audiocpp-runtime/`), lists devices and runs the CLI. The CLI prints full results on stdout: always send stdout to a file during manual runs.
 - `internal/pipeline` dispatches inference from the model IDs in `bandscribe/models/defaults.yaml`. `internal/models` verifies the downloads and prepares weights for first use. Static model structure and conversion plans live under `bandscribe/models/`.
-- `scripts/package_app.ps1` stages the Go desktop and CLI, WebView assets, FFmpeg and the native inference runtimes. Keep the 7z archive under 1 GB. Verify it from a fresh extraction with an empty model cache and a system-only PATH.
+- `scripts/package_app.ps1 -Flavor gpu|cpu` stages the Go desktop and CLI, WebView assets, FFmpeg and the native inference runtimes. Limits: GPU 7z < 300 MB, CPU 7z < 100 MB. Never bundle cuBLAS: the GPU CLI delay-loads it and `internal/audiocpp/cublas_windows.go` downloads NVIDIA's archive on first GPU use. FFmpeg is the small static build from `native/ffmpeg/build.ps1` (WSL); add a codec, muxer or filter there before using it from Go. Verify each flavor from a fresh extraction with an empty model cache and a system-only PATH.
 
 ## Layout
 

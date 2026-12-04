@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BandScribe 精簡介面</title>
+<style>
+:root{--bg:#f7f5fb;--s1:#ffffff;--s2:#f0ecf8;--s3:#e6e0f3;--line:#ddd6ea;--tx:#1c1a22;--mu:#6b6578;--fa:#9b95a8;--pc:#7c4dff;--pcs:#a77bff;--onpc:#fff;--pcc:#ece3ff;--ok:#2e8b57;--warn:#c96a00;--paper:#fffdf8}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141218;--s1:#1d1b22;--s2:#25222c;--s3:#2f2b38;--line:#3a3545;--tx:#ece8f3;--mu:#a49db2;--fa:#776f85;--pc:#a77bff;--pcs:#c4a6ff;--onpc:#1b0d3a;--pcc:#3a2d5c;--ok:#6fd49a;--warn:#ffad4d;--paper:#f6f3ec}}
+:root[data-theme=dark]{--bg:#141218;--s1:#1d1b22;--s2:#25222c;--s3:#2f2b38;--line:#3a3545;--tx:#ece8f3;--mu:#a49db2;--fa:#776f85;--pc:#a77bff;--pcs:#c4a6ff;--onpc:#1b0d3a;--pcc:#3a2d5c;--ok:#6fd49a;--warn:#ffad4d;--paper:#f6f3ec}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 "Segoe UI","Microsoft JhengHei UI",sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 16px 80px}
+h1{font-size:26px;margin:0 0 6px}
+h2{font-size:20px;margin:0}
+.lead{color:var(--mu);margin:0 0 18px;max-width:820px}
+.top{display:flex;gap:10px;align-items:center;margin:14px 0 22px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--s1);color:var(--tx);border-radius:999px;padding:7px 14px;font:inherit;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.btn.primary{background:var(--pc);border-color:var(--pc);color:var(--onpc)}
+.btn.on{background:var(--pcc);border-color:var(--pc)}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:22px;padding:20px;margin:0 0 26px}
+.card-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}
+.num{font-weight:700;color:var(--pc);font-size:20px}
+.desc{color:var(--mu);margin:2px 0 14px}
+.desc li{margin:2px 0}
+.shots{display:grid;grid-template-columns:1fr;gap:16px}
+.verdict{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.verdict textarea{flex:1 1 320px;min-height:40px;border:1px solid var(--line);border-radius:12px;background:var(--s2);color:var(--tx);padding:8px 10px;font:inherit}
+.known{border-left:3px solid var(--warn);padding:2px 0 2px 10px;color:var(--mu);margin:10px 0 0;font-size:13px}
+.audit{columns:2 380px;gap:28px;color:var(--mu);font-size:13.5px}
+.audit li{break-inside:avoid;margin:0 0 6px}
+.audit b{color:var(--tx)}
+
+/* ---------- app mock ---------- */
+.app{--w:1180px;position:relative;width:100%;aspect-ratio:16/9.4;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--bg);font-size:12.5px;display:flex;flex-direction:column}
+.cap{font-size:12px;color:var(--fa);margin:6px 2px 0;display:flex;gap:6px;align-items:center}
+.bar{display:flex;align-items:center;gap:4px;padding:6px 10px;background:var(--s1);border-bottom:1px solid var(--line);min-height:44px}
+.ib{width:32px;height:32px;border-radius:10px;display:inline-grid;place-items:center;color:var(--mu);position:relative}
+.ib.on{background:var(--pcc);color:var(--pc)}
+.ib.play{width:38px;height:38px;border-radius:50%;background:var(--pc);color:var(--onpc)}
+.ib.play svg{fill:currentColor}
+.sep{width:1px;height:22px;background:var(--line);margin:0 6px}
+.sp{flex:1}
+.logo{width:30px;height:30px;border-radius:9px;display:block}
+.song{display:flex;align-items:center;gap:6px;font-weight:600;margin:0 6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--warn);display:inline-block}
+.saved{color:var(--ok)}
+.mono{font-variant-numeric:tabular-nums;color:var(--mu)}
+.exp{display:inline-flex;align-items:center;gap:6px;background:var(--pc);color:var(--onpc);border-radius:999px;padding:6px 12px 6px 10px;font-weight:600}
+.body{flex:1;display:flex;min-height:0}
+.rail{width:150px;background:var(--s1);border-right:1px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:4px}
+.rail.thin{width:46px;align-items:center}
+.trk{display:flex;align-items:center;gap:7px;padding:5px 6px;border-radius:9px;color:var(--mu)}
+.trk.sel{background:var(--pcc);color:var(--tx)}
+.trk i{width:9px;height:9px;border-radius:3px;flex:none}
+.trk .vol{flex:1;height:3px;border-radius:2px;background:var(--s3);position:relative}
+.trk .vol:after{content:"";position:absolute;left:0;top:0;bottom:0;width:70%;border-radius:2px;background:currentColor;opacity:.6}
+.stage{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--s2)}
+.wave{height:34px;background:var(--s1);border-bottom:1px solid var(--line);position:relative;overflow:hidden}
+.wave svg{width:100%;height:100%}
+.paper{flex:1;margin:10px 14px 0;background:var(--paper);border-radius:8px 8px 0 0;position:relative;overflow:hidden}
+.paper svg{width:100%;height:100%}
+.roll{height:74px;background:var(--s1);border-top:1px solid var(--line);position:relative;overflow:hidden}
+.roll svg{width:100%;height:100%}
+.insp{width:230px;background:var(--s1);border-left:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:9px}
+.insp .row{display:flex;gap:6px;align-items:center}
+.fld{flex:1;border:1px solid var(--line);border-radius:10px;padding:5px 8px;color:var(--mu)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg span{padding:4px 10px;display:inline-flex;gap:5px;align-items:center;color:var(--mu)}
+.seg span.on{background:var(--pcc);color:var(--tx)}
+.menu{position:absolute;background:var(--s1);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(20,10,40,.18);padding:6px;min-width:210px;z-index:3}
+.mi{display:flex;align-items:center;gap:9px;padding:6px 9px;border-radius:9px}
+.mi.h{background:var(--s2)}
+.mi small{margin-left:auto;color:var(--fa)}
+.mi.sub{color:var(--mu)}
+.mhr{height:1px;background:var(--line);margin:4px 6px}
+.sw{margin-left:auto;width:28px;height:16px;border-radius:9px;background:var(--pc);position:relative}
+.sw:after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--onpc)}
+.sw.off{background:var(--s3)}.sw.off:after{right:auto;left:2px;background:var(--fa)}
+.float{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;background:var(--s1);border:1px solid var(--line);border-radius:999px;box-shadow:0 8px 24px rgba(20,10,40,.15);display:flex;align-items:center;gap:4px;padding:5px 10px}
+.ctx{position:absolute;background:var(--s1);border:1px solid var(--pc);border-radius:12px;box-shadow:0 8px 22px rgba(20,10,40,.18);display:flex;gap:2px;padding:4px;z-index:2}
+.dock{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:var(--s1);border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;gap:2px;padding:5px;box-shadow:0 6px 18px rgba(20,10,40,.12)}
+.nrail{width:62px;background:var(--bg);display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0}
+.nrail .ib{width:40px;height:32px;border-radius:12px}
+.home{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px}
+.drop{width:min(620px,90%);border:2px dashed var(--line);border-radius:26px;padding:34px 20px;display:flex;flex-direction:column;align-items:center;gap:12px;background:var(--s1)}
+.drop .big{width:72px;height:72px;border-radius:50%;background:var(--pcc);color:var(--pc);display:grid;place-items:center}
+.drop .big svg{width:34px;height:34px}
+.recent{width:min(620px,90%);display:flex;flex-direction:column;gap:6px}
+.ritem{display:flex;align-items:center;gap:10px;background:var(--s1);border-radius:14px;padding:8px 10px}
+.ritem .th{width:30px;height:30px;border-radius:9px;background:var(--pcc);color:var(--pc);display:grid;place-items:center}
+.tiles{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.tile{width:120px;background:var(--s1);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.tile .th{height:52px;border-radius:10px;background:var(--pcc);display:grid;place-items:center;color:var(--pc)}
+.ring{width:20px;height:20px}
+.mode{display:inline-flex;background:var(--s2);border-radius:999px;padding:3px}
+.mode span{padding:4px 14px;border-radius:999px;display:inline-flex;gap:6px;align-items:center;color:var(--mu)}
+.mode span.on{background:var(--s1);color:var(--tx);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+@media (max-width:760px){.app{aspect-ratio:auto;height:560px}.insp,.rail{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+<defs>
+<symbol id="play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></symbol>
+<symbol id="fwd" viewBox="0 0 24 24"><path d="M18 5v14M6 6l9 6-9 6z"/></symbol>
+<symbol id="loop" viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3"/></symbol>
+<symbol id="metro" viewBox="0 0 24 24"><path d="M9 3h6l4 18H5zM12 17l5-9"/></symbol>
+<symbol id="undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+<symbol id="redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+<symbol id="save" viewBox="0 0 24 24"><path d="M5 3h11l4 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 3v5h7V3M7 21v-7h10v7"/></symbol>
+<symbol id="dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+<symbol id="align" viewBox="0 0 24 24"><path d="M12 3v18M5 8h4M15 8h4M3 16h6M15 16h6"/></symbol>
+<symbol id="songi" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+<symbol id="mark" viewBox="0 0 24 24"><path d="M4 18c3-8 6-8 8-4s5 4 8-4"/></symbol>
+<symbol id="practice" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></symbol>
+<symbol id="roll" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 8h5M9 12h7M5 16h4M13 16h5"/></symbol>
+<symbol id="wave" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2M21 12h0"/></symbol>
+<symbol id="stems" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><path d="M8 5v4M14 10v4M10 15v4"/></symbol>
+<symbol id="lane" viewBox="0 0 24 24"><path d="M3 6h18M3 18h18"/><path d="M5 12c2-3 4-3 6 0s4 3 6 0 3-2 4-1"/></symbol>
+<symbol id="warn" viewBox="0 0 24 24"><path d="M12 3 2 21h20zM12 10v5M12 18v.01"/></symbol>
+<symbol id="music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+<symbol id="upload" viewBox="0 0 24 24"><path d="M12 20V8M7 13l5-5 5 5M5 4h14"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
+<symbol id="queue" viewBox="0 0 24 24"><path d="M4 6h12M4 12h12M4 18h8M17 15l3 3-3 3"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1c.6.5 1.3.9 2 1.2L10 21h4l.5-2.6c.7-.3 1.4-.7 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></symbol>
+<symbol id="sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+<symbol id="chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+<symbol id="guitar" viewBox="0 0 24 24"><path d="m14 10 6-6M18 2l4 4"/><circle cx="8" cy="16" r="5"/><circle cx="8" cy="16" r="1.5"/></symbol>
+<symbol id="pdf" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/><path d="M8.5 15h1.5a1.2 1.2 0 0 0 0-2.4H8.5V17M13 12.6V17h1a2 2 0 0 0 2-2.2 2 2 0 0 0-2-2.2z"/></symbol>
+<symbol id="gp" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M3 13h18M8 16v-2M14 12v-2"/></symbol>
+<symbol id="midi" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v8M12 5v8M16 5v8"/></symbol>
+<symbol id="xml" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/></symbol>
+<symbol id="head" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="6" rx="2"/><rect x="16" y="14" width="5" height="6" rx="2"/></symbol>
+<symbol id="part" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M9 11h6M9 15h3"/></symbol>
+<symbol id="box" viewBox="0 0 24 24"><path d="m3 7 9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+<symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+<symbol id="eighth" viewBox="0 0 24 24"><path d="M10 18V5c3 1 5 3 5 6"/><circle cx="7.5" cy="18" r="2.5"/></symbol>
+<symbol id="tool" viewBox="0 0 24 24"><path d="M14 6a4 4 0 0 0 5 5l-9 9a2 2 0 0 1-3-3z"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></symbol>
+<symbol id="sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+<!-- fake score -->
+<symbol id="staff" viewBox="0 0 900 300" preserveAspectRatio="none">
+  <g stroke="#2a2830" stroke-width="1" fill="none">
+    <path d="M30 40h840M30 50h840M30 60h840M30 70h840M30 80h840"/>
+    <path d="M30 110h840M30 120h840M30 130h840M30 140h840M30 150h840M30 160h840"/>
+    <path d="M30 40v120M240 40v120M450 40v120M660 40v120M870 40v120"/>
+    <path d="M30 200h840M30 210h840M30 220h840M30 230h840M30 240h840"/>
+    <path d="M30 200v40M240 200v40M450 200v40M660 200v40M870 200v40"/>
+  </g>
+  <g fill="#2a2830">
+    <ellipse cx="80" cy="65" rx="5" ry="4"/><ellipse cx="120" cy="60" rx="5" ry="4"/><ellipse cx="160" cy="55" rx="5" ry="4"/><ellipse cx="200" cy="60" rx="5" ry="4"/>
+    <ellipse cx="290" cy="70" rx="5" ry="4"/><ellipse cx="330" cy="65" rx="5" ry="4"/><ellipse cx="370" cy="50" rx="5" ry="4" fill="#c96a00"/><ellipse cx="410" cy="55" rx="5" ry="4"/>
+    <ellipse cx="500" cy="60" rx="5" ry="4"/><ellipse cx="540" cy="55" rx="5" ry="4"/><ellipse cx="580" cy="45" rx="5" ry="4"/><ellipse cx="620" cy="50" rx="5" ry="4"/>
+    <ellipse cx="710" cy="65" rx="5" ry="4"/><ellipse cx="750" cy="60" rx="5" ry="4" fill="#c96a00"/><ellipse cx="790" cy="70" rx="5" ry="4"/><ellipse cx="830" cy="65" rx="5" ry="4"/>
+    <g font-size="10" font-family="Segoe UI"><text x="76" y="133">5</text><text x="116" y="123">7</text><text x="156" y="123">8</text><text x="196" y="133">7</text><text x="286" y="143">5</text><text x="326" y="133">7</text><text x="366" y="113" fill="#c96a00">10</text><text x="406" y="123">8</text><text x="496" y="133">7</text><text x="536" y="123">8</text><text x="576" y="113">10</text><text x="616" y="123">8</text><text x="706" y="143">5</text><text x="746" y="133" fill="#c96a00">7</text><text x="786" y="153">3</text><text x="826" y="143">5</text></g>
+    <ellipse cx="90" cy="225" rx="5" ry="4"/><ellipse cx="170" cy="215" rx="5" ry="4"/><ellipse cx="300" cy="225" rx="5" ry="4"/><ellipse cx="380" cy="215" rx="5" ry="4"/><ellipse cx="510" cy="225" rx="5" ry="4"/><ellipse cx="590" cy="215" rx="5" ry="4"/><ellipse cx="720" cy="225" rx="5" ry="4"/><ellipse cx="800" cy="215" rx="5" ry="4"/>
+  </g>
+  <path d="M30 6h0" stroke="none"/>
+</symbol>
+<symbol id="wavef" viewBox="0 0 600 30" preserveAspectRatio="none"><path fill="#a77bff" opacity=".55" d="M0 15 L0 13 5 10 10 12 15 8 20 11 25 6 30 12 35 9 40 4 45 11 50 7 55 10 60 5 65 12 70 8 75 3 80 10 85 6 90 9 95 4 100 12 105 7 110 9 115 5 120 11 125 6 130 10 135 3 140 9 145 7 150 11 155 4 160 10 165 6 170 8 175 2 180 10 185 5 190 9 195 6 200 12 205 4 210 8 215 6 220 11 225 3 230 9 235 6 240 10 245 5 250 12 255 7 260 9 265 3 270 11 275 6 280 8 285 4 290 10 295 6 300 12 305 5 310 9 315 3 320 11 325 6 330 8 335 4 340 10 345 7 350 12 355 5 360 9 365 3 370 10 375 6 380 8 385 4 390 11 395 7 400 9 405 3 410 12 415 6 420 8 425 5 430 10 435 4 440 9 445 6 450 11 455 3 460 8 465 7 470 10 475 5 480 12 485 6 490 9 495 4 500 11 505 6 510 8 515 3 520 10 525 7 530 9 535 5 540 12 545 6 550 8 555 4 560 10 565 7 570 11 575 5 580 9 585 8 590 12 595 13 600 15 595 17 590 18 585 22 580 21 575 25 570 19 565 23 560 20 555 26 550 22 545 24 540 18 535 25 530 21 525 23 520 20 515 27 510 22 505 24 500 19 495 26 490 21 485 24 480 18 475 25 470 20 465 23 460 22 455 27 450 19 445 24 440 21 435 26 430 20 425 25 420 22 415 24 410 18 405 27 400 21 395 23 390 19 385 26 380 22 375 24 370 20 365 27 360 21 355 25 350 18 345 23 340 20 335 26 330 22 325 24 320 19 315 27 310 21 305 25 300 18 295 24 290 20 285 26 280 22 275 24 270 19 265 27 260 21 255 23 250 18 245 25 240 20 235 24 230 21 225 27 220 19 215 24 210 22 205 26 200 18 195 24 190 21 185 25 180 20 175 28 170 22 165 24 160 20 155 26 150 19 145 23 140 21 135 27 130 20 125 24 120 19 115 25 110 21 105 23 100 18 95 26 90 21 85 24 80 20 75 27 70 22 65 18 60 25 55 20 50 23 45 19 40 26 35 21 30 18 25 24 20 19 15 22 10 18 5 20 0 17Z"/></symbol>
+<symbol id="rollf" viewBox="0 0 600 70" preserveAspectRatio="none"><g opacity=".85"><rect x="10" y="40" width="30" height="5" rx="2" fill="#e9b949"/><rect x="45" y="34" width="22" height="5" rx="2" fill="#e9b949"/><rect x="70" y="28" width="40" height="5" rx="2" fill="#e9b949"/><rect x="120" y="36" width="25" height="5" rx="2" fill="#e9b949"/><rect x="150" y="22" width="35" height="5" rx="2" fill="#e9b949"/><rect x="195" y="30" width="20" height="5" rx="2" fill="#e9b949"/><rect x="220" y="18" width="45" height="5" rx="2" fill="#c96a00"/><rect x="275" y="26" width="30" height="5" rx="2" fill="#e9b949"/><rect x="310" y="34" width="25" height="5" rx="2" fill="#e9b949"/><rect x="340" y="40" width="40" height="5" rx="2" fill="#e9b949"/><rect x="390" y="28" width="22" height="5" rx="2" fill="#e9b949"/><rect x="420" y="20" width="35" height="5" rx="2" fill="#e9b949"/><rect x="465" y="30" width="28" height="5" rx="2" fill="#e9b949"/><rect x="500" y="38" width="40" height="5" rx="2" fill="#e9b949"/><rect x="550" y="26" width="30" height="5" rx="2" fill="#e9b949"/><rect x="10" y="58" width="60" height="5" rx="2" fill="#7f8cff"/><rect x="80" y="54" width="60" height="5" rx="2" fill="#7f8cff"/><rect x="150" y="58" width="60" height="5" rx="2" fill="#7f8cff"/><rect x="220" y="54" width="60" height="5" rx="2" fill="#7f8cff"/><rect x="290" y="58" width="60" height="5" rx="2" fill="#7f8cff"/><rect x="360" y="54" width="60" height="5" rx="2" fill="#7f8cff"/><rect x="430" y="58" width="60" height="5" rx="2" fill="#7f8cff"/><rect x="500" y="54" width="60" height="5" rx="2" fill="#7f8cff"/></g><path d="M230 0v70" stroke="#7c4dff" stroke-width="2"/></symbol>
+</defs>
+</svg>
+
+<div class="wrap">
+  <h1>BandScribe 精簡介面：三個方向</h1>
+  <p class="lead">主線只有一條：拖進音檔 → 轉譜 → 看譜改錯 → 儲存 → 匯出。三個方向的功能完全相同（沒有刪功能），差在工具放在哪裡。每個方向都有首頁、審譜畫面、匯出選單和顯示選單。挑一個，或寫「A 的首頁＋B 的審譜」這樣的組合。</p>
+  <div class="top">
+    <button class="btn" id="theme"><svg class="i"><use href="#sun"/></svg>切換亮／暗</button>
+    <button class="btn primary" id="copy"><svg class="i"><use href="#check"/></svg>複製回饋</button>
+    <span id="copied" class="mono"></span>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><span class="num">0</span><h2>三個方向共通的改動</h2></div>
+    <ul class="audit">
+      <li><b>像 Word 一樣存檔：</b>改音直接改在譜上。頂端一個儲存鍵（Ctrl+S），旁邊用一個點表示「有未儲存的修改」、一個勾表示「已儲存」。拿掉「儲存小節」→「匯出修正版 .gp」兩段式，也拿掉「轉譜結果／修正版」的切換（原始轉譜收進版本選單，需要時才看）。</li>
+      <li><b>一個匯出鍵：</b>PDF、Guitar Pro、GP5、MIDI、MusicXML、伴奏音檔、分譜、貢獻包都在同一個選單。匯出的一定是畫面上這份譜；有未儲存的修改時，按匯出會先存檔。原本分散在「匯出」頁、審譜「匯出」面板、改音面板底部的三處合成一處。</li>
+      <li><b>一個顯示選單：</b>鋼琴捲簾、時間軸波形、分軌波形、旋律／奏法列、練習工具、低信心標記，都用開關控制，預設全開，記在這台電腦。譜表（標準／TAB／簡譜）和縮放也在這裡。</li>
+      <li><b>文字換成圖示：</b>瀏覽器版頂部 10 個文字分頁改成圖示列；首頁的「第一次轉譜」三步驟說明、副標題、PDF 匯入按鈕收進 ⓘ 和搜尋鍵；樂器與模型頁的長段說明收進 ⓘ。</li>
+      <li><b>轉譜用預設值直接開始：</b>拖進檔案就開始轉譜。進階設定（模型、樂器、靈敏度）收在齒輪裡，不打開就用預設值。</li>
+      <li><b>先畫外框：</b>原生外框和審譜工具列先出現，alphaTab、音色庫、鋼琴捲簾之後才載入；載入時用固定高度的 M3 幾何 loader，版面不會跳動。</li>
+    </ul>
+  </div>
+
+  <!-- ================= A ================= -->
+  <div class="card" data-id="A">
+    <div class="card-head"><span class="num">A</span><h2>文件工具列（最像 Word）</h2></div>
+    <ul class="desc">
+      <li>頂端一列跟 Word 一樣：左邊是檔案（歌名、存檔狀態、復原、重做、儲存），中間是播放，右邊是顯示和匯出。</li>
+      <li>編輯工具（改音、選區、對齊、樂曲、奏法、練習）放在左邊的細長工具欄，點了以後右側才打開面板。軌道和混音放在譜旁邊，可以收起。</li>
+      <li>和現在的版面最接近，改動風險最小。</li>
+    </ul>
+    <div class="shots">
+      <div>
+        <div class="app">
+          <div class="bar">
+            <img class="logo" src="../../../gui/public/logo.png" alt="">
+            <span class="song">12 Song I am.<span class="dot" title="有未儲存的修改"></span></span>
+            <span class="ib"><svg class="i"><use href="#undo"/></svg></span><span class="ib"><svg class="i"><use href="#redo"/></svg></span>
+            <span class="ib on"><svg class="i"><use href="#save"/></svg></span>
+            <span class="sep"></span><span class="sp"></span>
+            <span class="ib"><svg class="i"><use href="#back"/></svg></span><span class="ib play"><svg class="i"><use href="#play"/></svg></span><span class="ib"><svg class="i"><use href="#fwd"/></svg></span>
+            <span class="ib"><svg class="i"><use href="#loop"/></svg></span><span class="ib"><svg class="i"><use href="#metro"/></svg></span>
+            <span class="mono">&nbsp;17 / 124 · 0:42.18 · 97 BPM 100%</span>
+            <span class="sp"></span>
+            <span class="ib"><svg class="i"><use href="#warn"/></svg></span>
+            <span class="ib on"><svg class="i"><use href="#eye"/></svg></span>
+            <span class="exp"><svg class="i"><use href="#dl"/></svg>匯出<svg class="i" style="width:14px"><use href="#chev"/></svg></span>
+          </div>
+          <div class="body">
+            <div class="rail thin" style="width:46px">
+              <span class="ib on" title="改音"><svg class="i"><use href="#edit"/></svg></span>
+              <span class="ib" title="選區"><svg class="i"><use href="#layers"/></svg></span>
+              <span class="ib" title="對齊"><svg class="i"><use href="#align"/></svg></span>
+              <span class="ib" title="樂曲"><svg class="i"><use href="#songi"/></svg></span>
+              <span class="ib" title="奏法與記號"><svg class="i"><use href="#mark"/></svg></span>
+              <span class="ib" title="練習"><svg class="i"><use href="#practice"/></svg></span>
+            </div>
+            <div class="rail">
+              <div class="trk"><svg class="i"><use href="#wave"/></svg>吉他分軌</div>
+              <div class="trk sel" style="color:#e9b949"><i style="background:#e9b949"></i><span style="color:var(--tx)">吉他</span><span class="vol"></span></div>
+              <div class="trk" style="color:#f08a5d"><i style="background:#f08a5d"></i><span style="color:var(--mu)">人聲</span><span class="vol"></span></div>
+              <div class="trk" style="color:#4fc1b0"><i style="background:#4fc1b0"></i><span style="color:var(--mu)">鋼琴</span><span class="vol"></span></div>
+              <div class="trk" style="color:#7f8cff"><i style="background:#7f8cff"></i><span style="color:var(--mu)">貝斯</span><span class="vol"></span></div>
+              <div class="trk" style="color:#e35d8f"><i style="background:#e35d8f"></i><span style="color:var(--mu)">鼓</span><span class="vol"></span></div>
+            </div>
+            <div class="stage">
+              <div class="wave"><svg><use href="#wavef"/></svg></div>
+              <div class="paper"><svg><use href="#staff"/></svg></div>
+              <div class="roll"><svg><use href="#rollf"/></svg></div>
+            </div>
+            <div class="insp">
+              <div class="row"><svg class="i"><use href="#edit"/></svg><b>第 17 小節</b><span class="sp"></span><svg class="i"><use href="#head"/></svg></div>
+              <div class="row"><span class="fld">第 3 弦　10 品　E5</span></div>
+              <div class="row"><span class="ib"><svg class="i"><use href="#minus"/></svg></span><span class="fld" style="text-align:center">10</span><span class="ib"><svg class="i"><use href="#plus"/></svg></span><span class="ib"><svg class="i"><use href="#trash"/></svg></span></div>
+              <div class="row"><span class="seg"><span><svg class="i" style="width:14px"><use href="#eighth"/></svg></span><span class="on">♩</span><span>𝅗𝅥</span><span>·</span><span>³</span></span></div>
+            </div>
+          </div>
+          <div class="menu" style="right:10px;top:46px">
+            <div class="mi h"><svg class="i"><use href="#pdf"/></svg>PDF<small>列印、分享</small></div>
+            <div class="mi"><svg class="i"><use href="#gp"/></svg>Guitar Pro<small>.gp</small></div>
+            <div class="mi"><svg class="i"><use href="#gp"/></svg>Guitar Pro 5<small>.gp5</small></div>
+            <div class="mi"><svg class="i"><use href="#midi"/></svg>MIDI<small>.mid</small></div>
+            <div class="mi"><svg class="i"><use href="#xml"/></svg>MusicXML</div>
+            <div class="mhr"></div>
+            <div class="mi"><svg class="i"><use href="#part"/></svg>單一軌道…</div>
+            <div class="mi"><svg class="i"><use href="#head"/></svg>伴奏音檔…</div>
+            <div class="mhr"></div>
+            <div class="mi sub"><svg class="i"><use href="#more"/></svg>更多<small>原始轉譜、紀錄、貢獻包</small></div>
+          </div>
+        </div>
+        <div class="cap"><svg class="i" style="width:14px"><use href="#dl"/></svg>審譜畫面：匯出選單打開。匯出的是畫面上這份譜，有未儲存的修改會先存。</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div>
+          <div class="app" style="aspect-ratio:16/11">
+            <div class="body">
+              <div class="nrail">
+                <img class="logo" src="../../../gui/public/logo.png" alt="" style="width:36px;height:36px">
+                <span class="ib on"><svg class="i"><use href="#music"/></svg></span>
+                <span class="sp"></span>
+                <span class="ib"><svg class="i"><use href="#guitar"/></svg></span>
+                <span class="ib"><svg class="i"><use href="#chip"/></svg></span>
+                <span class="ib"><svg class="i"><use href="#sliders"/></svg></span>
+              </div>
+              <div class="home">
+                <div class="drop">
+                  <div class="big"><svg class="i"><use href="#upload"/></svg></div>
+                  <b style="font-size:15px">把音檔拖進來</b>
+                  <div style="display:flex;gap:8px;align-items:center">
+                    <span class="exp"><svg class="i"><use href="#music"/></svg>選取音檔</span>
+                    <span class="ib" title="一次加入多份"><svg class="i"><use href="#queue"/></svg></span>
+                    <span class="ib" title="開啟樂譜"><svg class="i"><use href="#file"/></svg></span>
+                    <span class="ib" title="搜尋譜庫與 PDF 辨識"><svg class="i"><use href="#search"/></svg></span>
+                    <span class="ib" title="轉譜設定"><svg class="i"><use href="#gear"/></svg></span>
+                  </div>
+                </div>
+                <div class="recent">
+                  <div class="ritem"><span class="th"><svg class="i"><use href="#music"/></svg></span>12 Song I am.<span class="sp"></span><span class="mono">4:01</span><svg class="i" style="color:var(--ok)"><use href="#check"/></svg></div>
+                  <div class="ritem"><span class="th"><svg class="i"><use href="#music"/></svg></span>Trust in you<span class="sp"></span><span class="mono">3:48</span><svg class="i ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="var(--s3)"/><path d="M12 3a9 9 0 0 1 9 9" stroke="var(--pc)"/></svg></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="cap">首頁：一個主要按鈕，其他都是圖示。說明文字移到 ⓘ。</div>
+        </div>
+        <div>
+          <div class="app" style="aspect-ratio:16/11">
+            <div class="bar"><span class="sp"></span><span class="ib on"><svg class="i"><use href="#eye"/></svg></span><span class="exp"><svg class="i"><use href="#dl"/></svg>匯出</span></div>
+            <div class="stage"><div class="paper"><svg><use href="#staff"/></svg></div></div>
+            <div class="menu" style="right:90px;top:46px;min-width:230px">
+              <div class="row" style="display:flex;gap:6px;padding:4px 6px"><span class="seg"><span class="on">標準＋TAB</span><span>TAB</span><span>簡譜</span></span></div>
+              <div class="mhr"></div>
+              <div class="mi"><svg class="i"><use href="#roll"/></svg>鋼琴捲簾<span class="sw"></span></div>
+              <div class="mi"><svg class="i"><use href="#wave"/></svg>時間軸波形<span class="sw"></span></div>
+              <div class="mi"><svg class="i"><use href="#stems"/></svg>分軌波形<span class="sw"></span></div>
+              <div class="mi"><svg class="i"><use href="#lane"/></svg>旋律與奏法列<span class="sw"></span></div>
+              <div class="mi"><svg class="i"><use href="#practice"/></svg>練習工具<span class="sw"></span></div>
+              <div class="mi"><svg class="i"><use href="#warn"/></svg>低信心標記<span class="sw"></span></div>
+              <div class="mhr"></div>
+              <div class="mi"><svg class="i"><use href="#minus"/></svg><span class="mono">90%</span><svg class="i"><use href="#plus"/></svg></div>
+            </div>
+          </div>
+          <div class="cap"><svg class="i" style="width:14px"><use href="#eye"/></svg>顯示選單：每項一個開關，預設全開，記在這台電腦。</div>
+        </div>
+      </div>
+    </div>
+    <div class="verdict" data-v>
+      <button class="btn" data-pick="可以">可以</button><button class="btn" data-pick="要改">要改</button>
+      <textarea placeholder="註記"></textarea>
+    </div>
+  </div>
+
+  <!-- ================= B ================= -->
+  <div class="card" data-id="B">
+    <div class="card-head"><span class="num">B</span><h2>譜面優先（工具浮在譜上）</h2></div>
+    <ul class="desc">
+      <li>譜幾乎佔滿畫面。播放鍵是底部中央一顆浮動的圓角列，頂端只留檔案、顯示、匯出。</li>
+      <li>點一個音，旁邊就跳出小工具列（升降、時值、刪除、試聽），像在 Word 選字後出現的格式列。不必先開「改音」面板。</li>
+      <li>大型工具（選區、對齊、樂曲、奏法、練習）收在右側的浮動工具欄。軌道收成一排彩色圖示，滑過才展開音量。</li>
+      <li>畫面最乾淨，但跟現在的差最多，改音的流程要重做。</li>
+    </ul>
+    <div class="shots">
+      <div>
+        <div class="app">
+          <div class="bar">
+            <img class="logo" src="../../../gui/public/logo.png" alt="">
+            <span class="song">12 Song I am.<svg class="i saved" style="width:15px"><use href="#check"/></svg></span>
+            <span class="ib"><svg class="i"><use href="#undo"/></svg></span><span class="ib"><svg class="i"><use href="#redo"/></svg></span><span class="ib"><svg class="i"><use href="#save"/></svg></span>
+            <span class="sp"></span>
+            <span class="ib on"><svg class="i"><use href="#eye"/></svg></span>
+            <span class="exp"><svg class="i"><use href="#dl"/></svg>匯出</span>
+          </div>
+          <div class="body">
+            <div class="rail thin">
+              <span class="ib" style="color:#e9b949;background:color-mix(in srgb,#e9b949 18%,transparent)"><svg class="i"><use href="#guitar"/></svg></span>
+              <span class="ib" style="color:#f08a5d"><svg class="i"><use href="#head"/></svg></span>
+              <span class="ib" style="color:#4fc1b0"><svg class="i"><use href="#midi"/></svg></span>
+              <span class="ib" style="color:#7f8cff"><svg class="i"><use href="#guitar"/></svg></span>
+              <span class="ib" style="color:#e35d8f"><svg class="i"><use href="#practice"/></svg></span>
+            </div>
+            <div class="stage" style="position:relative">
+              <div class="wave"><svg><use href="#wavef"/></svg></div>
+              <div class="paper" style="margin-right:64px"><svg><use href="#staff"/></svg>
+                <div class="ctx" style="left:37%;top:4%">
+                  <span class="ib"><svg class="i"><use href="#minus"/></svg></span><span class="ib"><svg class="i"><use href="#plus"/></svg></span>
+                  <span class="ib"><svg class="i"><use href="#eighth"/></svg></span><span class="ib"><svg class="i"><use href="#mark"/></svg></span>
+                  <span class="ib"><svg class="i"><use href="#head"/></svg></span><span class="ib"><svg class="i"><use href="#trash"/></svg></span>
+                </div>
+              </div>
+              <div class="roll" style="margin-right:64px"><svg><use href="#rollf"/></svg></div>
+              <div class="dock">
+                <span class="ib"><svg class="i"><use href="#layers"/></svg></span><span class="ib"><svg class="i"><use href="#align"/></svg></span>
+                <span class="ib"><svg class="i"><use href="#songi"/></svg></span><span class="ib"><svg class="i"><use href="#mark"/></svg></span>
+                <span class="ib"><svg class="i"><use href="#practice"/></svg></span>
+              </div>
+              <div class="float" style="bottom:86px">
+                <span class="ib"><svg class="i"><use href="#back"/></svg></span><span class="ib play"><svg class="i"><use href="#play"/></svg></span><span class="ib"><svg class="i"><use href="#fwd"/></svg></span>
+                <span class="ib"><svg class="i"><use href="#loop"/></svg></span><span class="ib"><svg class="i"><use href="#metro"/></svg></span>
+                <span class="mono">17/124 · 0:42 · 100%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="cap">審譜畫面：選取第 17 小節的一個音，旁邊出現升降、時值、奏法、試聽、刪除。</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div>
+          <div class="app" style="aspect-ratio:16/11">
+            <div class="body">
+              <div class="nrail">
+                <img class="logo" src="../../../gui/public/logo.png" alt="" style="width:36px;height:36px">
+                <span class="ib on"><svg class="i"><use href="#music"/></svg></span><span class="sp"></span>
+                <span class="ib"><svg class="i"><use href="#guitar"/></svg></span><span class="ib"><svg class="i"><use href="#chip"/></svg></span><span class="ib"><svg class="i"><use href="#sliders"/></svg></span>
+              </div>
+              <div class="home" style="justify-content:flex-start;padding-top:30px">
+                <div class="drop" style="border-style:dashed;padding:46px 20px;width:92%">
+                  <img src="../../../gui/public/logo.png" alt="" style="width:76px;height:76px;border-radius:20px">
+                  <b style="font-size:15px">把音檔拖進視窗</b>
+                  <div style="display:flex;gap:8px"><span class="exp"><svg class="i"><use href="#music"/></svg>選取音檔</span><span class="ib"><svg class="i"><use href="#more"/></svg></span></div>
+                </div>
+                <div class="tiles">
+                  <div class="tile"><div class="th"><svg class="i"><use href="#check"/></svg></div>12 Song I am.</div>
+                  <div class="tile"><div class="th"><svg class="i ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="var(--s3)"/><path d="M12 3a9 9 0 0 1 9 9" stroke="var(--pc)"/></svg></div>Trust in you</div>
+                  <div class="tile"><div class="th"><svg class="i"><use href="#file"/></svg></div>Roselia.gp</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="cap">首頁：整個視窗就是拖放區；批次、開啟樂譜、搜尋收在「⋯」。最近的專案改成方塊。</div>
+        </div>
+        <div>
+          <div class="app" style="aspect-ratio:16/11">
+            <div class="bar"><span class="sp"></span><span class="exp"><svg class="i"><use href="#dl"/></svg>匯出</span></div>
+            <div class="stage"><div class="paper"><svg><use href="#staff"/></svg></div></div>
+            <div class="menu" style="right:10px;top:46px;min-width:250px;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:10px">
+              <div class="mi" style="flex-direction:column;gap:3px;background:var(--s2)"><svg class="i"><use href="#pdf"/></svg>PDF</div>
+              <div class="mi" style="flex-direction:column;gap:3px"><svg class="i"><use href="#gp"/></svg>GP</div>
+              <div class="mi" style="flex-direction:column;gap:3px"><svg class="i"><use href="#midi"/></svg>MIDI</div>
+              <div class="mi" style="flex-direction:column;gap:3px"><svg class="i"><use href="#xml"/></svg>XML</div>
+              <div class="mi" style="flex-direction:column;gap:3px"><svg class="i"><use href="#gp"/></svg>GP5</div>
+              <div class="mi" style="flex-direction:column;gap:3px"><svg class="i"><use href="#part"/></svg>單軌</div>
+              <div class="mi" style="flex-direction:column;gap:3px"><svg class="i"><use href="#head"/></svg>伴奏</div>
+              <div class="mi" style="flex-direction:column;gap:3px"><svg class="i"><use href="#box"/></svg>更多</div>
+            </div>
+          </div>
+          <div class="cap">匯出選單是一格格的大圖示；顯示選單和 A 相同。</div>
+        </div>
+      </div>
+    </div>
+    <div class="known">已知風險：「點音跳出工具列」要改 alphaTab 的點選與定位，是三個方向裡工作量最大的；浮動播放列會擋住譜最下面一行，要留空間。</div>
+    <div class="verdict" data-v>
+      <button class="btn" data-pick="可以">可以</button><button class="btn" data-pick="要改">要改</button>
+      <textarea placeholder="註記"></textarea>
+    </div>
+  </div>
+
+  <!-- ================= C ================= -->
+  <div class="card" data-id="C">
+    <div class="card-head"><span class="num">C</span><h2>聽／改 兩種模式</h2></div>
+    <ul class="desc">
+      <li>頂端中央一個切換：<svg class="i" style="width:14px;vertical-align:-2px"><use href="#head"/></svg> 聽、<svg class="i" style="width:14px;vertical-align:-2px"><use href="#edit"/></svg> 改。打開歌曲預設在「聽」。</li>
+      <li>「聽」：只有播放、混音、鋼琴捲簾、練習工具，沒有任何編輯按鈕。「改」：播放列縮小，出現編輯工具列和右側面板。</li>
+      <li>儲存、匯出、顯示在兩種模式都固定在右上角。第一次用的人只會看到聽譜需要的東西。</li>
+    </ul>
+    <div class="shots">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div>
+          <div class="app" style="aspect-ratio:16/11">
+            <div class="bar">
+              <img class="logo" src="../../../gui/public/logo.png" alt=""><span class="song">12 Song I am.</span>
+              <span class="sp"></span>
+              <span class="mode"><span class="on"><svg class="i" style="width:15px"><use href="#head"/></svg>聽</span><span><svg class="i" style="width:15px"><use href="#edit"/></svg>改</span></span>
+              <span class="sp"></span>
+              <span class="ib"><svg class="i"><use href="#eye"/></svg></span><span class="exp"><svg class="i"><use href="#dl"/></svg>匯出</span>
+            </div>
+            <div class="body">
+              <div class="rail" style="width:120px">
+                <div class="trk sel"><i style="background:#e9b949"></i>吉他<span class="vol" style="color:#e9b949"></span></div>
+                <div class="trk"><i style="background:#f08a5d"></i>人聲<span class="vol" style="color:#f08a5d"></span></div>
+                <div class="trk"><i style="background:#7f8cff"></i>貝斯<span class="vol" style="color:#7f8cff"></span></div>
+                <div class="trk"><i style="background:#e35d8f"></i>鼓<span class="vol" style="color:#e35d8f"></span></div>
+              </div>
+              <div class="stage">
+                <div class="paper"><svg><use href="#staff"/></svg></div>
+                <div class="roll" style="height:56px"><svg><use href="#rollf"/></svg></div>
+                <div class="bar" style="justify-content:center;border-top:1px solid var(--line);border-bottom:0">
+                  <span class="ib"><svg class="i"><use href="#back"/></svg></span><span class="ib play"><svg class="i"><use href="#play"/></svg></span><span class="ib"><svg class="i"><use href="#fwd"/></svg></span>
+                  <span class="ib"><svg class="i"><use href="#loop"/></svg></span><span class="ib"><svg class="i"><use href="#metro"/></svg></span><span class="ib"><svg class="i"><use href="#practice"/></svg></span>
+                  <span class="mono">0:42 · 100%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="cap"><svg class="i" style="width:14px"><use href="#head"/></svg>聽：播放列在底部，沒有編輯工具。</div>
+        </div>
+        <div>
+          <div class="app" style="aspect-ratio:16/11">
+            <div class="bar">
+              <img class="logo" src="../../../gui/public/logo.png" alt=""><span class="song">12 Song I am.<span class="dot"></span></span>
+              <span class="sp"></span>
+              <span class="mode"><span><svg class="i" style="width:15px"><use href="#head"/></svg>聽</span><span class="on"><svg class="i" style="width:15px"><use href="#edit"/></svg>改</span></span>
+              <span class="sp"></span>
+              <span class="ib"><svg class="i"><use href="#undo"/></svg></span><span class="ib"><svg class="i"><use href="#redo"/></svg></span><span class="ib on"><svg class="i"><use href="#save"/></svg></span>
+              <span class="exp"><svg class="i"><use href="#dl"/></svg>匯出</span>
+            </div>
+            <div class="bar" style="min-height:38px">
+              <span class="ib on"><svg class="i"><use href="#edit"/></svg></span><span class="ib"><svg class="i"><use href="#layers"/></svg></span><span class="ib"><svg class="i"><use href="#align"/></svg></span><span class="ib"><svg class="i"><use href="#songi"/></svg></span><span class="ib"><svg class="i"><use href="#mark"/></svg></span>
+              <span class="sep"></span><span class="ib"><svg class="i"><use href="#warn"/></svg></span><span class="mono">1093</span>
+              <span class="sp"></span><span class="ib play" style="width:30px;height:30px"><svg class="i"><use href="#play"/></svg></span><span class="mono">0:42</span>
+            </div>
+            <div class="body">
+              <div class="stage"><div class="paper"><svg><use href="#staff"/></svg></div></div>
+              <div class="insp" style="width:150px">
+                <div class="row"><b>第 17 小節</b></div>
+                <div class="row"><span class="ib"><svg class="i"><use href="#minus"/></svg></span><span class="fld" style="text-align:center">10</span><span class="ib"><svg class="i"><use href="#plus"/></svg></span></div>
+                <div class="row"><span class="seg"><span class="on">♩</span><span>♪</span><span>·</span></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="cap"><svg class="i" style="width:14px"><use href="#edit"/></svg>改：編輯工具列加右側面板，存檔狀態在歌名旁。</div>
+        </div>
+      </div>
+      <div>
+        <div class="app" style="aspect-ratio:16/7">
+          <div class="body">
+            <div class="nrail">
+              <img class="logo" src="../../../gui/public/logo.png" alt="" style="width:36px;height:36px">
+              <span class="ib on"><svg class="i"><use href="#music"/></svg></span><span class="sp"></span><span class="ib"><svg class="i"><use href="#guitar"/></svg></span><span class="ib"><svg class="i"><use href="#chip"/></svg></span><span class="ib"><svg class="i"><use href="#sliders"/></svg></span>
+            </div>
+            <div class="home" style="flex-direction:row;align-items:stretch;gap:20px">
+              <div class="drop" style="flex:1;justify-content:center">
+                <div class="big"><svg class="i"><use href="#upload"/></svg></div>
+                <b style="font-size:15px">把音檔拖進來</b>
+                <span class="exp"><svg class="i"><use href="#music"/></svg>選取音檔</span>
+                <div style="display:flex;gap:4px;color:var(--mu)"><span class="ib"><svg class="i"><use href="#queue"/></svg></span><span class="ib"><svg class="i"><use href="#file"/></svg></span><span class="ib"><svg class="i"><use href="#search"/></svg></span></div>
+              </div>
+              <div class="recent" style="flex:1;justify-content:center">
+                <div class="ritem"><span class="th"><svg class="i"><use href="#music"/></svg></span>Trust in you<span class="sp"></span><svg class="i ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="var(--s3)"/><path d="M12 3a9 9 0 0 1 9 9" stroke="var(--pc)"/></svg><span class="mono">42%</span></div>
+                <div class="ritem"><span class="th"><svg class="i"><use href="#music"/></svg></span>12 Song I am.<span class="sp"></span><svg class="i" style="color:var(--ok)"><use href="#check"/></svg></div>
+                <div class="ritem" style="background:transparent;color:var(--mu)"><svg class="i"><use href="#gear"/></svg>轉譜設定：標準・吉他 TAB・自動速度<svg class="i" style="margin-left:auto"><use href="#chev"/></svg></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="cap">首頁：左邊拖放，右邊是最近的專案和轉譜中的進度。轉譜設定收成一行摘要，點開才展開。</div>
+      </div>
+    </div>
+    <div class="known">已知風險：多一個模式切換，第一次想改音的人要先找到「改」。可以讓雙擊音符自動切到「改」。</div>
+    <div class="verdict" data-v>
+      <button class="btn" data-pick="可以">可以</button><button class="btn" data-pick="要改">要改</button>
+      <textarea placeholder="註記"></textarea>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const KEY='bs-ui-simplify-review';
+  let state={};
+  try{state=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}};
+  document.querySelectorAll('.card[data-id]').forEach(card=>{
+    const id=card.dataset.id, s=state[id]||(state[id]={});
+    const ta=card.querySelector('textarea');
+    ta.value=s.note||'';
+    ta.addEventListener('input',()=>{s.note=ta.value;save()});
+    card.querySelectorAll('[data-pick]').forEach(b=>{
+      if(s.pick===b.dataset.pick)b.classList.add('on');
+      b.addEventListener('click',()=>{s.pick=s.pick===b.dataset.pick?null:b.dataset.pick;
+        card.querySelectorAll('[data-pick]').forEach(x=>x.classList.toggle('on',x.dataset.pick===s.pick));save()});
+    });
+  });
+  document.getElementById('copy').addEventListener('click',async()=>{
+    const lines=['BandScribe 精簡介面回饋'];
+    for(const id of ['A','B','C']){const s=state[id]||{};lines.push(`${id}：${s.pick||'未判定'}${s.note?'｜'+s.note:''}`)}
+    const text=lines.join('\n');
+    try{await navigator.clipboard.writeText(text);document.getElementById('copied').textContent='已複製'}
+    catch(e){prompt('複製這段文字',text)}
+  });
+  const root=document.documentElement;
+  document.getElementById('theme').addEventListener('click',()=>{
+    const dark=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme=dark?'light':'dark';
+  });
+})();
+</script>
+</body>
+</html>

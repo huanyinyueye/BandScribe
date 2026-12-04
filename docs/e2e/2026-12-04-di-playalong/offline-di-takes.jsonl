@@ -1,0 +1,2 @@
+{"take":"guitar-di","f":0.9819121447028424,"p":0.9644670050761421,"r":1,"n":190,"est":197,"medianErrMs":-0.02380952384584134,"p90AbsErrMs":0.5238095238340179,"pitchSingle":"129/134","pitchChord":"52/56","semitoneOffAccepted":"0/190"}
+{"take":"bass-di","f":0.971830985915493,"p":0.9857142857142858,"r":0.9583333333333334,"n":144,"est":140,"medianErrMs":-0.16666666667219943,"p90AbsErrMs":0.16666666676101727,"pitchSingle":"144/144","pitchChord":"0/0","semitoneOffAccepted":"2/144"}

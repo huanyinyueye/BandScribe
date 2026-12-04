@@ -1,54 +1,67 @@
 # BandScribe
 
-Local audio transcription and score editing for band music (J-Rock, Metal, Prog).
-Turn MP3, WAV or FLAC into a score, or open an existing score to review and export individual parts.
+把樂團錄音變成可以改的樂譜。匯入一首歌的 MP3、WAV 或 FLAC，BandScribe 會分出人聲、鼓、貝斯、吉他、鍵盤等分軌，抓出節拍和小節，寫出每個樂器的音符與吉他／貝斯 TAB。之後邊聽邊改，改好再匯出 Guitar Pro、MIDI、MusicXML 或 PDF。
 
-- Spec: `BANDSCRIBE_SPEC.md`
-- Desktop workflow verification: `docs/e2e/2026-12-01-workflows/result.md`
-- Runtime migration history: `docs/plans/2026-11-29-codex-goal.md`
-- Measurements: `BENCHMARKS.md`
-- Programmatic interfaces and the output directory layout: `docs/INTERFACES.md`
-- Windows development and native build instructions: `docs/BUILDING.md`
+所有處理都在你的電腦上完成，錄音和樂譜不會上傳到任何地方。
 
-**Use the default audio transcription pipeline for personal, non-commercial projects.**
-It uses weights under CC BY-NC 4.0 (MuScriptor) and CC BY-NC-SA 4.0 (ADTOF).
-Per-model licences are listed on the About page and in `bandscribe/models/registry.yaml`.
+## 下載哪一版
 
-## Windows 安裝與首次使用
+到 [GitHub Releases](https://github.com/huanyinyueye/BandScribe/releases) 下載 Windows x64 壓縮包，兩種擇一：
 
-從 [GitHub Releases](https://github.com/huanyinyueye/BandScribe/releases) 下載 Windows x64 壓縮包，整包解壓縮後執行 `BandScribe.exe`。套件含 FFmpeg 和原生執行元件。Windows 11 x64 可用 CPU，有相容的 NVIDIA 驅動時可用 CUDA 加速。以下功能表描述目前開發版，發行包的需求及功能以各版說明為準。
+| | 檔名 | 下載大小 | 適合 |
+| --- | --- | --- | --- |
+| **GPU 版** | `BandScribe-windows-x64-gpu.7z` | 約 182 MB | 有 NVIDIA 顯示卡，想轉得快 |
+| **CPU 版** | `BandScribe-windows-x64-cpu.7z` | 約 28 MB | 沒有 NVIDIA 顯示卡，或只想先試試看 |
 
-開發版的音檔匯入、批次、設定、模型和匯出使用原生視窗。開啟樂譜匯入、預覽或審譜時才載入 Microsoft Edge WebView2，若缺少 WebView2，頁面會提供下載入口。
+- 有 NVIDIA 顯示卡就選 GPU 版，轉一首歌快很多，預設用標準設定。第一次用顯示卡轉譜時，會再從 NVIDIA 下載約 385 MB 的 cuBLAS 加速元件；下載失敗就改用 CPU。
+- CPU 版不含 CUDA，預設用輕量設定，轉譜較慢。部分模型在支援 DirectX 12 的顯示卡上仍會自動加速。
+- 兩版功能相同，都需要 Windows 11 x64。轉譜模型不在安裝包裡，第一次轉譜時下載。
 
-匯入音檔並按「開始轉譜」。第一次需要網路，程式會自動下載和安裝基本模型。模型預設存到 `%USERPROFILE%\.cache\bandscribe\models`，在「音訊模型」可先下載、重試及查看實際路徑。CPU 預設輕量，偵測到 CUDA 則預設標準。MuScriptor 是選用模型。操作步驟見[快速開始](docs/QUICKSTART.md)。
+## 快速開始
+
+1. 把壓縮包整包解壓縮到同一個資料夾，雙擊 `BandScribe.exe`。
+2. 匯入音檔，按「開始轉譜」。第一次要連網，程式會自動下載模型，存在 `%USERPROFILE%\.cache\bandscribe\models`。
+3. 轉好後按「開始審譜」，邊聽原曲或分軌邊修正音符。
+4. 從「匯出」下載整份樂譜，或挑出單一聲部給樂手。
+
+更多操作步驟見[快速開始](docs/QUICKSTART.md)。審譜和樂譜預覽會用到 Microsoft Edge WebView2，缺少時程式會提供下載連結。
 
 ## 主要功能
 
-| 功能 | 可做的事 |
-| --- | --- |
-| 音檔轉譜 | 匯入 MP3、WAV、FLAC，分析節拍與拍號，辨識各樂器音符並產生吉他／貝斯 TAB。 |
-| 分軌與試聽 | 分離人聲、鼓、貝斯、吉他、鋼琴與其他聲部，可單獨試聽或靜音。 |
-| 批次轉譜 | 一次加入多個錄音，依序處理。可取消、重試，完成後逐首打開審譜。再次加入同一音檔會沿用既有結果及修訂。 |
-| 審譜與校對 | 看譜時可聽原曲、分軌或合成音，循環播放、調速、對齊錄音。在 TAB、鼓譜和五線譜逐音修改音高、時值、聲部及斷音、重音、強重音。 |
-| 選區校正 | 選小節後預覽移調、量化、換軌、換聲部、局部重新辨識，以及吉他 TAB 或鍵盤等多音軌的和弦修正。確認後套用，可撤銷上一筆選區操作。 |
-| 匯出與分譜 | 整份可匯出 `.gp`、`.gp5`、MIDI、MusicXML。有已儲存修訂時可另存修正版 `.gp`。審譜頁可指定單軌和聲部，匯出 `.gp`、MIDI 或 MusicXML。 |
-| 樂譜匯入與轉檔 | 開啟 Guitar Pro、MusicXML／MXL 或 alphaTex，分軌預覽並轉成 `.gp` 或 MIDI。相容樂譜可直接轉成 MusicXML。可從相容軌道建立審譜專案，分別編輯鋼琴上下譜表，或將現有樂譜附到音檔專案作參考。單旋律可切換數字簡譜。 |
-| 找譜與 PDF | 在 Mutopia 搜尋公開授權的印刷譜並直接預覽。另裝 Audiveris 後可在背景辨識 PDF，下載 MusicXML、`.gp` 或 MIDI。 |
-| 貢獻校對資料 | 在本機產生原音檔、修訂譜與同意用途的配對 ZIP。使用者可自行交給維護者，供評估與改善轉譜模型。 |
+- **轉譜**：分軌、節拍與拍號、各樂器音符，吉他和貝斯另外排好指法。
+- **審譜**：聽原曲、單一分軌或合成音，循環、調速，在 TAB、鼓譜、五線譜上逐音修改。
+- **選區修正**：選幾個小節一次移調、量化、換聲部，或讓模型重新辨識那一段。
+- **匯出**：Guitar Pro `.gp`／`.gp5`、MIDI、MusicXML、PDF，可整份或只出單一聲部。
+- **開舊譜**：打開 Guitar Pro、MusicXML、alphaTex 預覽、轉檔或當參考譜；PDF 樂譜可用 Audiveris 辨識成可編輯的譜。
+- **批次**：一次加入多首歌，在背景依序處理。
 
-請確認你有權處理、改作與分享原檔及其衍生檔案。轉譜、PDF 辨識與格式轉換可能有錯誤或遺漏，下載後請校對。
+轉出來的譜一定會有錯，匯出前請自己核對。請確認你有權處理和分享原始錄音與衍生的樂譜。
 
-## Command line
+## 授權
 
-From the extracted package in PowerShell:
+程式碼採 Apache-2.0。預設轉譜流程用到的模型權重有非商業授權（MuScriptor 為 CC BY-NC 4.0，ADTOF 為 CC BY-NC-SA 4.0），預設流程只限個人、非商業用途。各模型授權列在程式的「關於」頁與 `bandscribe/models/registry.yaml`。
 
-    .\bandscribe-cli.exe transcribe song.flac --out out/song
-    .\bandscribe-cli.exe transcribe song.mp3 --profile balanced --guitar-tuning guitar_drop_d
-    .\bandscribe-cli.exe transcribe --help
+## 命令列
 
-The result is in `out/song/exports/` (`.gp` is the main file; open it in Guitar Pro 8).
-Notes the pipeline is unsure about carry a `?` above the beat. `manifest.json` lists every
-model with its version and sha256, peak VRAM, timings and warnings.
+解壓後的資料夾裡有 `bandscribe-cli.exe`：
 
-The installed app and CLI run without Python. See `docs/BUILDING.md` for
-development and verification commands.
+```powershell
+.\bandscribe-cli.exe transcribe song.flac --out out/song
+.\bandscribe-cli.exe transcribe --help
+```
+
+結果放在 `out/song/exports/`。完整指令見 [docs/CLI.md](docs/CLI.md)，給 AI 代理操作的流程見 [docs/agent-skill.md](docs/agent-skill.md)。
+
+## 開發
+
+需要 Go、Node.js、Visual Studio 2022 C++ 建置工具、CMake；GPU 版另需 CUDA Toolkit。安裝與原生元件的建置步驟見 [docs/BUILDING.md](docs/BUILDING.md)，程式介面與輸出資料夾結構見 [docs/INTERFACES.md](docs/INTERFACES.md)，專案規則見 [AGENTS.md](AGENTS.md)。
+
+改完程式後確認能建置：
+
+```powershell
+go build ./...
+go vet ./...
+npm --prefix gui run build
+```
+
+打包：`scripts/package_app.ps1 -Flavor gpu` 或 `-Flavor cpu`。模型權重不放進安裝包，第一次啟動時從 Hugging Face 下載。

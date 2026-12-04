@@ -119,27 +119,35 @@ func cloneSettings(s instrumentsettings.Settings) instrumentsettings.Settings {
 	return out
 }
 
+// loadInstruments fetches the saved instrument settings once; the
+// instruments page and the song card's parts both edit them.
+func (app *desktopApp) loadInstruments() {
+	page := &instrumentsState
+	if page.loaded || page.loading || page.err != "" || app.api == nil {
+		return
+	}
+	page.loading = true
+	app.background(func() {
+		doc, err := apiJSON[instrumentSettingsDoc](app.ctx, app.api, http.MethodGet, instrumentsRoute, nil)
+		app.update(func() {
+			page.loading = false
+			if err != nil {
+				page.err = err.Error()
+				page.loaded = false
+				return
+			}
+			page.adopt(doc)
+		})
+	})
+}
+
 func (app *desktopApp) instrumentsView(c *ui.Context) {
 	page := &instrumentsState
 	if app.api == nil {
 		loading(c, tr("desktop.starting"))
 		return
 	}
-	if !page.loaded && !page.loading {
-		page.loading = true
-		app.background(func() {
-			doc, err := apiJSON[instrumentSettingsDoc](app.ctx, app.api, http.MethodGet, instrumentsRoute, nil)
-			app.update(func() {
-				page.loading = false
-				if err != nil {
-					page.err = err.Error()
-					page.loaded = false
-					return
-				}
-				page.adopt(doc)
-			})
-		})
-	}
+	app.loadInstruments()
 	if !page.loaded {
 		if page.err != "" {
 			ui.Row(c).Gap(12).Padding(12).Radius(20).Background(pal.s2).AlignItems(ui.Center).Children(func() {
@@ -344,6 +352,17 @@ var standardTunings = map[string]map[int]string{
 	"bass":   {4: "bass_standard", 5: "bass5_standard", 6: "bass6_standard"},
 }
 
+// tuningOptions are automatic detection and the catalog's tunings of the family.
+func tuningOptions(page *instrumentsPage, family string) []selectOption {
+	options := []selectOption{{"auto", tr("desktop.tuningAutoOption")}}
+	for _, tuning := range page.doc.Catalog.Tunings {
+		if tuning.Instrument == family {
+			options = append(options, selectOption{tuning.Key, tr("desktop.tuningOption", "name", tuning.Name, "count", len(tuning.Strings))})
+		}
+	}
+	return options
+}
+
 func (app *desktopApp) tuningFields(c *ui.Context, page *instrumentsPage, item *instrumentsettings.Instrument, disabled bool, field func(string, func())) {
 	family := item.Family
 	name := familyName(family)
@@ -357,13 +376,7 @@ func (app *desktopApp) tuningFields(c *ui.Context, page *instrumentsPage, item *
 		return nil
 	}
 	field(tr("desktop.tuning"), func() {
-		options := []selectOption{{"auto", tr("desktop.tuningAutoOption")}}
-		for _, tuning := range page.doc.Catalog.Tunings {
-			if tuning.Instrument == family {
-				options = append(options, selectOption{tuning.Key, tr("desktop.tuningOption", "name", tuning.Name, "count", len(tuning.Strings))})
-			}
-		}
-		options = append(options, selectOption{"custom", tr("desktop.tuningCustomOption")})
+		options := append(tuningOptions(page, family), selectOption{"custom", tr("desktop.tuningCustomOption")})
 		choice(c, tr("desktop.defaultTuning", "name", name), item.Tuning, options, disabled, func(value string) {
 			if value == "custom" && item.Tuning != "custom" {
 				start := presetStrings(item.Tuning)

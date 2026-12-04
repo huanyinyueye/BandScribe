@@ -18,6 +18,7 @@ import (
 	"unsafe"
 
 	"bandscribe/internal/audio"
+	"bandscribe/internal/instrumentsettings"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -287,6 +288,9 @@ func (app *desktopApp) partRow(c *ui.Context, part stemPart, disabled bool) {
 			}
 			iconButton(c, glyph, tip, project.Stems == nil, func() { app.togglePreview(family) })
 		})
+		if on {
+			app.partSettings(c, family, disabled)
+		}
 		if family == "guitar" && on {
 			// Off by default: the split goes by register and cannot tell whether there really are two guitars.
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(4, 0, 6, 46).Children(func() {
@@ -296,6 +300,82 @@ func (app *desktopApp) partRow(c *ui.Context, part stemPart, disabled bool) {
 			})
 		}
 	})
+}
+
+// partSettings sets how a ticked part is written right where it is chosen:
+// the tuning and capo of a guitar or bass, and tab or staff. They are saved
+// as the instrument's default when the transcription starts, so the next
+// song starts from them too.
+func (app *desktopApp) partSettings(c *ui.Context, family string, disabled bool) {
+	page := &instrumentsState
+	app.loadInstruments()
+	choices := notationChoices(family)
+	fretted := family == "guitar" || family == "bass"
+	if !page.loaded || (choices == nil && !fretted) {
+		return
+	}
+	var item *instrumentsettings.Instrument
+	for index := range page.draft.Instruments {
+		if page.draft.Instruments[index].Family == family {
+			item = &page.draft.Instruments[index]
+		}
+	}
+	if item == nil {
+		return
+	}
+	name := familyName(family)
+	changed := func() { page.dirty = true }
+	ui.Row(c.Key("part-set-"+family)).Gap(10).AlignItems(ui.Center).Wrap().Padding(2, 0, 6, 46).Children(func() {
+		if fretted {
+			options := tuningOptions(page, family)
+			if item.Tuning == "custom" {
+				options = append(options, selectOption{"custom", tuningLabel(page, item)})
+			}
+			choice(c, tr("desktop.familyTuning", "name", name), item.Tuning, options, disabled, func(value string) {
+				item.Tuning, item.Strings = value, nil
+				if family == "guitar" {
+					app.config.GuitarTuning = value
+				} else {
+					app.config.BassTuning = value
+				}
+				changed()
+			}).MaxWidth(260)
+		}
+		if family == "guitar" {
+			text := tr("desktop.capoNone")
+			if item.Capo > 0 {
+				text = tr("desktop.capoAt", "fret", item.Capo)
+			}
+			stepper(c, "part-capo-"+family, tr("desktop.capoFret", "name", name), item.Capo, text, 0, 12, disabled, func(value int) {
+				item.Capo = value
+				changed()
+			}).Tooltip(tr("desktop.capoHint"))
+		}
+		if choices != nil {
+			iconChoice(c, family+"-part-notation", choices, item.Notation, disabled, func(value string) {
+				item.Notation = value
+				changed()
+			}).Label(tr("desktop.familyNotation", "name", name))
+		}
+	})
+}
+
+// saveInstrumentDraft stores what was changed on the song card before a run
+// starts, so the run (and the next song) use it. It is called off the UI
+// thread with a copy of the draft.
+func (app *desktopApp) saveInstrumentDraft(ctx context.Context, draft *instrumentsettings.Settings) error {
+	if draft == nil {
+		return nil
+	}
+	doc, err := apiJSON[instrumentSettingsDoc](ctx, app.api, http.MethodPut, instrumentsRoute, *draft)
+	if err != nil {
+		return err
+	}
+	app.update(func() {
+		instrumentsState.adopt(doc)
+		app.refreshTranscriptionDefaults()
+	})
+	return nil
 }
 
 // partLevel maps how loud a stem is against the whole song onto 0–1.

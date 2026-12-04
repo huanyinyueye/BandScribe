@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"bandscribe/internal/instrumentsettings"
 	"bandscribe/internal/pipeline"
 	"github.com/egoist/mygo"
 )
@@ -423,6 +424,11 @@ func (app *desktopApp) launch(stemsOnly bool) {
 	app.stopPreview()
 	id, config, name := app.projectID(), app.config, app.project.Meta.Name
 	config.StemsOnly = stemsOnly
+	var instruments *instrumentsettings.Settings
+	if page := &instrumentsState; page.dirty && !stemsOnly {
+		draft := cloneSettings(page.draft)
+		instruments = &draft
+	}
 	var panel *mygo.WebView
 	if app.panelReady {
 		panel = app.panel
@@ -442,6 +448,9 @@ func (app *desktopApp) launch(stemsOnly bool) {
 			return nil, err
 		}
 		config.StemOverrides = saved.StemOverrides
+		if err := app.saveInstrumentDraft(app.ctx, instruments); err != nil {
+			return nil, err
+		}
 		return app.api.run(app.ctx, id, config, false, false)
 	}, func(job *desktopJob) {
 		if job != nil {

@@ -39,8 +39,16 @@ func clef(t *score.Track) (sign string, line int, octaveChange int) {
 	switch {
 	case t.Kind == "drums":
 		return "percussion", 2, 0
-	case t.Kind == "staff" && t.Info["staff_clef"] == "F4":
+	case t.Info["staff_clef"] == "F4" && t.Kind == "staff":
 		return "F", 4, 0
+	case t.Info["staff_clef"] == "C3" && t.Kind == "staff":
+		return "C", 3, 0
+	case t.Info["staff_clef"] == "C4" && t.Kind == "staff":
+		return "C", 4, 0
+	case t.Info["staff_clef"] == "G2_8" && t.Kind == "staff": // octave treble for a low voice
+		return "G", 2, -1
+	case t.Info["staff_clef"] == "G2": // concert-pitch treble, also for a ukulele TAB
+		return "G", 2, 0
 	case t.Family == "bass":
 		if t.Kind == "tab" {
 			return "F", 4, -1

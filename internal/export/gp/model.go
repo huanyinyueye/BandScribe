@@ -331,6 +331,8 @@ func build(s *score.Score) (*gScore, error) {
 				bar.clef = "Neutral"
 			} else if t.Kind == "staff" && (t.Family == "bass" || t.Info["staff_clef"] == "F4") {
 				bar.clef = "F4"
+			} else if clef, _ := t.Info["staff_clef"].(string); t.Kind == "staff" && (clef == "C3" || clef == "C4") {
+				bar.clef = clef
 			}
 			if !perc {
 				bar.ks = g.masterBars[bi].fifths

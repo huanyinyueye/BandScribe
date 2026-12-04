@@ -185,6 +185,12 @@ func writeSongDegree(parent *node, interval int, suffix string) {
 	if interval == 2 && strings.HasSuffix(suffix, "9") {
 		degree[0] = "Ninth"
 	}
+	if interval == 5 && strings.HasSuffix(suffix, "11") {
+		degree[0] = "Eleventh"
+	}
+	if interval == 9 && strings.HasSuffix(suffix, "13") {
+		degree = [2]string{"Thirteenth", "Major"}
+	}
 	if interval == 9 && suffix == "dim7" {
 		degree = [2]string{"Seventh", "Diminished"}
 	}

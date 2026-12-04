@@ -122,6 +122,8 @@ func encode(s *score.Score) ([]byte, error) {
 	var lastSig [2]int
 	haveSig, haveBPM := false, false
 	lastBPM := 0.0
+	var lastKey score.KeySignature
+	haveKey := false
 	occurrences := make([][]playedBar, len(s.Bars))
 	for _, played := range playback {
 		occurrences[played.index] = append(occurrences[played.index], played)
@@ -139,6 +141,20 @@ func encode(s *score.Score) ([]byte, error) {
 		}
 		if b.Section != nil && *b.Section != "" {
 			events = append(events, event{t, 2, meta(0x06, latin1(*b.Section)), 0})
+		}
+		key := b.Key
+		if played.index == 0 && key == nil {
+			if fifths, ok := s.KeyFifths(); ok {
+				key = &score.KeySignature{Fifths: fifths, Mode: s.KeyMode()}
+			}
+		}
+		if key != nil && key.Fifths >= -7 && key.Fifths <= 7 && (!haveKey || *key != lastKey) {
+			minor := byte(0)
+			if key.Mode == "minor" {
+				minor = 1
+			}
+			events = append(events, event{t, 1, meta(0x59, []byte{byte(int8(key.Fifths)), minor}), 0})
+			lastKey, haveKey = *key, true
 		}
 	}
 	sort.SliceStable(events, func(i, j int) bool {

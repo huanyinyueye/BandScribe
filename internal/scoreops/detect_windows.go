@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"bandscribe/internal/layout"
 	"bandscribe/internal/pipeline"
-	"bandscribe/internal/score"
 	"bandscribe/internal/transcription"
 )
 
@@ -21,12 +19,12 @@ type ChordDetectionRequest struct {
 
 type ChordDetectionResult struct {
 	Version
-	TrackID    string        `json:"track_id"`
-	Candidates []score.Chord `json:"candidates"`
+	TrackID    string            `json:"track_id"`
+	Candidates []ChordSuggestion `json:"candidates"`
 }
 
 // DetectChords reuses the score editor's chord inference across the whole
-// selected range. Confidence is the existing note-derived heuristic.
+// selected range, reading every pitched track.
 func DetectChords(project string, request ChordDetectionRequest) (ChordDetectionResult, error) {
 	record, err := readVersion(project, request.Version)
 	if err != nil {
@@ -39,8 +37,7 @@ func DetectChords(project string, request ChordDetectionRequest) (ChordDetection
 	if track.Kind == "drums" || request.FirstBar < 0 || request.LastBar < request.FirstBar || request.LastBar >= len(record.Score.Bars) {
 		return ChordDetectionResult{}, fmt.Errorf("%w: a pitched track and valid inclusive bar range are required", ErrInvalid)
 	}
-	voices := layout.TrackVoices(track, record.Score.Bars)
-	candidates := nonNil(inferChords(track, voices[request.FirstBar:request.LastBar+1], request.FirstBar))
+	candidates := nonNil(inferChords(record.Score, track, nil, request.FirstBar, request.LastBar))
 	if _, err := readVersion(project, request.Version); err != nil {
 		return ChordDetectionResult{}, err
 	}

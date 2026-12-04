@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"bandscribe/internal/harmony"
 	"bandscribe/internal/layout"
 	"bandscribe/internal/rat"
 	"bandscribe/internal/score"
@@ -347,6 +348,8 @@ type SongQuery struct {
 	Version
 	TrackID string `json:"track_id"`
 	Bar     int    `json:"bar"`
+	// Sources are the tracks chord inference reads; empty means every pitched track.
+	Sources []string `json:"sources,omitempty"`
 }
 
 type LyricTarget struct {
@@ -359,13 +362,16 @@ type LyricTarget struct {
 
 type SongDetails struct {
 	Version
-	Capo        int           `json:"capo"`
-	Strings     []int         `json:"strings"`
-	ChordSlots  []string      `json:"chord_slots"`
-	Chords      []score.Chord `json:"chords"`
-	Suggestions []score.Chord `json:"suggestions"`
-	Lyrics      []LyricTarget `json:"lyrics"`
-	Notes       []NoteTarget  `json:"notes"`
+	Capo        int               `json:"capo"`
+	Strings     []int             `json:"strings"`
+	ChordSlots  []string          `json:"chord_slots"`
+	Chords      []ChordSuggestion `json:"chords"`
+	Suggestions []ChordSuggestion `json:"suggestions"`
+	// SlotCandidates are the ranked chord names for the notes at each chord slot.
+	SlotCandidates map[string][]harmony.Candidate `json:"slot_candidates"`
+	Key            *SongKey                       `json:"key,omitempty"`
+	Lyrics         []LyricTarget                  `json:"lyrics"`
+	Notes          []NoteTarget                   `json:"notes"`
 }
 
 func QuerySong(project string, query SongQuery) (SongDetails, error) {
@@ -381,9 +387,10 @@ func QuerySong(project string, query SongQuery) (SongDetails, error) {
 		return SongDetails{}, fmt.Errorf("%w: bar %d does not exist", ErrInvalid, query.Bar)
 	}
 	details := SongDetails{
-		Version: query.Version, Capo: track.Capo, Strings: nonNil(track.Tuning), Chords: []score.Chord{},
-		ChordSlots: []string{}, Suggestions: []score.Chord{}, Lyrics: []LyricTarget{},
-		Notes: barNotes(track, query.Bar),
+		Version: query.Version, Capo: track.Capo, Strings: nonNil(track.Tuning),
+		ChordSlots: []string{}, Chords: []ChordSuggestion{}, Suggestions: []ChordSuggestion{}, Lyrics: []LyricTarget{},
+		SlotCandidates: map[string][]harmony.Candidate{},
+		Notes:          barNotes(track, query.Bar),
 	}
 	if track.Kind != "drums" {
 		voices := layout.TrackVoices(track, record.Score.Bars)[query.Bar]
@@ -391,12 +398,20 @@ func QuerySong(project string, query SongQuery) (SongDetails, error) {
 		for _, pos := range slots {
 			details.ChordSlots = append(details.ChordSlots, pos.String())
 		}
+		details.Suggestions, details.SlotCandidates = chordsAround(record.Score, track, query.Sources, query.Bar)
+		key, hasKey := harmony.KeyOf(record.Score)
+		if hasKey {
+			details.Key = &SongKey{key, key.Name()}
+		}
 		for _, chord := range track.Chords {
 			if chord.Bar == query.Bar {
-				details.Chords = append(details.Chords, chord)
+				saved := ChordSuggestion{Chord: chord, Candidates: details.SlotCandidates[chord.PosQ]}
+				if hasKey {
+					saved.Roman = harmony.Roman(chord.Name, key)
+				}
+				details.Chords = append(details.Chords, saved)
 			}
 		}
-		details.Suggestions = nonNil(inferChords(track, [][2][]layout.Beat{voices}, query.Bar))
 	}
 	if track.Family == "vocals" {
 		for _, index := range vocalNotes(track, query.Bar, query.Bar, 0) {
@@ -471,7 +486,10 @@ func setChord(sheet *score.Score, data json.RawMessage) error {
 }
 
 func applyChords(sheet *score.Score, data json.RawMessage) error {
-	var selection trackRange
+	var selection struct {
+		trackRange
+		Sources []string `json:"sources"`
+	}
 	if err := decodeOptions(data, &selection); err != nil {
 		return err
 	}
@@ -486,8 +504,8 @@ func applyChords(sheet *score.Score, data json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	voices := layout.TrackVoices(track, sheet.Bars)
-	for _, chord := range inferChords(track, voices[first:last+1], first) {
+	for _, suggestion := range inferChords(sheet, track, selection.Sources, first, last) {
+		chord := suggestion.Chord
 		if !slices.ContainsFunc(track.Chords, func(current score.Chord) bool {
 			return current.Bar == chord.Bar && current.Position().Equal(chord.Position())
 		}) {
@@ -502,94 +520,6 @@ func sortChords(track *score.Track) {
 	slices.SortStableFunc(track.Chords, func(left, right score.Chord) int {
 		return cmp.Or(cmp.Compare(left.Bar, right.Bar), left.Position().Cmp(right.Position()))
 	})
-}
-
-func inferChords(track *score.Track, bars [][2][]layout.Beat, first int) []score.Chord {
-	var candidates []score.Chord
-	previous := ""
-	for index, voices := range bars {
-		groups := map[rat.Q][]*score.Note{}
-		for _, beats := range voices {
-			pos := rat.Int(0)
-			for _, beat := range beats {
-				for _, note := range beat.Notes {
-					if !beat.IsTied(note) {
-						groups[pos] = append(groups[pos], note)
-					}
-				}
-				pos = pos.Add(beat.LengthQ)
-			}
-		}
-		positions := make([]rat.Q, 0, len(groups))
-		for position := range groups {
-			positions = append(positions, position)
-		}
-		slices.SortFunc(positions, rat.Q.Cmp)
-		for _, position := range positions {
-			notes := groups[position]
-			name, confidence := identifyChord(notes)
-			if name == "" || name == previous {
-				continue
-			}
-			previous = name
-			candidates = append(candidates, score.Chord{
-				Bar: first + index, PosQ: position.String(), Name: name,
-				Frets: diagram(track, notes), Confidence: confidence,
-			})
-		}
-	}
-	return candidates
-}
-
-func identifyChord(notes []*score.Note) (string, float64) {
-	if len(notes) < 2 {
-		return "", 0
-	}
-	var classes [12]float64
-	bass := 128
-	for _, note := range notes {
-		if note.Pitch >= 0 && note.Pitch < 128 {
-			class := note.Pitch % 12
-			classes[class] = max(classes[class], max(note.Conf, 0.01))
-			bass = min(bass, note.Pitch)
-		}
-	}
-	var count int
-	var confidence float64
-	for _, value := range classes {
-		if value > 0 {
-			count++
-			confidence += value
-		}
-	}
-	if count < 2 {
-		return "", 0
-	}
-	bestName, bestRank := "", -1
-	for root, probability := range classes {
-		if probability == 0 {
-			continue
-		}
-		for _, quality := range score.ChordQualities {
-			if count != len(quality.Intervals) || slices.ContainsFunc(quality.Intervals, func(interval int) bool {
-				return classes[(root+interval)%12] == 0
-			}) {
-				continue
-			}
-			rank := 1
-			if root == bass%12 {
-				rank++
-			}
-			if rank > bestRank {
-				bestRank = rank
-				bestName = score.PitchClassName(root, false) + quality.Suffix
-				if root != bass%12 {
-					bestName += "/" + score.PitchClassName(bass, false)
-				}
-			}
-		}
-	}
-	return bestName, min(1, confidence/float64(count))
 }
 
 func diagram(track *score.Track, notes []*score.Note) []int {

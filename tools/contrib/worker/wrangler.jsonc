@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bandscribe-contrib",
+  // The Cloudflare account comes from CLOUDFLARE_ACCOUNT_ID when deploying.
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "bandscribe-contributions" }],
+  // Per-IP: 20 requests a minute (periods can only be 10 or 60 seconds).
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }],
+  // Key ids of contrib.PublicKey; add the new id here before rotating keys in the app.
+  "vars": { "KEY_IDS": "bba79170bfaf24ec" },
+  "observability": { "enabled": true }
+}

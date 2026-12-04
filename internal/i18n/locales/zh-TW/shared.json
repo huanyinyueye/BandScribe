@@ -1,0 +1,17 @@
+{
+  "play": "播放",
+  "pause": "暫停",
+  "playPosition": "播放位置",
+  "showTools": "顯示的工具",
+  "showRoll": "鋼琴捲簾",
+  "showRollWave": "捲簾下的錄音波形",
+  "showTimeline": "時間軸波形",
+  "showStemWaves": "分軌波形",
+  "showPractice": "練習工具",
+  "familyVocals": "人聲",
+  "familyDrums": "鼓",
+  "familyBass": "貝斯",
+  "familyGuitar": "吉他",
+  "familyPiano": "鋼琴",
+  "familyOther": "其他"
+}

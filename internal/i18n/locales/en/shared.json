@@ -1,0 +1,17 @@
+{
+  "play": "Play",
+  "pause": "Pause",
+  "playPosition": "Playback position",
+  "showTools": "Visible tools",
+  "showRoll": "Piano roll",
+  "showRollWave": "Recording waveform under the piano roll",
+  "showTimeline": "Timeline waveform",
+  "showStemWaves": "Stem waveforms",
+  "showPractice": "Practice tools",
+  "familyVocals": "Vocals",
+  "familyDrums": "Drums",
+  "familyBass": "Bass",
+  "familyGuitar": "Guitar",
+  "familyPiano": "Piano",
+  "familyOther": "Other"
+}

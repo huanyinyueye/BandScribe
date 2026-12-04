@@ -1,43 +1,46 @@
+# Stages and compresses a Windows release.
+#   gpu: CUDA audio.cpp (native/audiocpp/build.ps1 -Flavor gpu); cuBLAS downloads on first GPU use.
+#   cpu: CPU-only audio.cpp (native/audiocpp/build.ps1 -Flavor cpu).
+# Both need gui/dist (npm run build) and the small FFmpeg (native/ffmpeg/build.ps1).
 param(
+    [ValidateSet("gpu", "cpu")][string]$Flavor = "gpu",
     [string]$Out = "$PSScriptRoot\..\.cache\pkg",
     [string]$Cuda = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1",
     [string]$SevenZip = "C:\Program Files\7-Zip\7z.exe",
-    [string]$Runtime = "$PSScriptRoot\..\.cache\audiocpp-runtime"
+    [string]$Runtime,
+    [string]$FFmpeg = "$PSScriptRoot\..\.cache\ffmpeg-min"
 )
 $ErrorActionPreference = "Stop"
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $Root = (Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
-$Out = [IO.Path]::GetFullPath($Out)
+if (!$Runtime) {
+    $Runtime = "$Root\.cache\audiocpp-runtime" + $(if ($Flavor -eq "cpu") { "-cpu" } else { "" })
+}
+$limit = if ($Flavor -eq "cpu") { 100000000 } else { 300000000 }
+$Out = [IO.Path]::GetFullPath((Join-Path $Out $Flavor))
 $Stage = Join-Path $Out "BandScribe"
 $Runtime = [IO.Path]::GetFullPath($Runtime)
-$CudaLicense = Join-Path $Runtime "NVIDIA-CUDA-LICENSE.txt"
-if (-not (Test-Path -LiteralPath $CudaLicense -PathType Leaf)) {
-    $CudaLicense = Join-Path $Cuda "LICENSE"
-}
+$FFmpeg = [IO.Path]::GetFullPath($FFmpeg)
 $Models = Join-Path $Root "bandscribe\models"
 $AlphaTab = Join-Path $Root "gui\node_modules\@coderline\alphatab"
 $PDFJS = Join-Path $Root "gui\node_modules\pdfjs-dist"
-$FFmpegBuild = "ffmpeg-n8.1.3-1004-g8524289d26-win64-lgpl-shared-8.1"
-$FFmpegURL = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-28-13-45/$FFmpegBuild.zip"
-$FFmpegHash = "2e38ba854a985c50a7aa75ddff5a7390fb5eadb541854a5e70636eccfdbfdcd3"
 $AudioCPPCommit = "04a37f2e80ff2dbcdd84cc67848a970bd02a73e0"
 
-foreach ($path in @($SevenZip, "$Runtime\audiocpp_cli.exe", "$Root\gui\dist\index.html", $CudaLicense)) {
+$required = @($SevenZip, "$Runtime\audiocpp_cli.exe", "$Root\gui\dist\index.html", "$FFmpeg\ffmpeg.exe")
+if ($Flavor -eq "gpu") { $required += "$Cuda\LICENSE" }
+foreach ($path in $required) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path" }
+}
+# The CPU build must not depend on CUDA; the GPU build must start without cuBLAS (delay-loaded).
+$dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" |
+    Select-Object -Last 1
+if ($dumpbin) {
+    $imports = & $dumpbin.FullName /nologo /dependents "$Runtime\audiocpp_cli.exe" | Out-String
+    $section = ($imports -split "Image has the following delay load dependencies:")[0]
+    if ($section -match "(?i)cublas|cudart") { throw "$Runtime\audiocpp_cli.exe loads CUDA libraries at startup" }
 }
 
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
-$FFmpegZip = Join-Path $Out "$FFmpegBuild.zip"
-if (-not (Test-Path -LiteralPath $FFmpegZip -PathType Leaf) -or
-    (Get-FileHash -LiteralPath $FFmpegZip -Algorithm SHA256).Hash -ne $FFmpegHash) {
-    $download = "$FFmpegZip.part"
-    curl.exe --fail --silent --show-error --location --retry 3 --output $download $FFmpegURL
-    if ($LASTEXITCODE -ne 0) { throw "FFmpeg download failed ($LASTEXITCODE)" }
-    if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $FFmpegHash) {
-        throw "FFmpeg archive SHA-256 mismatch at $download"
-    }
-    Move-Item -LiteralPath $download -Destination $FFmpegZip -Force
-}
 if (Test-Path -LiteralPath $Stage) {
     $resolvedStage = (Resolve-Path -LiteralPath $Stage).ProviderPath
     if ($resolvedStage -ne $Stage -or (Get-Item -LiteralPath $Stage).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
@@ -63,14 +66,14 @@ Copy-Item -LiteralPath "$Models\onnx\subroformer_filters.copy.json" -Destination
 foreach ($name in "bsdsp.dll", "soxr.dll", "bsinfer.dll", "onnxruntime.dll", "onnxruntime_providers_shared.dll", "DirectML.dll") {
     Copy-Item -LiteralPath "$Root\bin\$name" -Destination $Stage
 }
-foreach ($name in "audiocpp_cli.exe", "cublas64_13.dll", "cublasLt64_13.dll", "cudart64_13.dll") {
-    Copy-Item -LiteralPath "$Runtime\$name" -Destination "$Stage\audiocpp"
-}
+Copy-Item -LiteralPath "$Runtime\audiocpp_cli.exe" -Destination "$Stage\audiocpp"
 foreach ($name in "bs_roformer.json", "muscriptor.json", "htdemucs_6stems.json") {
     Copy-Item -LiteralPath "$Runtime\model_specs\$name" -Destination "$Stage\audiocpp\model_specs"
 }
-foreach ($name in "msvcp140.dll", "vcomp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+foreach ($name in "msvcp140.dll", "msvcp140_1.dll", "vcomp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
     Copy-Item -LiteralPath "$env:SystemRoot\System32\$name" -Destination $Stage
+}
+foreach ($name in "msvcp140.dll", "vcomp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
     Copy-Item -LiteralPath "$env:SystemRoot\System32\$name" -Destination "$Stage\audiocpp"
 }
 Copy-Item -LiteralPath "$Root\LICENSE" -Destination "$Stage\LICENSE"
@@ -90,30 +93,24 @@ foreach ($name in "soxr-LICENCE.txt", "onnxruntime-LICENSE.txt", "onnxruntime-Th
 foreach ($name in "pocketfft_LICENSE.md", "librosa_LICENSE.md") {
     Copy-Item -LiteralPath "$Root\native\bsdsp\third_party\$name" -Destination "$Stage\licenses"
 }
-Copy-Item -LiteralPath $CudaLicense -Destination "$Stage\licenses\NVIDIA-CUDA-LICENSE.txt"
+if ($Flavor -eq "gpu") {
+    Copy-Item -LiteralPath "$Cuda\LICENSE" -Destination "$Stage\licenses\NVIDIA-CUDA-LICENSE.txt"
+}
 curl.exe --fail --silent --show-error --location --output "$Stage\licenses\audio.cpp-LICENSE.txt" `
     "https://raw.githubusercontent.com/0xShug0/audio.cpp/$AudioCPPCommit/LICENSE"
 if ($LASTEXITCODE -ne 0) { throw "audio.cpp license download failed ($LASTEXITCODE)" }
 
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = [IO.Compression.ZipFile]::OpenRead($FFmpegZip)
-try {
-    foreach ($entry in $zip.Entries) {
-        if ($entry.FullName -eq "$FFmpegBuild/LICENSE.txt") {
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, "$Stage\licenses\FFmpeg-LICENSE.txt")
-        } elseif ($entry.FullName -match '^.+/bin/(ffmpeg\.exe|[a-z]+-\d+\.dll)$') {
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path "$Stage\ffmpeg" $entry.Name))
-        }
-    }
-} finally {
-    $zip.Dispose()
-}
-& "$Stage\ffmpeg\ffmpeg.exe" -version | Set-Content -Encoding ascii "$Stage\licenses\FFmpeg-build.txt"
+Copy-Item -LiteralPath "$FFmpeg\ffmpeg.exe" -Destination "$Stage\ffmpeg"
+Copy-Item -LiteralPath "$FFmpeg\LICENSE.md" -Destination "$Stage\licenses\FFmpeg-LICENSE.md"
+Copy-Item -LiteralPath "$FFmpeg\COPYING.LGPLv2.1" -Destination "$Stage\licenses\FFmpeg-COPYING.LGPLv2.1.txt"
+Copy-Item -LiteralPath "$FFmpeg\lame-COPYING" -Destination "$Stage\licenses\LAME-COPYING.txt"
+& "$Stage\ffmpeg\ffmpeg.exe" -hide_banner -buildconf | Set-Content -Encoding ascii "$Stage\licenses\FFmpeg-build.txt"
 if ($LASTEXITCODE -ne 0) { throw "Staged FFmpeg could not run ($LASTEXITCODE)" }
+$FFmpegCommit = (Get-Content -LiteralPath "$FFmpeg\ffmpeg-commit.txt").Trim()
 Add-Content -Encoding ascii "$Stage\licenses\FFmpeg-build.txt" @(
-    "", "Build archive: $FFmpegURL",
-    "FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/8524289d26",
-    "Build scripts: https://github.com/FFmpeg-Builds/FFmpeg-Builds"
+    "", "FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/$FFmpegCommit",
+    "LAME source: https://sourceforge.net/projects/lame/files/lame/3.100/",
+    "Build script: native/ffmpeg/build.sh in the BandScribe repository"
 )
 Write-Host ("Staged runtime files in {0:F1}s" -f $timer.Elapsed.TotalSeconds)
 
@@ -129,17 +126,18 @@ try {
 }
 Write-Host ("Built Go executables in {0:F1}s" -f $timer.Elapsed.TotalSeconds)
 
-$archive = Join-Path $Out "BandScribe.7z"
+$archive = Join-Path $Out "BandScribe-windows-x64-$Flavor.7z"
 $partial = Join-Path $Out "BandScribe.partial.7z"
 if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial }
 $timer.Restart()
-& $SevenZip a -t7z -mx=1 -mmt=on $partial "$Stage\*" | Out-Null
+& $SevenZip a -t7z -mx=9 -mmt=on $partial "$Stage\*" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "7-Zip failed ($LASTEXITCODE)" }
 Write-Host ("Compressed release archive in {0:F1}s" -f $timer.Elapsed.TotalSeconds)
 $archiveBytes = (Get-Item -LiteralPath $partial).Length
-if ($archiveBytes -ge 1000000000) { throw "Archive is $archiveBytes bytes (limit: 1 GB)" }
+if ($archiveBytes -ge $limit) { throw "Archive is $archiveBytes bytes (limit for ${Flavor}: $limit)" }
 Move-Item -LiteralPath $partial -Destination $archive -Force
 [ordered]@{
+    flavor = $Flavor
     staged_bytes = (Get-ChildItem -LiteralPath $Stage -Recurse -File | Measure-Object Length -Sum).Sum
     archive_7z_bytes = $archiveBytes
     archive_7z_mb = [math]::Round($archiveBytes / 1000000, 1)

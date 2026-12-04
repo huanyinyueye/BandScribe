@@ -7,7 +7,8 @@ BandScribe used: `soxr.resample`, `librosa.effects.pitch_shift`, `librosa.featur
 Build (MSVC 2022 + CMake): `powershell -File native/bsdsp/build.ps1`. Output: `bin/bsdsp.dll` and
 `bin/soxr.dll`. The Go runtime loads them through `internal/dsp`.
 
-The [DSP parity report](../../docs/e2e/2026-11-29-bsdsp/result.md) records the
+The DSP parity report (`docs/e2e/2026-11-29-bsdsp/result.md`, in git history
+since the 2026-12-04 cleanup; `git show 5a392b0:docs/e2e/2026-11-29-bsdsp/result.md`) records the
 comparison with librosa and python-soxr and the whole-song transcription results.
 
 ## Third-party code and licences

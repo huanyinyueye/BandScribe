@@ -12,6 +12,7 @@
     "incremental": true,
     "tsBuildInfoFile": "../.cache/gui.tsbuildinfo",
     "isolatedModules": true,
+    "resolveJsonModule": true,
     "allowSyntheticDefaultImports": true
   },
   "include": ["src"]

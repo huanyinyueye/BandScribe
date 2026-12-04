@@ -383,6 +383,7 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .rr-meta.warn { color: var(--warn); }
 .rr-end { color: var(--faint); }
 .rr-low { font-size: 11.5px; color: var(--low); font-variant-numeric: tabular-nums; font-weight: 600; }
+.rr-doubled { display: inline-flex; color: var(--muted); }
 .rail-msg { margin: 4px 14px; }
 
 /* Mixer rows in the track rail: recording, synth, then one per score track (colour bar on the left). */

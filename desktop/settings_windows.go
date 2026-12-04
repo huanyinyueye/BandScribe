@@ -78,7 +78,7 @@ func (app *desktopApp) projectSettings(c *ui.Context, disabled bool) {
 			iconChoice(c, "profile", profileChoices(), cfg.Profile, disabled, func(profile string) {
 				next := app.info.defaults(profile)
 				next.Title, next.StemOverrides, next.Instruments = cfg.Title, cfg.StemOverrides, cfg.Instruments
-				next.SplitGuitars = cfg.SplitGuitars
+				next.SplitGuitars, next.GuitarParts = cfg.SplitGuitars, cfg.GuitarParts
 				app.config = next
 			}).Label(tr("desktop.mode"))
 		})
@@ -91,6 +91,14 @@ func (app *desktopApp) projectSettings(c *ui.Context, disabled bool) {
 			ui.Slider(c, &cfg.LowConfidence, 0, 1).Step(.05).Label(tr("desktop.lowConfidence")).Width(220).Disabled(disabled)
 			hint(c, tr("desktop.lowConfidenceHint"))
 			ui.Checkbox(c, &cfg.Strict, tr("desktop.strict")).Disabled(disabled)
+		})
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, tr("desktop.guitarParts")).TextColor(theme.TextMuted)
+			choice(c, tr("desktop.guitarParts"), cfg.GuitarParts, []selectOption{
+				{"", tr("desktop.guitarPartsAuto")},
+				{"combined", tr("desktop.guitarPartsCombined")},
+				{"pan", tr("desktop.guitarPartsPan")},
+			}, disabled, func(value string) { cfg.GuitarParts = value }).MaxWidth(390)
 		})
 		app.advancedSettings(c, cfg, disabled)
 	})

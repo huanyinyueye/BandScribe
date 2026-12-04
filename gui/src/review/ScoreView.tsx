@@ -1483,8 +1483,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     const info = (view === 'fixed' ? reviewTracks : summary?.tracks)?.find((s) => s.name === track.name);
     if (!info) return familyLabel(track.family);
     const parts = [info.info?.tuning_name ? String(info.info.tuning_name) : familyLabel(info.family), t('review.notesN', { count: info.notes })];
+    if (info.info?.stereo_side) parts.push(t(info.info.stereo_side === 'left' ? 'review.guitarSideLeft' : 'review.guitarSideRight'));
     return parts.join(' · ');
   };
+  const doubledTip = t('review.guitarDoubled');
   const trackLow = (name: string) => {
     const info = isRef ? undefined : (view === 'fixed' ? reviewTracks : summary?.tracks)?.find((s) => s.name === name);
     return info && info.notes > 0 && info.low_conf ? Math.round((info.low_conf / info.notes) * 100) : null;
@@ -1835,6 +1837,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           {tracks.map((t) => {
             const sel = visible?.length === 1 && visible[0] === t.index;
             const low = trackLow(t.name);
+            const doubled = !isRef && (view === 'fixed' ? reviewTracks : summary?.tracks)?.find((s) => s.name === t.name)?.info?.stereo_layout === 'doubled';
             const settings = mix.tracks[t.index] ?? {};
             // A part made with 換成… keeps its instrument name instead of the family label.
             const arranged = !isRef && reviewTracks.some((item) => item.name === t.name && item.info?.instrument);
@@ -1854,6 +1857,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
                   aria-pressed={sel} onClick={() => show([t.index])} title={trackTip(t.name, trackMeta(t))}>
                   {familyIcon(t.family)}
                   <span className="rr-name">{name}</span>
+                  {doubled && <span className="rr-doubled" title={doubledTip} aria-label={doubledTip}><I.doubled size={13} /></span>}
                   {low != null && <span className="rr-low" title="低信心音比例">{low}%</span>}
                 </button>
                 {(canSplit || firstOfPair) && <button type="button" className="tbtn sm trk-split" disabled={reviewBusy}

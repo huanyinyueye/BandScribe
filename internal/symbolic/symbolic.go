@@ -31,6 +31,11 @@ type Config struct {
 	// register (score.SplitRegister) instead of one combined track. Off by
 	// default: it cannot tell whether a song really has two guitars.
 	SplitGuitars bool `json:"split_guitars,omitempty"`
+	// GuitarParts says how a stereo guitar stem becomes parts: "" reads the
+	// stereo layout (internal/stereo) and transcribes the left and right parts
+	// separately only when they hold different guitars; "combined" never splits;
+	// "pan" always splits a stereo stem by its sides.
+	GuitarParts string `json:"guitar_parts,omitempty"`
 	// Per-family preferences from the instrument settings. CustomStrings is
 	// read when a family's tuning key is "custom" (MIDI, highest first).
 	CustomStrings map[string][]int               `json:"custom_strings,omitempty"`
@@ -53,7 +58,17 @@ type Input struct {
 	Downbeats   []float64                                      `json:"downbeats"`
 	BarFeatures func([]analysis.MeterBar) ([][]float64, error) `json:"-"`
 	Stage       func(string, string) error                     `json:"-"`
+	// GuitarLayout is the stereo layout of the guitar stem (stereo.Centered,
+	// Doubled or Split); "" when it was not read.
+	GuitarLayout string `json:"guitar_layout,omitempty"`
 }
+
+// Guitar part modes (Config.GuitarParts).
+const (
+	GuitarPartsAuto     = ""
+	GuitarPartsCombined = "combined"
+	GuitarPartsPan      = "pan"
+)
 
 type Result struct {
 	Score       *score.Score                    `json:"score"`
@@ -119,7 +134,7 @@ func (result *Result) vote(input Input) error {
 		if len(available) > 1 {
 			secondary = append([]transcription.Note{}, input.Raw[available[1]][family]...)
 		}
-		notes, stats := transcription.Consensus(primary, secondary, cfg.OnsetTolerance, false)
+		notes, stats := consensusByPart(primary, secondary, cfg.OnsetTolerance)
 		counts := map[string]any{"matched": stats.Matched, "primary_only": stats.PrimaryOnly,
 			"secondary_only": stats.SecondaryOnly, "agreement": pyfmt.Round(stats.Agreement(), 3)}
 		result.Consensus[family] = append([]transcription.Note{}, notes...)
@@ -256,13 +271,26 @@ func (result *Result) assignTab(cfg Config) (map[string]tabDetails, error) {
 				*weight = value
 			}
 		}
-		assigned := tab.Assign(notes, tuning, options)
-		for _, note := range assigned.Unplaced {
-			result.Attribution.Remove(note, fmt.Sprintf("unplayable in %s (no string/fret position)", tuning.Name))
+		var placed []transcription.Note
+		unplaced := 0
+		parts := byPart(notes)
+		for part, partNotes := range parts {
+			assigned := tab.Assign(partNotes, tuning, options)
+			for _, note := range assigned.Unplaced {
+				result.Attribution.Remove(note, fmt.Sprintf("unplayable in %s (no string/fret position)", tuning.Name))
+			}
+			for _, note := range assigned.Notes {
+				note.Part = part
+				placed = append(placed, note)
+			}
+			unplaced += len(assigned.Unplaced)
 		}
-		result.Notes[setting.family] = append([]transcription.Note{}, assigned.Notes...)
+		if len(parts) > 1 {
+			sortNotes(placed)
+		}
+		result.Notes[setting.family] = placed
 		details.Tuning, details.Name, details.Strings = tuning.Key, tuning.Name, openStrings
-		details.Unplaced = len(assigned.Unplaced)
+		details.Unplaced = unplaced
 		info[setting.family] = details
 	}
 	return info, nil
@@ -338,13 +366,29 @@ func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) err
 		if len(notes) == 0 {
 			continue
 		}
-		quantized, grid, stats := notation.QuantizeWith(notes, bars, tempo, definition.kind == "drums", input.Config.LowConfidence,
-			input.Config.Quantization[definition.family], priors)
-		track := score.Track{ID: definition.family, Family: definition.family, Name: definition.name,
-			Kind: definition.kind, MidiProgram: definition.program, Notes: quantized, Grid: grid, Info: map[string]any{}}
-		if info, exists := tabInfo[definition.family]; exists {
-			track.TuningKey, track.Tuning, track.Capo = &info.Tuning, info.Strings, info.Capo
-			track.Info["tuning_name"] = info.Name
+		newTrack := func(notes []transcription.Note) (score.Track, notation.QuantizeStats) {
+			quantized, grid, stats := notation.QuantizeWith(notes, bars, tempo, definition.kind == "drums", input.Config.LowConfidence,
+				input.Config.Quantization[definition.family], priors)
+			track := score.Track{ID: definition.family, Family: definition.family, Name: definition.name,
+				Kind: definition.kind, MidiProgram: definition.program, Notes: quantized, Grid: grid, Info: map[string]any{}}
+			if info, exists := tabInfo[definition.family]; exists {
+				track.TuningKey, track.Tuning, track.Capo = &info.Tuning, info.Strings, info.Capo
+				track.Info["tuning_name"] = info.Name
+			}
+			return track, stats
+		}
+		if definition.family == "guitar" {
+			if parts := byPart(notes); len(parts) == 2 {
+				first, stats := newTrack(parts[1])
+				second, _ := newTrack(parts[2])
+				built.Tracks = append(built.Tracks, nameGuitarParts(first, second, parts[1], parts[2])...)
+				quantization[definition.family] = stats
+				continue
+			}
+		}
+		track, stats := newTrack(notes)
+		if definition.family == "guitar" && input.GuitarLayout != "" {
+			track.Info["stereo_layout"] = input.GuitarLayout
 		}
 		if definition.family == "guitar" && input.Config.SplitGuitars {
 			if low, high := score.SplitRegister(track.Notes); len(low) >= max(1, len(track.Notes)/20) && len(high) >= max(1, len(track.Notes)/20) {

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const lib = path.join(here, '..', 'exporter', 'node_modules', '@coderline', 'alphatab', 'dist',
+const lib = path.join(here, '..', '..', 'gui', 'node_modules', '@coderline', 'alphatab', 'dist',
   'alphaTab.mjs');
 const alphaTab = await import(pathToFileURL(lib).href);
 

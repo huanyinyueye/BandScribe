@@ -17,7 +17,11 @@ import (
 	"bandscribe/internal/transcription"
 )
 
-func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, activity map[string]transcription.Activity) (symbolic.Input, error) {
+// transcribe runs every backend on the stems. guitarParts, when not empty, holds the left and right
+// parts of the guitar stem (run.guitarParts): each is transcribed on its own and its notes carry
+// Part 1 or 2.
+func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, activity map[string]transcription.Activity,
+	guitarParts []audio.Samples) (symbolic.Input, error) {
 	cfg := run.config
 	input := symbolic.Input{Raw: map[string]map[string][]transcription.Note{}, Pitched: []string{}}
 	for _, family := range cfg.Instruments {
@@ -60,6 +64,12 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 		jobs := []audiocpp.TranscriptionJob{}
 		if slices.Contains(cfg.PitchedBackends, id) {
 			for _, family := range input.Pitched {
+				if family == "guitar" && len(guitarParts) > 0 {
+					for _, part := range guitarParts {
+						jobs = append(jobs, audiocpp.TranscriptionJob{Audio: part, Family: family})
+					}
+					continue
+				}
 				jobs = append(jobs, audiocpp.TranscriptionJob{Audio: stems[family], Family: family})
 			}
 		}
@@ -112,14 +122,23 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 		}
 		raw := make(map[string][]transcription.Note, len(jobs))
 		counts := make(map[string]int, len(jobs))
+		part := 0
 		for job, notes := range results {
 			family := jobs[job].Family
 			prefix := "raw_" + id + "_" + family
+			if family == "guitar" && len(guitarParts) > 0 {
+				part++
+				prefix += fmt.Sprintf("_part%d", part)
+				for index := range notes {
+					notes[index].Part = part
+				}
+			}
 			if family == "mix" {
 				prefix = "mix_" + id
 				input.MixNotes = append([]transcription.Note{}, notes...)
 			} else {
-				raw[family], counts[family] = notes, len(notes)
+				raw[family] = append(raw[family], notes...)
+				counts[family] += len(notes)
 			}
 			if err := run.writeNotes(prefix, notes); err != nil {
 				return input, err

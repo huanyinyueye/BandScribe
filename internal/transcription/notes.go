@@ -16,6 +16,9 @@ type Note struct {
 	String     *int     `json:"string"`
 	Fret       *int     `json:"fret"`
 	Flags      []string `json:"flags"`
+	// Part is 1 or 2 when the guitar stem was split into its left and right
+	// parts (internal/stereo) and the note was transcribed from that part.
+	Part int `json:"part,omitempty"`
 }
 
 func (note Note) Duration() float64 {

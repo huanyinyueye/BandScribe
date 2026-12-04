@@ -128,6 +128,11 @@ func (config Config) Validate() error {
 			return fmt.Errorf("unknown export format %q", format)
 		}
 	}
+	switch config.GuitarParts {
+	case symbolic.GuitarPartsAuto, symbolic.GuitarPartsCombined, symbolic.GuitarPartsPan:
+	default:
+		return fmt.Errorf("unknown guitar_parts %q (expected auto, combined or pan)", config.GuitarParts)
+	}
 	for key, weight := range config.GuitarDP {
 		switch key {
 		case "open_bonus", "high_fret_weight", "span_weight", "move_weight", "string_jump_weight", "pause_reset":

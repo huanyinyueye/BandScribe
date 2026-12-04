@@ -51,6 +51,7 @@ type manifest struct {
 	Exports       map[string]any         `json:"exports"`
 	Consensus     map[string]any         `json:"consensus,omitempty"`
 	BeatAgreement *float64               `json:"beat_agreement_mix_vs_drums,omitempty"`
+	GuitarLayout  map[string]any         `json:"guitar_layout,omitempty"`
 	QA            *qa.Result             `json:"qa,omitempty"`
 	Summary       map[string]any         `json:"summary,omitempty"`
 	Error         map[string]string      `json:"error,omitempty"`
@@ -205,7 +206,8 @@ func (run *run) execute(source string) error {
 	if err := run.stage("transcribe", "transcribing"); err != nil {
 		return err
 	}
-	input, err := run.transcribe(mix.Samples, stems, activity)
+	guitarLayout, guitarParts := run.guitarParts(stems, activity)
+	input, err := run.transcribe(mix.Samples, stems, activity, guitarParts)
 	background.Wait()
 	beatSession.close()
 	if err != nil {
@@ -229,6 +231,7 @@ func (run *run) execute(source string) error {
 	input.Config, input.Activity, input.Confidence = run.config.Config, activity, confidence
 	input.AudioTitle, input.SourceAudio = audioTitle(source), filepath.Base(source)
 	input.Beats, input.Downbeats = beats, downbeats
+	input.GuitarLayout = guitarLayout
 	input.Stage = run.stage
 	input.BarFeatures = run.barFeatures(mono, mix.Rate)
 	input.LocalPower = func(family string, onset float64) float64 {

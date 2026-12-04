@@ -68,6 +68,7 @@ func command(ctx context.Context, args []string) error {
 	transcriber := flags.String("transcriber", "", "muscriptor_medium or basic_pitch")
 	instruments := flags.String("instruments", "", "comma-separated instrument families")
 	splitGuitars := flags.Bool("split-guitars", false, "write the guitar as rhythm and lead tracks split by register")
+	guitarParts := flags.String("guitar-parts", "auto", "stereo guitar parts: auto (split the left and right guitars when they play different parts), combined, or pan (always split by side)")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "Usage: bandscribe transcribe <audio> [options]")
 		flags.PrintDefaults()
@@ -100,6 +101,9 @@ func command(ctx context.Context, args []string) error {
 	}
 	config.Strict, config.ReuseCache, config.Title = *strict, !*noCache, *title
 	config.SplitGuitars = *splitGuitars
+	if *guitarParts != "auto" {
+		config.GuitarParts = *guitarParts
+	}
 	if *guitar != "" {
 		config.GuitarTuning = *guitar
 	}

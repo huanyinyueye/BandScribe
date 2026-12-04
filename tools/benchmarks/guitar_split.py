@@ -3,6 +3,9 @@
     node tools/benchmarks/gp_reference.mjs ref.gp ref.json
     uv run python tools/benchmarks/guitar_split.py ref.json out/<song> --offset 0.172125 [--window 30 90]
 
+ref.json may also be a per-part reference in seconds, {"rhythm": [[onset, offset, midi], ...], "lead": [...]}
+(the GuitarSet two-guitar mixes of docs/e2e/2026-12-04-dual-guitar).
+
 Reports, for the whole song (or the window): note F1 of the guitar tracks together against all reference
 guitars (the split must not change it), note F1 of each part against every reference guitar, and the
 share of correctly transcribed notes that landed in each part per reference guitar.
@@ -40,10 +43,16 @@ def main():
     parser.add_argument("--window", type=float, nargs=2, default=None)
     args = parser.parse_args()
     ref = json.loads(Path(args.reference).read_text(encoding="utf-8"))
-    ref["audio_offset_seconds"] = args.offset
-    conv = tick_to_seconds(ref)
-    guitars = [i for i, t in enumerate(ref["tracks"]) if not t["isPercussion"] and 24 <= t["program"] <= 31]
-    rows = sorted((conv(n["tick"]), n["key"], g) for g, i in enumerate(guitars) for n in ref["tracks"][i]["notes"])
+    if "tracks" in ref:
+        ref["audio_offset_seconds"] = args.offset
+        conv = tick_to_seconds(ref)
+        guitars = [i for i, t in enumerate(ref["tracks"]) if not t["isPercussion"] and 24 <= t["program"] <= 31]
+        names = [f"GT{g + 1} {ref['tracks'][i]['name']} ({len(ref['tracks'][i]['notes'])} notes)" for g, i in enumerate(guitars)]
+        rows = sorted((conv(n["tick"]), n["key"], g) for g, i in enumerate(guitars) for n in ref["tracks"][i]["notes"])
+    else:
+        guitars = list(ref)
+        names = [f"GT{g + 1} {part} ({len(ref[part])} notes)" for g, part in enumerate(guitars)]
+        rows = sorted((on + args.offset, int(pitch), g) for g, part in enumerate(guitars) for on, _, pitch in ref[part])
     ron = np.array([r[0] for r in rows]); rp = np.array([r[1] for r in rows]); rt = np.array([r[2] for r in rows])
     score = json.loads((Path(args.run) / "score.json").read_text(encoding="utf-8"))
     parts = [t for t in score["tracks"] if t["family"] == "guitar"]
@@ -55,7 +64,7 @@ def main():
         keep = (ron >= a) & (ron < b); ron, rp, rt = ron[keep], rp[keep], rt[keep]
         keep = (eon >= a) & (eon < b); eon, eoff, ep, epart = eon[keep], eoff[keep], ep[keep], epart[keep]
     result = {"parts": [t["name"] for t in parts],
-              "reference": [f"GT{g + 1} {ref['tracks'][i]['name']} ({len(ref['tracks'][i]['notes'])} notes)" for g, i in enumerate(guitars)],
+              "reference": names,
               "together": f1(ron, rp, eon, eoff, ep), "per_part": {}, "assignment": {}}
     for k, name in enumerate(result["parts"]):
         sel = epart == k

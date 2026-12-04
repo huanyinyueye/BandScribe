@@ -67,6 +67,7 @@ export const I = {
   headphones: (p: P) => <S {...p}><path d="M2.75 11V8.5a5.25 5.25 0 0 1 10.5 0V11" /><rect x="2.25" y="9.75" width="2.5" height="4" rx=".8" /><rect x="11.25" y="9.75" width="2.5" height="4" rx=".8" /></S>,
   zoomIn: (p: P) => <S {...p}><circle cx="7" cy="7" r="4.5" /><path d="M10.25 10.25 14 14M5 7h4M7 5v4" /></S>,
   zoomOut: (p: P) => <S {...p}><circle cx="7" cy="7" r="4.5" /><path d="M10.25 10.25 14 14M5 7h4" /></S>,
+  doubled: (p: P) => <S {...p}><path d="M2 6.25c2-2 4-2 6 0s4 2 6 0M2 10.75c2-2 4-2 6 0s4 2 6 0" /></S>,
   layers: (p: P) => <S {...p}><path d="M8 2 14 5 8 8 2 5zM2 8l6 3 6-3M2 11l6 3 6-3" /></S>,
   info: (p: P) => <S {...p}><circle cx="8" cy="8" r="6" /><path d="M8 7.25v4M8 4.9v.01" /></S>,
   settings: (p: P) => <S {...p}><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" /><circle cx="10" cy="4.5" r="1.5" /><circle cx="6" cy="11.5" r="1.5" /></S>,

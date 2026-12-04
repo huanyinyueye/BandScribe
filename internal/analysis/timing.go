@@ -20,6 +20,10 @@ func AnalyzeTiming(beats, downbeats []float64) (TempoMap, Meter, error) {
 		tempo.Segments = []TempoSegment{{StartTime: start, BPM: tempo.GlobalBPM}}
 		return tempo, regularMeter(tempo.Beats, downbeats, pulse), nil
 	}
+	beats = NormalizeBeatLevel(beats)
+	if tempo, err = BuildTempoMap(beats); err != nil {
+		return TempoMap{}, Meter{}, err
+	}
 	return tempo, AnalyzeMeter(beats, downbeats, 0.08), nil
 }
 

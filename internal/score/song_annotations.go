@@ -118,6 +118,13 @@ var ChordQualities = []ChordQuality{
 	{"9", "dominant-ninth", []int{0, 2, 4, 7, 10}},
 	{"maj9", "major-ninth", []int{0, 2, 4, 7, 11}},
 	{"m9", "minor-ninth", []int{0, 2, 3, 7, 10}},
+	{"7sus4", "suspended-fourth", []int{0, 5, 7, 10}},
+	{"add9", "major", []int{0, 2, 4, 7}},
+	{"madd9", "minor", []int{0, 2, 3, 7}},
+	{"11", "dominant-11th", []int{0, 2, 4, 5, 7, 10}},
+	{"m11", "minor-11th", []int{0, 2, 3, 5, 7, 10}},
+	{"13", "dominant-13th", []int{0, 2, 4, 7, 9, 10}},
+	{"maj13", "major-13th", []int{0, 2, 4, 7, 9, 11}},
 }
 
 var pitchClasses = [...]string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}

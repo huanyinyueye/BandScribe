@@ -40,6 +40,7 @@ var tunings = []Tuning{
 	{"bass_drop_c", "Bass drop C", "bass", []int{41, 36, 31, 24}},
 	{"bass5_standard", "5-string bass (B E A D G)", "bass", []int{43, 38, 33, 28, 23}},
 	{"bass6_standard", "6-string bass (B E A D G C)", "bass", []int{48, 43, 38, 33, 28, 23}},
+	{"ukulele_standard", "Ukulele (G C E A)", "ukulele", []int{69, 64, 60, 67}},
 }
 
 func Tunings() []Tuning {

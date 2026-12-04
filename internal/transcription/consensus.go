@@ -7,10 +7,17 @@ import (
 )
 
 const (
-	matchedBase   = 0.6
-	primaryOnly   = 0.45
-	secondaryOnly = 0.35
-	singleBackend = 0.8
+	matchedBase = 0.6
+	// MuScriptor (the primary pitched model) reports every note at 1.0, so
+	// this scale is the note's confidence when Basic Pitch did not find it.
+	// On four songs with Guitar Pro references (docs/e2e/2026-12-04-beat-snap)
+	// MuScriptor-only guitar notes were right as often as agreed ones
+	// (0.69 vs 0.70): 0.45 marked three quarters of all notes for review and
+	// the mark told nothing (AUC 0.50 on Neo-Aspect).
+	primaryOnly     = 0.7
+	drumPrimaryOnly = 0.45
+	secondaryOnly   = 0.35
+	singleBackend   = 0.8
 	// ADTOF is the second drum opinion and its peak activation is already a calibrated
 	// probability: on a synthetic Sonivox render of a 1816-hit song, ADTOF-only hits with
 	// activation >= 0.5 were 92% correct, yet 0.35x pushed every one of them under the 0.5
@@ -150,7 +157,11 @@ func combine(primary, secondary []Note, pairs []Pair, dropUnconfirmed, drums boo
 		usedSecondary[pair.Secondary] = true
 	}
 	if !dropUnconfirmed {
-		out = appendUnmatched(out, primary, usedPrimary, primaryOnly)
+		first := primaryOnly
+		if drums {
+			first = drumPrimaryOnly
+		}
+		out = appendUnmatched(out, primary, usedPrimary, first)
 		scale := secondaryOnly
 		if drums {
 			scale = drumSecondaryOnly

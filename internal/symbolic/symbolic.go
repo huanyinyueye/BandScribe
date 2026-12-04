@@ -1,6 +1,7 @@
 package symbolic
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -279,6 +280,10 @@ var tracks = []struct {
 	{"drums", "Drums", "drums", 0},
 }
 
+// gridWeight is how much each track's onsets count when the song's beat
+// subdivisions are learned: drums and guitar are the steadiest.
+var gridWeight = map[string]float64{"drums": 3, "guitar": 1.5, "bass": 1, "piano": 0.5, "vocals": 0.5, "other": 0.25}
+
 func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) error {
 	tempo, meter, err := analysis.AnalyzeTiming(input.Beats, input.Downbeats)
 	if err != nil {
@@ -301,6 +306,11 @@ func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) err
 			}
 		}
 	}
+	tempo, gridShift := analysis.AlignToOnsets(tempo, gridOnsets(result.Notes))
+	for index := range meter.Bars {
+		meter.Bars[index].StartTime += gridShift
+		meter.Bars[index].EndTime += gridShift
+	}
 	sections := []analysis.Section{}
 	if input.BarFeatures != nil {
 		features, err := input.BarFeatures(meter.Bars)
@@ -318,13 +328,18 @@ func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) err
 	key := analysis.EstimateKey(pitched)
 	built := &score.Score{Title: title, Bars: bars, Key: key}
 	quantization := map[string]notation.QuantizeStats{}
+	var samples []notation.GridSample
+	for _, definition := range tracks {
+		samples = append(samples, notation.GridSample{Notes: result.Notes[definition.family], Weight: gridWeight[definition.family]})
+	}
+	priors := notation.LearnGridPriors(samples, bars, tempo)
 	for _, definition := range tracks {
 		notes := result.Notes[definition.family]
 		if len(notes) == 0 {
 			continue
 		}
 		quantized, grid, stats := notation.QuantizeWith(notes, bars, tempo, definition.kind == "drums", input.Config.LowConfidence,
-			input.Config.Quantization[definition.family])
+			input.Config.Quantization[definition.family], priors)
 		track := score.Track{ID: definition.family, Family: definition.family, Name: definition.name,
 			Kind: definition.kind, MidiProgram: definition.program, Notes: quantized, Grid: grid, Info: map[string]any{}}
 		if info, exists := tabInfo[definition.family]; exists {
@@ -358,12 +373,44 @@ func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) err
 	result.Analysis = map[string]any{
 		"beats": roundedTimes(input.Beats), "downbeats": roundedTimes(input.Downbeats),
 		"score_beats": roundedTimes(tempo.Beats), "score_downbeats": meter.Bars,
-		"global_bpm": tempo.GlobalBPM, "tempo_segments": tempo.Segments,
+		"global_bpm": tempo.GlobalBPM, "tempo_segments": tempo.Segments, "grid_shift_ms": pyfmt.Round(gridShift*1000, 1),
 		"meter": map[string]any{"dominant": [2]int{dominantNumerator, dominantDenominator},
 			"pickup_beats": meter.PickupBeats, "changes": append([]analysis.MeterChange{}, meter.Changes...)},
 		"bars": reportBars, "key": key, "sections": sections,
 	}
 	return nil
+}
+
+// gridOnsets lists the note starts that place the beat grid. Kick and snare
+// hits mark the beat best; pitched notes count by their confidence.
+func gridOnsets(notes map[string][]transcription.Note) []analysis.Onset {
+	var onsets []analysis.Onset
+	for _, family := range slices.Sorted(maps.Keys(notes)) {
+		for _, note := range notes[family] {
+			weight := note.Confidence
+			if family == "drums" {
+				weight = 0.5
+				if note.Pitch == 35 || note.Pitch == 36 || note.Pitch == 38 || note.Pitch == 40 {
+					weight = 1.5
+				}
+			}
+			onsets = append(onsets, analysis.Onset{Time: note.Onset, Weight: weight})
+		}
+	}
+	// A chord is one attack: keep its strongest tone so dense chords do not
+	// outvote the drums.
+	slices.SortFunc(onsets, func(first, second analysis.Onset) int {
+		return cmp.Or(cmp.Compare(first.Time, second.Time), cmp.Compare(second.Weight, first.Weight))
+	})
+	merged := onsets[:0]
+	for _, onset := range onsets {
+		if count := len(merged); count > 0 && onset.Time-merged[count-1].Time < 0.015 {
+			merged[count-1].Weight = max(merged[count-1].Weight, onset.Weight)
+			continue
+		}
+		merged = append(merged, onset)
+	}
+	return merged
 }
 
 func roundedTimes(times []float64) []float64 {
@@ -372,4 +419,15 @@ func roundedTimes(times []float64) []float64 {
 		result[index] = pyfmt.Round(value, 4)
 	}
 	return result
+}
+
+// Rescore rebuilds the score from already voted and tab-assigned notes, as
+// buildScore does in a full run. Developer tools use it to re-quantise a
+// finished run without transcribing again.
+func Rescore(input Input, notes map[string][]transcription.Note) (*Result, error) {
+	result := &Result{Notes: notes, Stats: map[string]any{}, Attribution: transcription.NewAttribution(), Warnings: []string{}}
+	if err := result.buildScore(input, map[string]tabDetails{}); err != nil {
+		return nil, err
+	}
+	return result, nil
 }

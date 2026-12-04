@@ -23,6 +23,7 @@ import { beatSeconds, playCountIn } from './practice';
 import { readReference } from '../scoreio/reference';
 import { RegionReview } from './RegionReview';
 import { ReviewTrackForm } from './ReviewTrackForm';
+import { InstrumentSwitch, SwitchButton } from './InstrumentSwitch';
 import { reviewApi } from './reviewApi';
 import TempoMapEditor from './TempoMapEditor';
 import { exportMidi } from '../export/exportMidi';
@@ -388,6 +389,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const displayedStaff = notationMode(staffOptions, staff);
   const [zoom, setZoom] = useState(0.9);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [switchTrack, setSwitchTrack] = useState<string | null>(null);
   const panelRef = useRef(panel);
   panelRef.current = panel;
   useEffect(() => {
@@ -1821,7 +1823,9 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
             const sel = visible?.length === 1 && visible[0] === t.index;
             const low = trackLow(t.name);
             const settings = mix.tracks[t.index] ?? {};
-            const name = tracks.filter((o) => o.family === t.family).length > 1 ? t.name : familyLabel(t.family) || t.name;
+            // A part made with 換成… keeps its instrument name instead of the family label.
+            const arranged = !isRef && reviewTracks.some((item) => item.name === t.name && item.info?.instrument);
+            const name = arranged || tracks.filter((o) => o.family === t.family).length > 1 ? t.name : familyLabel(t.family) || t.name;
             const change = (value: TrackMix) => setMix((current) => ({
               ...current, tracks: { ...current.tracks, [t.index]: { ...current.tracks[t.index], ...value } },
             }));
@@ -1843,6 +1847,8 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
                   onClick={() => void splitTrack(edited!.id, firstOfPair ? partner!.id : undefined)}
                   title={firstOfPair ? '合併回一軌吉他' : '分開吉他：依音域分成節奏（低音和弦）與主奏（高音）兩軌'}
                   aria-label={firstOfPair ? '合併吉他' : '分開吉他'}>{firstOfPair ? <I.layers size={14} /> : <I.split size={14} />}</button>}
+                {review && edited && edited.kind !== 'drums' && <SwitchButton beside={canSplit || firstOfPair} disabled={reviewBusy}
+                  onClick={() => setSwitchTrack(edited.id)} />}
                 <MixButtons mix={settings} solo={mix.solo === t.index} name={name}
                   onMute={() => change({ muted: !settings.muted })}
                   onSolo={() => setMix({ ...mix, solo: mix.solo === t.index ? null : t.index })}
@@ -1850,6 +1856,9 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               </div>
             );
           })}
+          {switchTrack && review && <InstrumentSwitch projectId={pid} review={review} trackId={switchTrack}
+            onClose={() => setSwitchTrack(null)}
+            onSwitched={async (message) => { setVisible(null); await refreshEditedScore(undefined, true); notify(message); }} />}
         </aside>
         <div className="stage">
           {!panel && reviewNotice}

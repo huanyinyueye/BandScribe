@@ -135,6 +135,14 @@ export function InstrumentSwitch({ projectId, review, trackId, onClose, onSwitch
   );
 }
 
+/** The 換成… button on a track row of the review rail. */
+export function SwitchButton({ beside, disabled, onClick }: { beside: boolean; disabled: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className={`tbtn sm trk-switch ${beside ? 'beside' : ''}`} disabled={disabled} onClick={onClick}
+      title={t('arrange.openTitle')} aria-label={t('arrange.open')}><SwitchGlyph /></button>
+  );
+}
+
 /** The small swap glyph for the track rail (two arrows passing each other). */
 export function SwitchGlyph({ size = 14 }: { size?: number }) {
   return (

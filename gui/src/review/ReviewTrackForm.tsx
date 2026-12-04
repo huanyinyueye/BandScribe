@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { NewReviewTrack, Review } from './reviewApi';
 import { t } from '../shared/i18n';
+import { instrumentName } from './InstrumentSwitch';
 
 export function ReviewTrackForm({ review, disabled, submit }: {
   review: Review;
@@ -11,13 +12,15 @@ export function ReviewTrackForm({ review, disabled, submit }: {
   const [name, setName] = useState('');
   const [tuning, setTuning] = useState('');
   const selected = review.instruments.find((entry) => entry.id === instrument);
-  const tunings = selected?.kind === 'tab' ? review.tunings.filter((entry) => entry.instrument === selected.family) : [];
+  // Tunings of the same instrument as its default one (guitar tunings for a guitar, the ukulele's own).
+  const tuningKind = review.tunings.find((entry) => entry.key === selected?.tuning)?.instrument ?? selected?.family;
+  const tunings = selected?.kind === 'tab' ? review.tunings.filter((entry) => entry.instrument === tuningKind) : [];
 
   return (
     <form className="al" onSubmit={(event) => {
       event.preventDefault();
       if (!selected || disabled) return;
-      void submit({ instrument, name, tuning }).then(() => {
+      void submit({ instrument, name: name.trim() || instrumentName(selected), tuning }).then(() => {
         setInstrument('');
         setName('');
         setTuning('');
@@ -26,11 +29,11 @@ export function ReviewTrackForm({ review, disabled, submit }: {
       <label className="review-field">樂器
         <select value={instrument} disabled={disabled} onChange={(event) => { setInstrument(event.target.value); setTuning(''); }}>
           <option value="">選擇樂器</option>
-          {review.instruments.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          {review.instruments.map((entry) => <option key={entry.id} value={entry.id}>{instrumentName(entry)}</option>)}
         </select>
       </label>
       <label className="review-field">軌道名稱
-        <input value={name} maxLength={60} placeholder={selected?.name} disabled={disabled} onChange={(event) => setName(event.target.value)} />
+        <input value={name} maxLength={60} placeholder={selected && instrumentName(selected)} disabled={disabled} onChange={(event) => setName(event.target.value)} />
       </label>
       {!!tunings.length && <label className="review-field">調弦
         <select value={tuning} disabled={disabled} onChange={(event) => setTuning(event.target.value)}>

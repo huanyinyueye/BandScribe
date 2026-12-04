@@ -88,6 +88,17 @@ function notationOptions(tracks: ScoreTrack[], visible: number[] | null): StaffM
   return options;
 }
 
+// The notation picked per part before transcribing (info.notation_preference) sets the starting view:
+// guitar parts when the song has them, since those are what the page opens on.
+function preferredStaff(tracks: { family: string; info: Record<string, unknown> }[]): StaffMode {
+  const guitars = tracks.filter((track) => track.family === 'guitar');
+  const picks = new Set((guitars.length ? guitars : tracks).map((track) => track.info?.notation_preference));
+  if (picks.size !== 1) return 'both';
+  const [pick] = picks;
+  return pick === 'staff' && tracks.some((track) => track.family === 'guitar' || track.family === 'bass') ? 'score'
+    : pick === 'numbered' ? 'numbered' : 'both';
+}
+
 function notationMode(options: StaffMode[], preferred: StaffMode): StaffMode {
   return options.includes(preferred) ? preferred : options[0] ?? 'both';
 }
@@ -383,8 +394,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const [range, setRange] = useState<Range | null>(null);
   const rangeRef = useRef(range);
   rangeRef.current = range;
-  const [staff, setStaff] = useState<StaffMode>('both');
+  const preferred = preferredStaff(project.score?.tracks ?? []);
+  const [staff, setStaff] = useState<StaffMode>(preferred);
   const staffRef = useRef(staff);
+  useEffect(() => { staffRef.current = preferred; setStaff(preferred); }, [preferred]);
   const staffOptions = notationOptions(tracks, visible);
   const displayedStaff = notationMode(staffOptions, staff);
   const [zoom, setZoom] = useState(0.9);

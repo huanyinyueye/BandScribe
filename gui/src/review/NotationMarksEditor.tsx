@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { json, request } from '../shared/api';
 import { I } from '../shared/icons';
+import { t } from '../shared/i18n';
+import type { Key } from '../shared/i18n';
 import { DynamicGlyph, N } from './notationIcons';
 import type { ReviewVersion } from './reviewApi';
 import './NotationMarksEditor.css';
@@ -35,17 +37,19 @@ type Props = {
   onSaved: () => void;
 };
 
-const dynamics = [
-  ['ppp', '極弱'], ['pp', '很弱'], ['p', '弱'], ['mp', '中弱'], ['mf', '中強'], ['f', '強'], ['ff', '很強'], ['fff', '極強'],
-] as const;
-const directions = [
-  ['segno', '記號（Segno）'], ['coda', '結尾段（Coda）'], ['fine', '結束（Fine）'], ['to_coda', '跳到結尾段（To Coda）'],
-  ['da_capo', '從頭反覆（D.C.）'], ['da_capo_al_fine', '從頭反覆到 Fine（D.C. al Fine）'],
-  ['da_capo_al_coda', '從頭反覆後跳結尾段（D.C. al Coda）'], ['dal_segno', '回到記號（D.S.）'],
-  ['dal_segno_al_fine', '回到記號到 Fine（D.S. al Fine）'], ['dal_segno_al_coda', '回到記號後跳結尾段（D.S. al Coda）'],
-] as const;
+const dynamics: readonly (readonly [string, Key])[] = [
+  ['ppp', 'corrections.dynPpp'], ['pp', 'corrections.dynPp'], ['p', 'corrections.dynP'], ['mp', 'corrections.dynMp'],
+  ['mf', 'corrections.dynMf'], ['f', 'corrections.dynF'], ['ff', 'corrections.dynFf'], ['fff', 'corrections.dynFff'],
+];
+const directions: readonly (readonly [string, Key])[] = [
+  ['segno', 'corrections.dirSegno'], ['coda', 'corrections.dirCoda'], ['fine', 'corrections.dirFine'], ['to_coda', 'corrections.dirToCoda'],
+  ['da_capo', 'corrections.dirDaCapo'], ['da_capo_al_fine', 'corrections.dirDaCapoAlFine'],
+  ['da_capo_al_coda', 'corrections.dirDaCapoAlCoda'], ['dal_segno', 'corrections.dirDalSegno'],
+  ['dal_segno_al_fine', 'corrections.dirDalSegnoAlFine'], ['dal_segno_al_coda', 'corrections.dirDalSegnoAlCoda'],
+];
 const fingers: Finger[] = ['thumb', 'index', 'middle', 'ring', 'little'];
-const fingerNames = ['拇指', '食指', '中指', '無名指', '小指'];
+const fingerNames: Key[] = ['corrections.fingerThumb', 'corrections.fingerIndex', 'corrections.fingerMiddle',
+  'corrections.fingerRing', 'corrections.fingerLittle'];
 const pluck = ['p', 'i', 'm', 'a', 'c'];
 
 export default function NotationMarksEditor(props: Props) {
@@ -89,66 +93,66 @@ function Editor({ projectId, version, trackId, trackKind, keyboard, bar, barMark
   const fingerLabel = (index: number) => keyboard || trackKind === 'staff' ? String(index + 1) : index === 0 ? 'T' : String(index);
 
   return (
-    <section className="notation-marks" aria-label="記譜符號">
+    <section className="notation-marks" aria-label={t('corrections.notationMarks')}>
       <fieldset disabled={disabled || busy}>
-        <div className="nm-row" role="group" aria-label="力度">
-          {dynamics.map(([mark, name]) => tool(`力度 ${mark}（${name}）`, <DynamicGlyph mark={mark} />,
+        <div className="nm-row" role="group" aria-label={t('corrections.dynamics')}>
+          {dynamics.map(([mark, name]) => tool(t('corrections.dynamicTip', { mark, name: t(name) }), <DynamicGlyph mark={mark} />,
             () => void edit('set-dynamic', { ...atBeat, dynamic: mark }), marks.dynamic === mark, !!note))}
-          {tool('清除力度', <I.close />, () => void edit('set-dynamic', { ...atBeat, dynamic: '' }), false, !!marks.dynamic)}
+          {tool(t('corrections.clearDynamic'), <I.close />, () => void edit('set-dynamic', { ...atBeat, dynamic: '' }), false, !!marks.dynamic)}
         </div>
-        <div className="nm-row" role="group" aria-label="漸強與漸弱">
-          {tool('漸強（套用到選取的小節）', <N.crescendo />, () => void edit('set-hairpin', { ...range, hairpin: 'crescendo' }), marks.hairpin === 'crescendo')}
-          {tool('漸弱（套用到選取的小節）', <N.decrescendo />, () => void edit('set-hairpin', { ...range, hairpin: 'decrescendo' }), marks.hairpin === 'decrescendo')}
-          {tool('清除選取小節的漸強漸弱', <I.close />, () => void edit('set-hairpin', { ...range, hairpin: '' }))}
+        <div className="nm-row" role="group" aria-label={t('corrections.hairpins')}>
+          {tool(t('corrections.crescendoTip'), <N.crescendo />, () => void edit('set-hairpin', { ...range, hairpin: 'crescendo' }), marks.hairpin === 'crescendo')}
+          {tool(t('corrections.decrescendoTip'), <N.decrescendo />, () => void edit('set-hairpin', { ...range, hairpin: 'decrescendo' }), marks.hairpin === 'decrescendo')}
+          {tool(t('corrections.clearHairpins'), <I.close />, () => void edit('set-hairpin', { ...range, hairpin: '' }))}
           <span className="nm-gap" />
-          {tool(fermata ? '移除延長記號' : '延長記號（所有樂器同一拍）', <N.fermata />,
+          {tool(t(fermata ? 'corrections.removeFermata' : 'corrections.addFermata'), <N.fermata />,
             () => void edit('set-fermata', { bar, pos_q: position, kind: 'medium', remove: !!fermata }), !!fermata)}
-          {tool('漸慢（rit.）', <N.ritardando />, () => void edit('set-tempo-change',
+          {tool(t('corrections.ritardando'), <N.ritardando />, () => void edit('set-tempo-change',
             { bar, change: barMarks?.tempo_change === 'ritardando' ? '' : 'ritardando' }), barMarks?.tempo_change === 'ritardando')}
-          {tool('漸快（accel.）', <N.accelerando />, () => void edit('set-tempo-change',
+          {tool(t('corrections.accelerando'), <N.accelerando />, () => void edit('set-tempo-change',
             { bar, change: barMarks?.tempo_change === 'accelerando' ? '' : 'accelerando' }), barMarks?.tempo_change === 'accelerando')}
         </div>
-        <div className="nm-row" role="group" aria-label="奏法記號">
-          {tool('斷音', <N.staccato />, () => void edit('set-articulations', { ...atBeat, staccato: !flags.includes('staccato') }), flags.includes('staccato'), !!note)}
-          {tool('保持音', <N.tenuto />, () => void edit('set-articulations', { ...atBeat, tenuto: !flags.includes('tenuto') }), flags.includes('tenuto'), !!note)}
-          {tool('重音', <N.accent />, () => void edit('set-articulations', { ...atBeat, accent: flags.includes('accent') ? '' : 'accent' }), flags.includes('accent'), !!note)}
-          {tool('強重音', <N.marcato />, () => void edit('set-articulations', { ...atBeat, accent: flags.includes('marcato') ? '' : 'marcato' }), flags.includes('marcato'), !!note)}
+        <div className="nm-row" role="group" aria-label={t('corrections.articulationMarks')}>
+          {tool(t('corrections.staccato'), <N.staccato />, () => void edit('set-articulations', { ...atBeat, staccato: !flags.includes('staccato') }), flags.includes('staccato'), !!note)}
+          {tool(t('corrections.tenuto'), <N.tenuto />, () => void edit('set-articulations', { ...atBeat, tenuto: !flags.includes('tenuto') }), flags.includes('tenuto'), !!note)}
+          {tool(t('corrections.accent'), <N.accent />, () => void edit('set-articulations', { ...atBeat, accent: flags.includes('accent') ? '' : 'accent' }), flags.includes('accent'), !!note)}
+          {tool(t('corrections.marcato'), <N.marcato />, () => void edit('set-articulations', { ...atBeat, accent: flags.includes('marcato') ? '' : 'marcato' }), flags.includes('marcato'), !!note)}
         </div>
-        <label className="nm-row" title="反覆跳躍記號（整首共用，記在這個小節）">
+        <label className="nm-row" title={t('corrections.directionsTip')}>
           <N.segno />
-          <select aria-label="反覆跳躍記號" value={barMarks?.directions?.[0] ?? ''}
+          <select aria-label={t('corrections.directions')} value={barMarks?.directions?.[0] ?? ''}
             onChange={(event) => void edit('set-directions', { bar, directions: event.target.value ? [event.target.value] : [] })}>
-            <option value="">無反覆跳躍記號</option>
-            {directions.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+            <option value="">{t('corrections.noDirection')}</option>
+            {directions.map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
           </select>
         </label>
-        {note && trackKind !== 'drums' && <div className="nm-row" role="group" aria-label="指法">
-          <span title="左手（鍵盤為該手）指法"><N.hand /></span>
-          <select aria-label="左手指法" value={marks.left_finger ?? ''}
+        {note && trackKind !== 'drums' && <div className="nm-row" role="group" aria-label={t('corrections.fingering')}>
+          <span title={t('corrections.leftFingerTip')}><N.hand /></span>
+          <select aria-label={t('corrections.leftFinger')} value={marks.left_finger ?? ''}
             onChange={(event) => void edit('set-fingering', { ...atNote, left_finger: event.target.value })}>
-            <option value="">無</option>
-            {fingers.map((finger, index) => <option key={finger} value={finger}>{fingerLabel(index)}　{fingerNames[index]}</option>)}
+            <option value="">{t('corrections.none')}</option>
+            {fingers.map((finger, index) => <option key={finger} value={finger}>{fingerLabel(index)}　{t(fingerNames[index])}</option>)}
           </select>
-          {trackKind === 'tab' && <select aria-label="右手指法" title="右手指法" value={marks.right_finger ?? ''}
+          {trackKind === 'tab' && <select aria-label={t('corrections.rightFinger')} title={t('corrections.rightFinger')} value={marks.right_finger ?? ''}
             onChange={(event) => void edit('set-fingering', { ...atNote, right_finger: event.target.value })}>
-            <option value="">右手無</option>
-            {fingers.map((finger, index) => <option key={finger} value={finger}>{pluck[index]}　{fingerNames[index]}</option>)}
+            <option value="">{t('corrections.rightNone')}</option>
+            {fingers.map((finger, index) => <option key={finger} value={finger}>{pluck[index]}　{t(fingerNames[index])}</option>)}
           </select>}
         </div>}
-        {note && <div className="nm-row" role="group" aria-label="倚音">
-          <span title={trackKind === 'drums' ? '裝飾音（同一鼓為 flam）' : '倚音'}><N.grace /></span>
-          {trackKind !== 'drums' && <input type="number" min={-24} max={24} value={interval} aria-label="倚音與主音相差的半音數"
-            title="倚音與主音相差的半音數（負數在下方）" onChange={(event) => setGraceInterval(Number(event.target.value))} />}
-          <label title="正拍倚音（佔主音的拍）"><input type="checkbox" checked={onBeat} onChange={(event) => setOnBeat(event.target.checked)} />正拍</label>
-          {tool(marks.grace ? '更新倚音' : '加上倚音', <I.check />,
+        {note && <div className="nm-row" role="group" aria-label={t('corrections.grace')}>
+          <span title={t(trackKind === 'drums' ? 'corrections.graceDrumTip' : 'corrections.grace')}><N.grace /></span>
+          {trackKind !== 'drums' && <input type="number" min={-24} max={24} value={interval} aria-label={t('corrections.graceInterval')}
+            title={t('corrections.graceIntervalTip')} onChange={(event) => setGraceInterval(Number(event.target.value))} />}
+          <label title={t('corrections.onBeatTip')}><input type="checkbox" checked={onBeat} onChange={(event) => setOnBeat(event.target.checked)} />{t('corrections.onBeat')}</label>
+          {tool(t(marks.grace ? 'corrections.updateGrace' : 'corrections.addGrace'), <I.check />,
             () => void edit('set-grace', { ...atNote, grace: { interval, on_beat: onBeat } }), false, Number.isInteger(interval))}
-          {tool('移除倚音', <I.trash />, () => void edit('set-grace', { ...atNote, grace: null }), false, !!marks.grace)}
+          {tool(t('corrections.removeGrace'), <I.trash />, () => void edit('set-grace', { ...atNote, grace: null }), false, !!marks.grace)}
         </div>}
-        {note && <div className="nm-row" role="group" aria-label="文字註記">
-          <span title="文字註記（寫在這一拍上方）"><N.text /></span>
-          <input type="text" maxLength={200} value={text} aria-label="文字註記" placeholder="文字註記"
+        {note && <div className="nm-row" role="group" aria-label={t('corrections.textNote')}>
+          <span title={t('corrections.textNoteTip')}><N.text /></span>
+          <input type="text" maxLength={200} value={text} aria-label={t('corrections.textNote')} placeholder={t('corrections.textNote')}
             onChange={(event) => setText(event.target.value)} />
-          {tool('儲存文字註記', <I.save />, () => void edit('set-note-text', { ...atBeat, text: text.trim() }), false,
+          {tool(t('corrections.saveText'), <I.save />, () => void edit('set-note-text', { ...atBeat, text: text.trim() }), false,
             text.trim() !== (marks.text ?? ''))}
         </div>}
       </fieldset>

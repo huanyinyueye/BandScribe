@@ -149,10 +149,18 @@ kbd {
 .app { display: grid; grid-template-rows: 40px minmax(0, 1fr); height: 100%; }
 .desktop-panel { grid-template-rows: minmax(0, 1fr); }
 .topbar { display: flex; align-items: stretch; gap: 14px; padding: 0 12px 0 14px; background: var(--chrome); border-bottom: 1px solid var(--line); min-width: 0; }
-.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
-.brand svg { color: var(--accent); }
-.song { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); max-width: 260px; min-width: 0; overflow: hidden; white-space: nowrap; padding-right: 6px; border-right: 1px solid var(--line); margin: 9px 0; }
-.song svg { color: var(--faint); }
+.brand { display: inline-flex; align-items: center; gap: 9px; font: inherit; font-weight: 700; font-size: 14px; color: var(--ink); background: none; border: 0; padding: 0 6px 0 0; cursor: pointer; }
+.brand img { border-radius: 7px; transition: transform .18s cubic-bezier(.3,1.6,.5,1); }
+.brand:hover img { transform: scale(1.07); }
+.brand:active img { transform: scale(.94); }
+.brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.song { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); max-width: 300px; min-width: 0; white-space: nowrap; padding: 0 10px; border: 0; border-left: 1px solid var(--line); margin: 9px 0; background: none; font: inherit; }
+button.song:not(:disabled) { cursor: pointer; }
+button.song:not(:disabled):hover { color: var(--ink); }
+.song svg { color: var(--faint); flex: none; }
+.song-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.song-state { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--accent); }
+.song-state.draft { font-size: 10px; }
 .tabs { display: flex; align-items: stretch; }
 .tab {
   font: inherit; display: inline-flex; align-items: center; gap: 5px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent;
@@ -305,6 +313,10 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .stem .name { font-weight: 600; }
 .stem .row { margin-bottom: 7px; gap: 6px; }
 .stem .row .check { margin-left: 8px; font-size: 12.5px; color: var(--muted); }
+.stem-wave { position: relative; height: 40px; margin-bottom: 6px; border-radius: 6px; background: var(--s1); overflow: hidden; cursor: pointer; }
+.stem-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stem-wave-state { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--faint); }
+.stem-wave-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
 .heat { display: flex; height: 14px; border-radius: 2px; overflow: hidden; border: 1px solid var(--line); cursor: pointer; }
 .heat i { flex: 1; }
 .legends { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 12px; color: var(--muted); }
@@ -404,9 +416,12 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 @keyframes flash-out { to { opacity: 0; transform: translate(-50%, 6px); } }
 
 .stage { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.stage-main { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .stage-busy { position: absolute; top: 8px; right: 22px; z-index: 3; font-size: 12px; color: var(--faint); pointer-events: none; }
 .stage-msg { margin: 0; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .scorewrap { flex: 1; overflow: auto; position: relative; padding: 18px 0 48px; }
+.follow-resume { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 4; display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border: 0; border-radius: 999px; background: var(--pc); color: var(--on-pc); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgb(0 0 0 / .28); }
+.follow-resume:hover { filter: brightness(1.08); }
 .scorewrap > .page { position: relative; width: calc(100% - 40px); max-width: 1120px; margin: 0 auto; background: #fff; color: #000; border: 1px solid var(--line-2); min-height: 200px; }
 .at-cursor-bar { background: color-mix(in srgb, var(--paper-ink) 8%, transparent); }
 .at-cursor-beat { background: var(--paper-ink); width: 2px; }
@@ -443,7 +458,8 @@ main.workspace { overflow: hidden; display: flex; flex-direction: column; }
 .ne-dur { fill: var(--accent); opacity: 0.16; }
 .ne-dur.sel { opacity: 0.4; }
 .ne-cursor { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 2; }
-.ne-note { cursor: pointer; }
+.ne-note { cursor: grab; touch-action: none; }
+.ne-note.dragging { cursor: grabbing; opacity: .85; }
 .ne-note rect { fill: var(--panel); stroke: none; }
 .ne-note text { fill: var(--ink); font-size: 11px; font-weight: 700; text-anchor: middle; font-variant-numeric: tabular-nums; }
 .ne-note:hover rect { fill: var(--accent-soft); }
@@ -782,3 +798,34 @@ html.theming, html.theming * { transition: background-color .36s ease, color .36
   .transport > .tsep { display: none; }
   .pos > span:nth-child(n + 3):not(.pos-range):not(.pos-note) { display: none; }
 }
+.engine-progress { display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
+
+
+/* Review page save state in the status bar (review-ux). */
+.statusbar .save-state { display: inline-flex; align-items: center; gap: 5px; }
+.statusbar .save-state .dot { margin: 0; align-self: center; }
+.statusbar .save-state.dirty { color: var(--text); }
+/* The review toolbar clips overflowing tools; let an open menu (匯出／另存為, 顯示) drop below it. */
+.transport:has(.pop) { overflow: visible; }
+
+/* 顯示 switches (shared/ShowSwitches.tsx) */
+.zoom + .show-list { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.show-list > .show-row { min-width: 210px; }
+.show-row > span:not(.sw) { flex: 1; text-align: left; }
+/* The browser shell's About switches: full-width rows, not buttons. */
+.sec > .show-row.file-row { width: 100%; padding: 6px 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.sw { position: relative; flex: none; width: 30px; height: 18px; border-radius: 9px; background: var(--line); transition: background .18s; }
+.sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted);
+  transition: transform .22s cubic-bezier(.3,1.5,.5,1), background .18s; }
+.sw.on { background: var(--accent); }
+.sw.on::after { transform: translateX(12px); background: var(--accent-ink); }
+
+/* Icon-first browser shell (app/App.tsx) */
+.tab.icon { position: relative; padding: 0 10px; min-width: 40px; justify-content: center; }
+.tab.icon svg { width: 18px; height: 18px; }
+.tab.icon .tab-pct { position: absolute; top: 6px; right: 2px; font-size: 10px; }
+.tab-dot { position: absolute; top: 9px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.tab-dot.busy { animation: tab-dot 1s ease-in-out infinite alternate; }
+@keyframes tab-dot { to { opacity: .3; } }
+.icon-actions { display: flex; align-items: center; gap: 4px; }
+.list-meta .st-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }

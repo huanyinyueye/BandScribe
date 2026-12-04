@@ -1,16 +1,17 @@
 import type * as alphaTab from '@coderline/alphatab';
+import { t } from '../shared/i18n';
 
 export const musicXmlFormats = ['.musicxml', '.mxl', '.xml'];
 
 export function readMusicXml(data: ArrayBuffer, engine: typeof alphaTab, settings = new engine.Settings()) {
   const reader = engine.Environment.buildImporters().find((candidate) => candidate.name === 'MusicXML');
   if (!reader || !('_extractMusicXml' in reader) || typeof reader._extractMusicXml !== 'function') {
-    throw new Error('找不到 MusicXML 讀取器。');
+    throw new Error(t('scoreio.noXmlReader'));
   }
   reader.init(engine.io.ByteBuffer.fromBuffer(new Uint8Array(data)), settings);
   const source = reader._extractMusicXml();
   const xml = new DOMParser().parseFromString(source, 'application/xml');
-  if (xml.getElementsByTagName('parsererror').length) throw new Error('無法讀取 MusicXML。');
+  if (xml.getElementsByTagName('parsererror').length) throw new Error(t('scoreio.musicXmlFailed'));
 
   let changed = false;
   let starts = 0;

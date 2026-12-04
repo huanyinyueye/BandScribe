@@ -3,6 +3,7 @@ import { Waveform } from './api';
 import { fmtTime } from './display';
 import { I } from './icons';
 import { drawWave } from './wave';
+import { t } from './i18n';
 
 export function Player({ src, wave }: { src: string; wave: Waveform }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -60,11 +61,11 @@ export function Player({ src, wave }: { src: string; wave: Waveform }) {
 
   return (
     <div className="player">
-      <button className="tbtn play" onClick={toggle} aria-label={playing ? '暫停' : '播放'} title={playing ? '暫停' : '播放'}>
+      <button className="tbtn play" onClick={toggle} aria-label={playing ? t('shared.pause') : t('shared.play')} title={playing ? t('shared.pause') : t('shared.play')}>
         {playing ? <I.pause /> : <I.play />}
       </button>
       <span className="pl-time mono">{fmtTime(time)}</span>
-      <div className="pl-wave" ref={box} role="slider" tabIndex={0} aria-label="播放位置"
+      <div className="pl-wave" ref={box} role="slider" tabIndex={0} aria-label={t('shared.playPosition')}
         aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)} aria-valuetext={fmtTime(time)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowRight') { e.preventDefault(); seek(time + 5); }

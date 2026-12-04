@@ -6,6 +6,8 @@ import { validateReference } from '../scoreio/reference';
 import { PageLoading } from './Loading';
 import { Notice } from '../shared/Dialog';
 import { I } from '../shared/icons';
+import { setAdvanced } from '../shared/show';
+import { normalizeLang, setLang, t, useLang } from '../shared/i18n';
 
 const ScorePage = lazy(() => import('../review/ScoreView').then(({ ScorePage }) => ({ default: ScorePage })));
 
@@ -21,6 +23,8 @@ type PanelState = {
   StagedName: string;
   Theme?: 'dark' | 'light';
   Colors?: Record<string, string>;
+  Advanced?: boolean;
+  Lang?: string;
 };
 
 let lastColors = '';
@@ -57,6 +61,7 @@ const bridgeAction = async (action: string, project: string) => {
 type ReviewProject = { data: Project; key: string; reviewKey: string };
 
 export function DesktopPanel() {
+  useLang();
   const [panel, setPanel] = useState<PanelState | null>(null);
   const [project, setProject] = useState<ReviewProject | null>(null);
   const [reviewed, setReviewed] = useState<ReviewProject[]>([]);
@@ -80,12 +85,15 @@ export function DesktopPanel() {
   useEffect(() => {
     const runtime = desktopRuntime();
     if (!runtime) {
-      setError('無法連接 BandScribe 桌面主程式。');
+      setError(t('app.desktopUnreachable'));
       return;
     }
     let mounted = true;
     const accept = (state: PanelState) => {
       applyAppearance(state);
+      if (state.Advanced !== undefined) setAdvanced(state.Advanced);
+      const lang = normalizeLang(state.Lang);
+      if (lang) setLang(lang);
       if (mounted) setPanel((previous) => !previous || state.Sequence >= previous.Sequence ? state : previous);
     };
     const unsubscribe = runtime.on('bandscribe:panel', accept);
@@ -182,7 +190,7 @@ export function DesktopPanel() {
     const name = panel?.StagedName || 'score';
     void fetch(`/api/scores/staged/${encodeURIComponent(staged)}`, { cache: 'no-store' })
       .then((response) => {
-        if (!response.ok) throw new Error('無法讀取選取的樂譜，請重新開啟。');
+        if (!response.ok) throw new Error(t('app.stagedReadFailed'));
         return response.blob();
       })
       .then((blob) => converter.open(new File([blob], name), true))
@@ -191,7 +199,7 @@ export function DesktopPanel() {
 
   const fire = (action: string) => void bridgeAction(action, id).catch(report);
   const banner = (errors || projectError) && (projectError
-    ? <Notice text={projectError} action={{ label: '重試', icon: <I.refresh size={16} />, run: () => setFetchAttempt((attempt) => attempt + 1) }} />
+    ? <Notice text={projectError} action={{ label: t('common.retry'), icon: <I.refresh size={16} />, run: () => setFetchAttempt((attempt) => attempt + 1) }} />
     : <Notice text={errors} onClose={() => setError('')} />);
 
   return (
@@ -205,7 +213,7 @@ export function DesktopPanel() {
         <main className="doc">
           {banner}
           <div className="view">
-            {page !== 'convert' && id && !current && !projectError && <PageLoading text={page === 'score' ? '正在開啟審譜' : page === 'stems' ? '正在讀取分軌' : '正在讀取專案'} />}
+            {page !== 'convert' && id && !current && !projectError && <PageLoading text={page === 'score' ? t('app.openingReview') : page === 'stems' ? t('app.loadingStems') : t('app.loadingProject')} />}
             {page === 'convert' && <ScoreConverter session={converter}
               onAttachReference={(file) => updateReference(file, id, true)}
               onOpenCreated={(newID) => bridgeAction('open', newID)}
@@ -236,7 +244,7 @@ function ReviewPanel({ entry, active, rememberDraft, onReference, onImportScore,
   return (
     <main className="workspace" hidden={!active}>
       {children}
-      <Suspense fallback={<PageLoading text="正在開啟審譜" />}>
+      <Suspense fallback={<PageLoading text={t('app.openingReview')} />}>
         <ScorePage project={entry.data} active={active} onUnsavedChange={setDraft}
           onAttachReference={(file) => onReference(file, id)} onClearReference={() => onReference(null, id)}
           onImportScore={onImportScore} />

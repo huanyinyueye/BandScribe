@@ -2,7 +2,10 @@ import { request, response, json } from '../shared/api';
 import type { ScoreSummary, Tuning } from '../shared/api';
 
 export type ReviewVersion = { score_hash: string; revision: number };
-export type ReviewInstrument = { id: string; name: string; family: string; kind: string };
+export type ReviewInstrument = {
+  id: string; name: string; family: string; kind: string; group: string; low?: number; high?: number;
+  transposition?: number; tuning?: string; voices?: number; hands?: boolean;
+};
 export type Review = ReviewVersion & {
   tracks: ScoreSummary['tracks'];
   bars: ScoreSummary['bars'];
@@ -11,6 +14,8 @@ export type Review = ReviewVersion & {
   instruments: ReviewInstrument[];
   tunings: Tuning[];
   export_current: boolean;
+  // The revision last saved with 儲存; edits after it are stored but shown as unsaved.
+  saved_revision?: number;
 };
 
 export type NewReviewTrack = { instrument: string; name: string; tuning: string };
@@ -50,6 +55,8 @@ export const reviewApi = {
   }) => request<ScoreStep>(`${scoreBase(projectId)}/edit`, json({
     score_hash: version.score_hash, revision: version.revision, operation: 'paste-track-bars', options: paste,
   })),
+  save: (projectId: string, version: ReviewVersion) =>
+    request<Review>(`/api/projects/${projectId}/review/save`, json({ score_hash: version.score_hash, revision: version.revision })),
   load: (projectId: string, signal?: AbortSignal) =>
     request<Review>(`/api/projects/${projectId}/review`, { signal }),
   exportScore: (projectId: string, version: ReviewVersion, format: 'gp' | 'gp5' | 'midi' | 'musicxml') =>

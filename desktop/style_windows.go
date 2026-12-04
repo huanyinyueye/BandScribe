@@ -118,7 +118,6 @@ func icon(body string) *ui.SVG {
 }
 
 var icons = map[string]*ui.SVG{
-	"logo":      icon(`<path d="M3 12h1M7 8v8M11 5v14M15 9v6M19 11v2"/>`),
 	"import":    icon(`<path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>`),
 	"queue":     icon(`<path d="M4 6h12M4 12h12M4 18h8M18 15l3 3-3 3"/>`),
 	"convert":   icon(`<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>`),
@@ -201,7 +200,7 @@ func iconButton(c *ui.Context, name, tip string, disabled bool, onClick func()) 
 func toggleButton(c *ui.Context, name, tip string, on, disabled bool, onClick func()) ui.Element {
 	button := ui.ButtonBase(c.Key("tg-"+name+tip)).Size(44, 40).Label(tip).Tooltip(tip).Disabled(disabled)
 	if on {
-		button.Description("已選取")
+		button.Description(tr("desktop.selected"))
 	}
 	target := float32(20)
 	if on {
@@ -315,6 +314,29 @@ func card(c *ui.Context) ui.Element {
 // paragraph of explanation.
 func hint(c *ui.Context, text string) {
 	ui.Icon(c, icons["info"]).Size(16, 16).TextColor(colorFaint).Tooltip(text).Label(text)
+}
+
+func init() {
+	icons["link"] = icon(`<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>`)
+	icons["expand"] = icon(`<path d="M6 9l6 6 6-6"/>`)
+}
+
+// disclosure is a section title that folds its body away; it reports
+// whether the body shows.
+func disclosure(c *ui.Context, key, title string, open *bool) bool {
+	row := ui.ButtonBase(c.Key("disc-"+key)).Radius(12).Padding(4, 8, 4, 0).Gap(8).AlignItems(ui.Center).Justify(ui.Start).Label(title)
+	if row.Hovered() {
+		row.Background(pal.text.Alpha(0.06))
+	}
+	row.Children(func() {
+		subheading(c, title)
+		name := "open"
+		if *open {
+			name = "expand"
+		}
+		ui.Icon(c, icons[name]).Size(18, 18).TextColor(colorFaint)
+	}).OnClick(func() { *open = !*open })
+	return *open
 }
 
 // The shape loader morphs through Material 3 Expressive's shapes while it
@@ -553,9 +575,9 @@ func iconChoice(c *ui.Context, key string, options []iconOption, value string, d
 func switchControl(c *ui.Context, key string, on *bool, label string, disabled bool, change func()) ui.Element {
 	sw := ui.ButtonBase(c.Key("sw-"+key)).Size(52, 32).Radius(16).Label(label).Disabled(disabled)
 	if *on {
-		sw.Description("開")
+		sw.Description(tr("desktop.on"))
 	} else {
-		sw.Description("關")
+		sw.Description(tr("desktop.off"))
 	}
 	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 300 * time.Millisecond, Bounce: 0.3}}
 	position := sw.AnimateTo("on", map[bool]float32{true: 1}[*on], spring)
@@ -589,8 +611,8 @@ func switchControl(c *ui.Context, key string, on *bool, label string, disabled b
 // stepper is a value between minus and plus icon buttons, shown as text.
 func stepper(c *ui.Context, key, label string, value int, text string, low, high int, disabled bool, change func(int)) ui.Element {
 	return ui.Row(c.Key("step-" + key)).Gap(2).Padding(4).Radius(24).Background(pal.s3).AlignItems(ui.Center).Label(label).Children(func() {
-		iconButton(c, "minus", label+"減一", disabled || value <= low, func() { change(value - 1) })
+		iconButton(c, "minus", tr("desktop.decrease", "name", label), disabled || value <= low, func() { change(value - 1) })
 		ui.Text(c, text).FontSize(16).FontWeight(600).Width(44).TextAlign(ui.Center)
-		iconButton(c, "add", label+"加一", disabled || value >= high, func() { change(value + 1) })
+		iconButton(c, "add", tr("desktop.increase", "name", label), disabled || value >= high, func() { change(value + 1) })
 	})
 }

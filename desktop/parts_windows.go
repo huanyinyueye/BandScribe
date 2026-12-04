@@ -31,7 +31,13 @@ func init() {
 	icons["stop"] = icon(`<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/>`)
 }
 
-var familyNames = map[string]string{"vocals": "人聲", "drums": "鼓", "bass": "貝斯", "guitar": "吉他", "piano": "鋼琴", "other": "其他"}
+// partName is a separated part's name; the piano stem is a piano, not the keyboard family.
+func partName(family string) string {
+	if family == "piano" {
+		return tr("desktop.partPiano")
+	}
+	return familyName(family)
+}
 
 type stemActivity struct {
 	Present        bool
@@ -151,9 +157,9 @@ func (app *desktopApp) autoStart() {
 
 // separateView is a new song's card before its stems exist.
 func (app *desktopApp) separateView(c *ui.Context, disabled bool) {
-	title, body, glyph, label := "先分軌，聽聽這首歌有哪些聲部", "分完會依結果勾好聽得到的聲部，再由你決定要轉哪幾軌。", "stems", "分軌"
+	title, body, glyph, label := tr("desktop.separateTitle"), tr("desktop.separateBody"), "stems", tr("desktop.separate")
 	if autoTranscribe {
-		title, body, glyph, label = "直接轉譜", "分軌後不停下來問，聽不到聲音的聲部自動略過。", "play", "轉譜"
+		title, body, glyph, label = tr("desktop.autoTitle"), tr("desktop.autoBody"), "play", tr("desktop.transcribe")
 	}
 	ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
 		art(c, glyph, 44, true)
@@ -169,9 +175,9 @@ func (app *desktopApp) separateView(c *ui.Context, disabled bool) {
 // autoSwitch turns the parts question on or off for new songs.
 func autoSwitch(c *ui.Context, disabled bool) {
 	ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-		switchControl(c, "auto-transcribe", &autoTranscribe, "新歌分軌後直接轉譜", disabled, saveFlow)
-		ui.Text(c, "新歌分軌後直接轉譜，不用先選")
-		hint(c, "打開後，匯入的新歌會一路轉完，聽不到聲音的聲部自動略過；之後按「調整設定重新轉譜」仍可回來選聲部，分軌結果會沿用。批次轉譜一向直接轉完。")
+		switchControl(c, "auto-transcribe", &autoTranscribe, tr("desktop.autoSwitch"), disabled, saveFlow)
+		ui.Text(c, tr("desktop.autoSwitchLabel"))
+		hint(c, tr("desktop.autoSwitchHint"))
 	})
 }
 
@@ -193,8 +199,8 @@ func (app *desktopApp) partsView(c *ui.Context, disabled bool) {
 		}
 	}
 	ui.Column(c).Gap(2).Children(func() {
-		ui.Text(c, "這首歌聽得到這些，要轉哪幾軌？").FontSize(16).FontWeight(600)
-		ui.Text(c, "已依分軌結果勾好聽得清楚的聲部。按播放可以先聽這一軌最響的一段。").FontSize(13).TextColor(pal.textVar)
+		ui.Text(c, tr("desktop.partsTitle")).FontSize(16).FontWeight(600)
+		ui.Text(c, tr("desktop.partsBody")).FontSize(13).TextColor(pal.textVar)
 	})
 	tracks := 0
 	ui.Column(c).Gap(6).Children(func() {
@@ -208,7 +214,7 @@ func (app *desktopApp) partsView(c *ui.Context, disabled bool) {
 			}
 		}
 	})
-	app.startRow(c, "play", fmt.Sprintf("轉譜 %d 軌", tracks), app.startRun, tracks > 0, disabled)
+	app.startRow(c, "play", tr("desktop.transcribeTracks", "count", tracks), app.startRun, tracks > 0, disabled)
 	if !project.hasResult() {
 		autoSwitch(c, disabled)
 	}
@@ -217,20 +223,20 @@ func (app *desktopApp) partsView(c *ui.Context, disabled bool) {
 func (app *desktopApp) partRow(c *ui.Context, part stemPart, disabled bool) {
 	cfg, project := &app.config, app.project
 	family := part.family
-	name := familyNames[family]
+	name := partName(family)
 	on := slices.Contains(cfg.Instruments, family)
-	level, description := float32(0), "這次分軌沒有記錄音量"
+	level, description := float32(0), tr("desktop.partNoLevel")
 	if activity := part.activity; activity != nil {
 		level = partLevel(*activity)
 		switch {
 		case !activity.Present:
-			description = "幾乎沒有聲音"
+			description = tr("desktop.partSilent")
 		case part.suggested():
-			description = fmt.Sprintf("約 %.0f%% 的時間有聲音", 100*activity.ActiveFraction)
+			description = tr("desktop.partActive", "percent", fmt.Sprintf("%.0f", 100*activity.ActiveFraction))
 		case family == "other":
-			description = "分不出樂器的剩餘聲音，通常不用轉"
+			description = tr("desktop.partRest")
 		default:
-			description = "聲音很小，可能只是其他樂器滲進來"
+			description = tr("desktop.partBleed")
 		}
 	}
 	background := pal.s1
@@ -240,11 +246,11 @@ func (app *desktopApp) partRow(c *ui.Context, part stemPart, disabled bool) {
 	ui.Column(c.Key("part-"+family)).Radius(20).Background(background).Padding(6, 10, 6, 6).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			pick := ui.ButtonBase(c.Key("pick-" + family)).Grow(1).MinWidth(0).Padding(6).Gap(12).Radius(16).Justify(ui.Start).
-				Label("轉譜" + name).Disabled(disabled)
+				Label(tr("desktop.transcribeFamily", "name", name)).Disabled(disabled)
 			if on {
-				pick.Description("已勾選")
+				pick.Description(tr("desktop.checked"))
 			} else {
-				pick.Description("未勾選")
+				pick.Description(tr("desktop.unchecked"))
 			}
 			if pick.Hovered() && !disabled {
 				pick.Background(pal.text.Alpha(0.06))
@@ -268,25 +274,25 @@ func (app *desktopApp) partRow(c *ui.Context, part stemPart, disabled bool) {
 					ui.Text(c, description).FontSize(12.5).TextColor(pal.textVar)
 				})
 				if part.activity != nil {
-					ui.Box(c).Size(72, 6).Radius(3).Background(pal.s4).Tooltip(fmt.Sprintf("比整首歌小 %.0f dB", -part.activity.RelativeDB)).
+					ui.Box(c).Size(72, 6).Radius(3).Background(pal.s4).Tooltip(tr("desktop.partQuieter", "db", fmt.Sprintf("%.0f", -part.activity.RelativeDB))).
 						Draw(func(p *ui.Painter, r ui.Rect) {
 							p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * level, H: r.H}, pal.primary, 3)
 						})
 				}
 			})
 			pick.OnClick(func() { cfg.Instruments = changedList(cfg.Instruments, family, !on) })
-			glyph, tip := "play", "試聽"+name
+			glyph, tip := "play", tr("desktop.previewPart", "name", name)
 			if app.preview == family {
-				glyph, tip = "stop", "停止試聽"
+				glyph, tip = "stop", tr("desktop.stopPreview")
 			}
 			iconButton(c, glyph, tip, project.Stems == nil, func() { app.togglePreview(family) })
 		})
 		if family == "guitar" && on {
 			// Off by default: the split goes by register and cannot tell whether there really are two guitars.
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(4, 0, 6, 46).Children(func() {
-				switchControl(c, "split-guitars", &cfg.SplitGuitars, "分成節奏與主奏兩軌", disabled, func() {})
-				ui.Text(c, "分成節奏與主奏兩軌")
-				hint(c, "依音域把吉他拆成低音和弦（節奏）與高音旋律（主奏）。同音域的兩把吉他分不開，只有一把時也可能被拆開；審譜時可再合併。")
+				switchControl(c, "split-guitars", &cfg.SplitGuitars, tr("desktop.splitGuitars"), disabled, func() {})
+				ui.Text(c, tr("desktop.splitGuitars"))
+				hint(c, tr("desktop.splitGuitarsHint"))
 			})
 		}
 	})
@@ -308,40 +314,42 @@ func (app *desktopApp) startRow(c *ui.Context, glyph, label string, start func()
 	ui.Row(c).Gap(9).AlignItems(ui.Center).Wrap().Children(func() {
 		run := start
 		if len(missing) > 0 {
-			label = fmt.Sprintf("下載模型並%s（%s）", label, modelSize(bytes))
+			label = tr("desktop.downloadAndStart", "action", label, "size", modelSize(bytes))
 			run = func() { app.prepareModels(missing, start) }
 		}
 		button(c, buttonFilled, glyph, label, true, (!known && app.modelError == "") || !ready, disabled, run)
 		if app.modelError != "" {
 			if app.config.Profile != "lightweight" {
-				actionButton(c, "settings", "改用輕量模式", false, app.busy, func() {
+				actionButton(c, "settings", tr("desktop.useLightweight"), false, app.busy, func() {
 					next := app.info.defaults("lightweight")
 					next.Title, next.StemOverrides, next.Instruments = app.config.Title, app.config.StemOverrides, app.config.Instruments
 					next.SplitGuitars = app.config.SplitGuitars
 					app.config, app.modelError = next, ""
 				})
 			}
-			iconButton(c, "folder", "開啟模型資料夾，可手動放入模型檔", app.busy, func() {
+			iconButton(c, "folder", tr("desktop.openModelFolderManual"), app.busy, func() {
 				desktopTask(app, func() (struct{}, error) {
 					return apiJSON[struct{}](app.ctx, app.api, http.MethodPost, "/api/models/open-folder", nil)
 				}, func(struct{}) {})
 			})
 		}
-		toggle, tip := "expand", "進階設定：轉譜模式、標題、低信心門檻與模型"
+		toggle, tip := "expand", tr("desktop.showAdvanced")
 		if app.advanced {
-			toggle, tip = "collapse", "收合進階設定"
+			toggle, tip = "collapse", tr("desktop.hideAdvanced")
 		}
-		iconButton(c, toggle, tip, false, func() { app.advanced = !app.advanced })
+		if prefs.Advanced {
+			iconButton(c, toggle, tip, false, func() { app.advanced = !app.advanced })
+		}
 		if app.rerun {
-			iconButton(c, "close", "不重新轉譜", false, func() { app.rerun = false })
+			iconButton(c, "close", tr("desktop.cancelRerun"), false, func() { app.rerun = false })
 		}
-		if !ready && label != "分軌" {
-			muted(c, "至少勾一軌")
+		if !ready && glyph != "stems" {
+			muted(c, tr("desktop.pickOneTrack"))
 		} else if !project.hasResult() {
-			hint(c, "請確認你有權處理音檔。預設模型僅供非商業使用。")
+			hint(c, tr("desktop.rightsHint"))
 		}
 	})
-	if app.advanced {
+	if prefs.Advanced && app.advanced {
 		app.projectSettings(c, disabled)
 	}
 }
@@ -371,7 +379,7 @@ func (app *desktopApp) togglePreview(family string) {
 			}
 			if err != nil {
 				app.preview = ""
-				app.fail(fmt.Errorf("無法試聽%s：%w", familyNames[family], err))
+				app.fail(trWrap(err, "desktop.previewFailed", "name", partName(family)))
 				return
 			}
 			time.AfterFunc(previewSeconds*time.Second, func() {
@@ -496,7 +504,7 @@ func playSound(path string) error {
 		return err
 	}
 	if ok, _, callErr := procPlaySound.Call(uintptr(unsafe.Pointer(name)), 0, sndAsync|sndNoDefault|sndFilename); ok == 0 {
-		return fmt.Errorf("系統播放器無法播放：%v", callErr)
+		return fmt.Errorf("%s", tr("desktop.playFailed", "error", callErr))
 	}
 	return nil
 }

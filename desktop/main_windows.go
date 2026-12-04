@@ -23,6 +23,18 @@ import (
 //go:embed icon.png
 var windowIcon []byte
 
+// logoImage is the mascot drawn in the rail and the tray panel.
+var logoImage = func() ui.ImageSource {
+	src, err := ui.DecodeImage(windowIcon)
+	if err != nil {
+		panic(err)
+	}
+	return src
+}()
+
+// launched is when the process started, for the startup timings in backend.log.
+var launched = time.Now()
+
 func main() {
 	var logPath string
 	if cache, err := os.UserCacheDir(); err == nil {
@@ -39,12 +51,12 @@ func main() {
 		log.Print(err)
 		message := err.Error()
 		if logPath != "" {
-			message += "\r\n\r\n詳細記錄：" + logPath
+			message += "\r\n\r\n" + tr("desktop.logDetails", "path", logPath)
 		}
 		// Run failed before or while MyGo opened a window, so none of our own
 		// dialogs can show: the system's message box is the only way left to say
 		// why. Backend failures after the window opens show in the app instead.
-		nativeMessage(0, "BandScribe 啟動失敗", message, 0x10)
+		nativeMessage(0, tr("desktop.startFailed"), message, 0x10)
 		os.Exit(1)
 	}
 }
@@ -75,6 +87,7 @@ func run() error {
 		if err := app.window.SetIcon(windowIcon); err != nil {
 			log.Printf("Set window icon: %v", err)
 		}
+		log.Printf("Window shown %s after launch", time.Since(launched).Round(time.Millisecond))
 		app.window.OnClose(app.close)
 		app.window.OnFileDrop(func(event *mygo.FileDropEvent) {
 			if app.api != nil && (app.tab == "import" || app.tab == "queue") {
@@ -144,7 +157,7 @@ func startBackend(ctx context.Context) (*desktopAPI, error) {
 		backend.Close()
 		runtime.Close()
 	}
-	log.Print("Desktop listening on http://" + host)
+	log.Printf("Desktop listening on http://%s, %s after launch", host, time.Since(launched).Round(time.Millisecond))
 	return &desktopAPI{base: "http://" + host, dist: dist, close: close,
 		client: &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 4}}}, nil
 }

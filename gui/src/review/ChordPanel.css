@@ -1,0 +1,45 @@
+.chord-panel b { font-weight: 600; margin-inline-start: 6px; }
+.chord-key { display: flex; flex-direction: column; gap: 6px; }
+.chord-key .al-state { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.chord-view { flex-wrap: wrap; gap: 6px; }
+.chord-shift { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 58px; font-size: 12px; }
+.chord-section-title { font-size: 12px; color: var(--muted); }
+
+.chord-strip { display: flex; gap: 4px; overflow-x: auto; padding-block-end: 2px; }
+.chord-cell {
+  display: grid; justify-items: start; gap: 1px; min-inline-size: 64px; padding: 6px 8px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); cursor: pointer; text-align: start;
+}
+.chord-cell:hover:not(:disabled) { background: var(--hover); }
+.chord-cell.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.chord-cell.suggested .chord-cell-name { color: var(--muted); }
+.chord-cell-beat { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--faint); }
+.chord-cell-beat svg { inline-size: 11px; block-size: 11px; }
+.chord-cell-name { font-size: 16px; font-weight: 600; line-height: 1.2; }
+.chord-roman { font-size: 12px; color: var(--accent); font-family: Georgia, 'Times New Roman', serif; min-block-size: 1em; }
+
+.chord-candidates { display: flex; flex-direction: column; gap: 2px; }
+.chord-candidate {
+  display: grid; grid-template-columns: minmax(70px, auto) 56px 1fr 36px; align-items: center; gap: 8px;
+  padding: 4px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; text-align: start;
+}
+.chord-candidate:hover:not(:disabled) { background: var(--hover); }
+.chord-candidate:disabled { cursor: default; opacity: 0.75; }
+.chord-candidate-name { font-weight: 600; }
+.chord-meter { block-size: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.chord-meter > span { display: block; block-size: 100%; background: var(--accent); }
+.chord-pct { font-size: 11px; color: var(--muted); text-align: end; }
+
+.chord-shapes { display: flex; gap: 6px; flex-wrap: wrap; }
+.chord-shape {
+  display: grid; justify-items: center; gap: 2px; padding: 6px 6px 4px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); color: var(--ink); cursor: pointer; font-size: 11px;
+}
+.chord-shape:hover:not(:disabled) { background: var(--hover); }
+.chord-shape:disabled { cursor: default; }
+.chord-diagram { inline-size: 74px; block-size: auto; }
+.chord-diagram .fret, .chord-diagram .string { stroke: var(--muted); stroke-width: 1; }
+.chord-diagram .nut { stroke: var(--ink); stroke-width: 3; }
+.chord-diagram .dot { fill: var(--ink); }
+.chord-diagram .open { fill: none; stroke: var(--ink); stroke-width: 1.2; }
+.chord-diagram .mark, .chord-diagram .base { fill: var(--muted); font-size: 9px; }

@@ -61,13 +61,13 @@ func (app *desktopApp) syncShell() {
 	}
 	if run := app.activeRun(); run != nil {
 		progress = run.job.Overall
-		tip = fmt.Sprintf("BandScribe：%s 轉譜 %.0f%%", run.name, 100*progress)
+		tip = tr("desktop.trayProgress", "name", run.name, "percent", fmt.Sprintf("%.0f", 100*progress))
 	} else if item := app.queueActive; item != nil && item.job.active() {
 		progress = item.job.Overall
-		tip = fmt.Sprintf("BandScribe：%s 轉譜 %.0f%%", item.name, 100*progress)
+		tip = tr("desktop.trayProgress", "name", item.name, "percent", fmt.Sprintf("%.0f", 100*progress))
 	}
 	if waiting > 0 {
-		tip += fmt.Sprintf("（批次剩 %d 首）", waiting)
+		tip += tr("desktop.batchLeft", "count", waiting)
 	}
 	shown := fmt.Sprintf("%.0f|%d|%s", progress*100, waiting, tip)
 	if shown == app.shell.shown || app.window == nil {
@@ -93,9 +93,9 @@ func (app *desktopApp) trayView(c *ui.Context) {
 	c.SetTheme(styleTheme(c, c.Theme().Dark))
 	ui.Column(c).Fill().Padding(14).Gap(6).Background(pal.s1).Children(func() {
 		ui.Row(c).Gap(10).Padding(0, 4, 6, 4).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icons["logo"]).Size(20, 20).TextColor(pal.primary)
+			ui.Image(c, logoImage).Size(24, 24).Radius(6)
 			ui.Text(c, "BandScribe").FontWeight(600).Grow(1)
-			iconButton(c, "open", "開啟 BandScribe", false, func() { app.showWindow() })
+			iconButton(c, "open", tr("desktop.openApp"), false, func() { app.showWindow() })
 		})
 		rows := 0
 		row := func(key, name, detail string, progress float64, done, failed bool, open func()) {
@@ -120,7 +120,7 @@ func (app *desktopApp) trayView(c *ui.Context) {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 					ui.Text(c, name).FontSize(13).FontWeight(600).TruncateMiddle()
 					if progress >= 0 {
-						wavyProgress(c, progress, "轉譜進度")
+						wavyProgress(c, progress, tr("desktop.transcribeProgress"))
 					} else {
 						ui.Text(c, detail).FontSize(12).TextColor(pal.textVar)
 					}
@@ -144,7 +144,7 @@ func (app *desktopApp) trayView(c *ui.Context) {
 					if item.job.active() {
 						progress = item.job.Overall
 					}
-					status := statusNames[item.status]
+					status := statusName(item.status)
 					var open func()
 					if item.status == "done" && item.projectID != "" {
 						id := item.projectID
@@ -157,7 +157,7 @@ func (app *desktopApp) trayView(c *ui.Context) {
 		if rows == 0 {
 			ui.Column(c).Grow(1).Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				ui.Icon(c, icons["import"]).Size(32, 32).TextColor(pal.faint)
-				ui.Text(c, "沒有進行中的轉譜").TextColor(pal.textVar)
+				ui.Text(c, tr("desktop.noRuns")).TextColor(pal.textVar)
 			})
 		}
 	})

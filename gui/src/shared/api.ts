@@ -4,6 +4,8 @@ export type Waveform = {
   duration: number; orig_sr: number; orig_channels: number; sha256: string;
   min: number[]; max: number[]; peak: number;
 };
+// A min/max envelope of the original or one stem, `rate` columns per second.
+export type Envelope = { rate: number; min: number[]; max: number[]; peak: number; duration: number };
 export type ProjectMeta = {
   id: string; name: string; filename: string; created: number; status?: string; kind?: 'score'; original?: string;
 };
@@ -109,6 +111,9 @@ export async function response(url: string, init?: RequestInit): Promise<Respons
   return res;
 }
 
+/** Audiveris, the PDF recognition engine; downloaded on request when it is not installed. */
+export type PdfEngine = { available: boolean; installing: boolean; error: string; received: number; total: number; version: string };
+
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return (await response(url, init)).json() as Promise<T>;
 }
@@ -126,7 +131,8 @@ export const api = {
     request<ModelSetup>(`/api/models/setup/${encodeURIComponent(id)}?profile=${encodeURIComponent(profile)}`,
       { method: 'POST', signal }),
   openModelFolder: () => request<{ opened: boolean }>('/api/models/open-folder', { method: 'POST' }),
-  pdfSupport: (signal?: AbortSignal) => request<{ available: boolean }>('/api/scores/pdf-support', { signal }),
+  pdfSupport: (signal?: AbortSignal) => request<PdfEngine>('/api/scores/pdf-support', { signal }),
+  installPdfEngine: () => request<PdfEngine>('/api/scores/pdf-engine', { method: 'POST' }),
   searchScoreCatalog: (query: string, signal: AbortSignal) =>
     request<CatalogScore[]>('/api/scores/catalog', { ...json({ query }), signal }),
   catalogPdf: async (id: number, signal: AbortSignal) =>
@@ -180,6 +186,8 @@ export const api = {
   exportCorrections: (id: string) =>
     request<{ path: string }>(`/api/projects/${id}/corrections/export`, { method: 'POST' }),
   openFolder: (id: string) => request<{ path: string }>(`/api/projects/${id}/open-folder`, { method: 'POST' }),
+  envelope: (id: string, source: string, rate?: number, signal?: AbortSignal) =>
+    request<Envelope>(`/api/projects/${id}/envelope?source=${encodeURIComponent(source)}${rate ? `&rate=${rate}` : ''}`, { signal }),
   fileUrl: (id: string, path: string) => `/api/projects/${id}/files/${path}`,
   watchJob(id: string, onUpdate: (job: Job) => void): () => void {
     let stopped = false;

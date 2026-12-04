@@ -9,7 +9,10 @@ import type { SongEditFlow } from './SongEditFlow';
 import { beatLabel, pitchName } from './songScoreApi';
 import type { Chord, Lyric, SongDetails, Syllabic } from './songScoreApi';
 import './SongScoreEditor.css';
+import { ChordEditor } from './ChordPanel';
 import { Hint } from '../shared/Hint';
+import { t } from '../shared/i18n';
+import type { Key } from '../shared/i18n';
 
 // Whole-song transpose, TAB tuning and capo, chord names and diagrams, and lyrics.
 // Every change is previewed (dry run), then applied as one revision that undo reverts.
@@ -33,11 +36,11 @@ type Props = {
 };
 
 type Mode = 'transpose' | 'tuning' | 'chords' | 'lyrics';
-const modes: { mode: Mode; title: string; icon: ReactNode; fits: (track: Track) => boolean }[] = [
-  { mode: 'transpose', title: '整首移調', icon: <SI.transpose />, fits: () => true },
-  { mode: 'tuning', title: '調弦與移調夾（TAB 軌）', icon: <SI.tuning />, fits: (track) => track.kind === 'tab' },
-  { mode: 'chords', title: '和弦名稱與和弦圖', icon: <SI.chord />, fits: (track) => track.kind !== 'drums' },
-  { mode: 'lyrics', title: '歌詞（人聲軌）', icon: <SI.lyrics />, fits: (track) => track.family === 'vocals' },
+const modes: { mode: Mode; title: Key; icon: ReactNode; fits: (track: Track) => boolean }[] = [
+  { mode: 'transpose', title: 'editors.songModeTranspose', icon: <SI.transpose />, fits: () => true },
+  { mode: 'tuning', title: 'editors.songModeTuning', icon: <SI.tuning />, fits: (track) => track.kind === 'tab' },
+  { mode: 'chords', title: 'editors.songModeChords', icon: <SI.chord />, fits: (track) => track.kind !== 'drums' },
+  { mode: 'lyrics', title: 'editors.songModeLyrics', icon: <SI.lyrics />, fits: (track) => track.family === 'vocals' },
 ];
 
 const isIntegerIn = (value: number, low: number, high: number) => Number.isInteger(value) && value >= low && value <= high;
@@ -67,7 +70,7 @@ function TrackPicker({ tracks, value, onChange, label }: { tracks: Track[]; valu
 
 function BarState({ details, error }: { details?: SongDetails; error?: string }) {
   if (error) return <p className="msg bad" role="alert"><I.error />{error}</p>;
-  if (!details) return <p className="al-state" role="status">載入小節…</p>;
+  if (!details) return <p className="al-state" role="status">{t('editors.songLoadingBar')}</p>;
   return null;
 }
 
@@ -76,18 +79,18 @@ function Transpose({ flow, locked }: { flow: SongEditFlow; locked: boolean }) {
   const valid = isIntegerIn(shift, -24, 24) && shift !== 0;
   return <div className="song-score-form">
     <div className="song-score-row">
-      <div className="seg" role="group" aria-label="移調半音數">
-        <button type="button" disabled={locked || shift <= -24} onClick={() => setShift(shift - 1)} title="降半音"><I.minus /></button>
-        <input className="song-score-shift mono" type="number" min={-24} max={24} value={shift} aria-label="半音數"
+      <div className="seg" role="group" aria-label={t('editors.songShiftAria')}>
+        <button type="button" disabled={locked || shift <= -24} onClick={() => setShift(shift - 1)} title={t('editors.songDown')}><I.minus /></button>
+        <input className="song-score-shift mono" type="number" min={-24} max={24} value={shift} aria-label={t('editors.songSemitones')}
           onChange={(event) => setShift(Number(event.target.value))} />
-        <button type="button" disabled={locked || shift >= 24} onClick={() => setShift(shift + 1)} title="升半音"><I.plus /></button>
+        <button type="button" disabled={locked || shift >= 24} onClick={() => setShift(shift + 1)} title={t('editors.songUp')}><I.plus /></button>
       </div>
-      <span className="al-state">{shift === 0 ? '選擇要升降幾個半音' : `${shift > 0 ? '升' : '降'} ${Math.abs(shift)} 個半音`}</span>
+      <span className="al-state">{shift === 0 ? t('editors.songShiftPrompt') : t(shift > 0 ? 'editors.songShiftUp' : 'editors.songShiftDown', { count: Math.abs(shift) })}</span>
     </div>
-    <Hint text="鼓軌不變；TAB 軌依原調弦重新指派指法，和弦名稱與調號一起移動。" />
+    <Hint text={t('editors.songTransposeHint')} />
     <button type="button" className="btn primary" disabled={locked || !valid}
       onClick={() => void flow.requestPreview({ operation: 'transpose-song', options: { semitones: shift } })}>
-      <I.eye />{flow.busy === 'preview' ? '計算中…' : '預覽移調'}
+      <I.eye />{t(flow.busy === 'preview' ? 'editors.computing' : 'editors.songPreviewTranspose')}
     </button>
   </div>;
 }
@@ -124,60 +127,6 @@ function TuningEditor({ track, tunings, details, flow, locked }: {
       operation: 'set-tuning',
       options: { track_id: track.id, capo, ...(preset === 'custom' ? { strings } : preset ? { preset } : {}) },
     })}><I.eye />{flow.busy === 'preview' ? '計算中…' : '預覽調弦'}</button>
-  </div>;
-}
-
-function ChordEditor({ trackId, firstBar, lastBar, details, flow, locked }: {
-  trackId: string; firstBar: number; lastBar: number; details: SongDetails; flow: SongEditFlow; locked: boolean;
-}) {
-  const [position, setPosition] = useState(details.chords[0]?.pos_q ?? details.suggestions[0]?.pos_q ?? details.chord_slots[0] ?? '');
-  const [draft, setDraft] = useState<{ name?: string; frets?: string }>({});
-  const saved = details.chords.find((chord) => chord.pos_q === position);
-  const name = draft.name ?? saved?.name ?? '';
-  const fretText = draft.frets ?? (saved?.frets ?? []).join(' ');
-  const frets = fretText.trim() ? fretText.trim().split(/[\s,]+/).map(Number) : undefined;
-  const tab = details.strings.length > 0;
-  const validFrets = !frets || (frets.length === details.strings.length && frets.every((fret) => isIntegerIn(fret, -1, 24 - details.capo)));
-  const location = { track_id: trackId, bar: firstBar, pos_q: position };
-  const choose = (next: string, chord?: Chord) => {
-    setPosition(next);
-    setDraft(chord ? { name: chord.name, frets: chord.frets?.join(' ') ?? '' } : {});
-  };
-  return <div className="song-score-form">
-    <label className="review-field">第 {firstBar + 1} 小節的拍點
-      <select value={position} onChange={(event) => choose(event.target.value)}>
-        {details.chord_slots.map((slot) => {
-          const chord = details.chords.find((item) => item.pos_q === slot);
-          return <option key={slot} value={slot}>{beatLabel(slot)}{chord ? `：${chord.name}` : ''}</option>;
-        })}
-      </select>
-    </label>
-    {details.suggestions.length > 0 && <div className="song-score-row" role="group" aria-label="由音符推得的和弦">
-      <SI.wand />
-      {details.suggestions.map((chord) => <button key={chord.pos_q} type="button" className="tbtn text sm"
-        disabled={locked} onClick={() => choose(chord.pos_q, chord)}
-        title={`${beatLabel(chord.pos_q)}，信心 ${Math.round((chord.confidence ?? 0) * 100)}%`}>{chord.name}</button>)}
-    </div>}
-    <label className="review-field">和弦名稱
-      <input type="text" value={name} placeholder="Am7、F#m7b5、C/G" onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-    </label>
-    {tab && <label className="review-field" title="第 1 弦起，-1 表示不彈；留空時依這拍的音符產生">和弦圖品格
-      <input type="text" className="mono" value={fretText} placeholder={details.strings.map(() => 'x').join(' ')} aria-invalid={!validFrets}
-        onChange={(event) => setDraft({ ...draft, frets: event.target.value })} />
-    </label>}
-    <div className="review-actions">
-      <button type="button" className="btn primary" disabled={locked || !position || !name.trim() || !validFrets}
-        onClick={() => void flow.requestPreview({ operation: 'set-chord', options: { ...location, name: name.trim(), frets } })}>
-        <I.eye />預覽和弦
-      </button>
-      <button type="button" className="tbtn" disabled={locked || !saved} title="移除這拍的和弦" aria-label="移除這拍的和弦"
-        onClick={() => void flow.requestPreview({ operation: 'set-chord', options: { ...location, delete: true } })}><I.trash /></button>
-      <button type="button" className="btn" disabled={locked}
-        title="依音符推斷和弦，已標的和弦保留不動"
-        onClick={() => void flow.requestPreview({ operation: 'apply-chords', options: { track_id: trackId, first_bar: firstBar, last_bar: lastBar } })}>
-        <SI.wand />推斷第 {firstBar + 1}{lastBar > firstBar ? `–${lastBar + 1}` : ''} 小節
-      </button>
-    </div>
   </div>;
 }
 
@@ -235,8 +184,8 @@ function LyricsEditor({ trackId, firstBar, lastBar, barCount, details, flow, loc
       <div className="review-actions">
         <button type="button" className="btn" disabled={locked || !lyric.text.trim()} onClick={() => void flow.requestPreview({
           operation: 'set-lyric', options: { track_id: trackId, note_index: target.note_index, lyric: { ...lyric, text: lyric.text.trim() } },
-        })}><I.eye />預覽音節</button>
-        <button type="button" className="tbtn" disabled={locked || !target.lyric} title="移除這個音的歌詞" aria-label="移除這個音的歌詞"
+        })}><I.eye />{t('editors.songPreviewSyllable')}</button>
+        <button type="button" className="tbtn" disabled={locked || !target.lyric} title={t('editors.songRemoveLyric')} aria-label={t('editors.songRemoveLyric')}
           onClick={() => void flow.requestPreview({ operation: 'set-lyric', options: { track_id: trackId, note_index: target.note_index, lyric: null } })}>
           <I.trash /></button>
       </div>
@@ -275,7 +224,7 @@ export default function SongScoreEditor({
       {mode !== 'transpose' && !track && <p className="al-state">沒有可以編輯的軌道。</p>}
       {mode !== 'transpose' && track && <BarState details={details} error={error} />}
       {mode === 'tuning' && track && details && <TuningEditor key={key} {...{ track, tunings, details, flow, locked }} />}
-      {mode === 'chords' && track && details && <ChordEditor key={key} trackId={track.id} {...{ firstBar, lastBar, details, flow, locked }} />}
+      {mode === 'chords' && track && details && <ChordEditor key={key} trackId={track.id} family={track.family} {...{ firstBar, lastBar, details, flow, locked }} />}
       {mode === 'lyrics' && track && details && <LyricsEditor key={key} trackId={track.id} {...{ firstBar, lastBar, barCount, details, flow, locked }} />}
     </fieldset>
     <SongEditPreview flow={flow} disabled={disabled} />

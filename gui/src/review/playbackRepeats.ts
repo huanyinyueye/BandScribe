@@ -1,4 +1,5 @@
 import type * as alphaTab from '@coderline/alphatab';
+import { t } from '../shared/i18n';
 
 export function normalizeSinglePassRepeat(score: alphaTab.model.Score, engine: typeof alphaTab): alphaTab.model.Score {
   const bars = score.masterBars;
@@ -8,10 +9,10 @@ export function normalizeSinglePassRepeat(score: alphaTab.model.Score, engine: t
   let hasOpening = false;
   for (const [index, bar] of bars.entries()) {
     if (bar.alternateEndings !== 0 || bar.directions?.size) {
-      throw new Error(`第 ${closing + 1} 小節的單次反覆與第 ${index + 1} 小節的分房或跳轉記號無法一併匯出。`);
+      throw new Error(t('review.repeatConflictJump', { bar: closing + 1, other: index + 1 }));
     }
     if ((index !== closing && bar.repeatCount !== 0) || (bar.isRepeatStart && (hasOpening || index > closing))) {
-      throw new Error(`第 ${closing + 1} 小節的單次反覆與第 ${index + 1} 小節的反覆記號無法一併匯出。`);
+      throw new Error(t('review.repeatConflictRepeat', { bar: closing + 1, other: index + 1 }));
     }
     hasOpening ||= bar.isRepeatStart;
   }

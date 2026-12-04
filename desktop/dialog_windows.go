@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -20,6 +21,7 @@ type dialogAction struct {
 type dialogSpec struct {
 	icon, title, body string
 	danger            bool
+	height            int            // 0 = 250
 	actions           []dialogAction // the last is the main one; Escape picks the first
 }
 
@@ -49,7 +51,8 @@ func (app *desktopApp) ask(spec dialogSpec) int {
 				flyout.Close()
 			}
 		}
-		const width, height = 440, 250
+		const width = 440
+		height := cmp.Or(spec.height, 250)
 		w, h := app.window.ContentSize()
 		flyout = mygo.NewFlyout(mygo.FlyoutOptions{
 			Parent: app.window, Anchor: mygo.Rectangle{X: w / 2, Y: max(0, h/2-height/2)}, Placement: mygo.PlacementBottom,

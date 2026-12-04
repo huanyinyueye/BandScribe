@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ApiError, json, request } from '../shared/api';
 import { I } from '../shared/icons';
+import { t } from '../shared/i18n';
+import type { Key } from '../shared/i18n';
 import { K } from './keyboardIcons';
 import type { ReviewVersion } from './reviewApi';
 import './KeyboardEditor.css';
@@ -63,23 +65,23 @@ const position = (text: string) => {
   return `${numerator / g}/${denominator / g}`;
 };
 
-const failures: Record<keyof EditOptions, string> = {
-  'set-hand-split': '無法套用：分手點須在鋼琴音域內，音符須存在。',
-  'set-sustain-pedal': '無法套用：踏板須在選取的小節內，放開要晚於踩下，且不能和其他踏板重疊。',
-  'set-transposition': '無法套用這個移調設定。',
+const failures: Record<keyof EditOptions, Key> = {
+  'set-hand-split': 'corrections.failHandSplit',
+  'set-sustain-pedal': 'corrections.failPedal',
+  'set-transposition': 'corrections.failTranspose',
 };
 
-const presetLabels: Record<string, string> = {
-  c: '實音記譜',
-  bb: 'B♭ 調（小號、單簧管、高音薩克斯風）',
-  a: 'A 調（A 調單簧管）',
-  f: 'F 調（法國號、英國管）',
-  eb: 'E♭ 調（中音薩克斯風）',
-  g: 'G 調（中音長笛）',
-  bb_tenor: 'B♭ 調低八度（次中音薩克斯風）',
-  eb_baritone: 'E♭ 調低八度（上低音薩克斯風）',
-  octave_down: '記譜比實音高八度',
-  octave_up: '記譜比實音低八度（短笛）',
+const presetLabels: Record<string, Key> = {
+  c: 'corrections.presetC',
+  bb: 'corrections.presetBb',
+  a: 'corrections.presetA',
+  f: 'corrections.presetF',
+  eb: 'corrections.presetEb',
+  g: 'corrections.presetG',
+  bb_tenor: 'corrections.presetBbTenor',
+  eb_baritone: 'corrections.presetEbBaritone',
+  octave_down: 'corrections.presetOctaveDown',
+  octave_up: 'corrections.presetOctaveUp',
 };
 
 export default function KeyboardEditor({
@@ -109,7 +111,7 @@ export default function KeyboardEditor({
           setSplit(undefined);
         }
       }, (error: unknown) => {
-        if (!controller.signal.aborted) setQuery({ key, error: error instanceof Error ? error.message : '無法載入鍵盤設定。' });
+        if (!controller.signal.aborted) setQuery({ key, error: error instanceof Error ? error.message : t('corrections.keyboardLoadFailed') });
       });
     return () => controller.abort();
   }, [base, key, trackId]);
@@ -123,10 +125,10 @@ export default function KeyboardEditor({
     try {
       await request(`${base}/score/edit`, json({ score_hash, revision, operation, options }));
       await onChanged();
-      setStatus({ message: '已套用到修訂譜。' });
+      setStatus({ message: t('corrections.appliedRevision') });
     } catch (error) {
       const stale = error instanceof ApiError && error.status === 409;
-      setStatus({ message: stale ? '樂譜已在別處更新，已重新載入，請再試一次。' : failures[operation], error: true });
+      setStatus({ message: t(stale ? 'corrections.staleScore' : failures[operation]), error: true });
       if (stale) await Promise.resolve(onChanged()).catch(() => undefined);
     } finally {
       setBusy(false);
@@ -148,16 +150,16 @@ export default function KeyboardEditor({
   })();
   const pedals = (report?.pedals ?? []).map((span, index) => ({ span, index }))
     .filter(({ span }) => span.end_bar >= firstBar && span.bar <= lastBar);
-  const range = (hand: HandRange) => hand.notes ? `${pitchName(hand.low)}–${pitchName(hand.high)}` : '沒有音符';
+  const range = (hand: HandRange) => hand.notes ? `${pitchName(hand.low)}–${pitchName(hand.high)}` : t('corrections.noNotes');
 
   return <details className="keyboard-editor">
-    <summary>{track?.family === 'piano' ? '鍵盤：大譜表、踏板與移調' : '記譜：大譜表、踏板與移調'}</summary>
+    <summary>{t(track?.family === 'piano' ? 'corrections.keyboardSummaryPiano' : 'corrections.keyboardSummaryStaff')}</summary>
     {!report && (queryError ? <p className="al-state error" role="alert">{queryError}</p>
-      : <p className="al-state" role="status">載入鍵盤設定…</p>)}
+      : <p className="al-state" role="status">{t('corrections.keyboardLoading')}</p>)}
     {report && <fieldset className="keyboard-fields" disabled={locked}>
       <div className="keyboard-row">
         <button type="button" className={`btn keyboard-icon${report.grand_staff ? ' on' : ''}`} aria-pressed={report.grand_staff}
-          title={report.grand_staff ? '改為單行譜' : '改為大譜表（右手高音譜、左手低音譜）'}
+          title={t(report.grand_staff ? 'corrections.toSingleStaff' : 'corrections.toGrandStaff')}
           onClick={() => void run('set-hand-split', { track_id: trackId, grand_staff: !report.grand_staff })}>
           <K.grandStaff />
         </button>
@@ -165,36 +167,36 @@ export default function KeyboardEditor({
           event.preventDefault();
           void run('set-hand-split', { track_id: trackId, split_pitch: splitPitch });
         }}>
-          <label title="分手點：這個音以上預設由右手彈，靠近分手點的音依前後的手位決定">
+          <label title={t('corrections.splitTip')}>
             <K.split />
             <input type="range" min={36} max={84} value={splitValid ? splitPitch : 60}
-              onChange={(event) => setSplit(event.target.value)} aria-label="分手點" />
+              onChange={(event) => setSplit(event.target.value)} aria-label={t('corrections.splitPoint')} />
             <output>{splitValid ? pitchName(splitPitch) : '—'}</output>
           </label>
-          <button type="submit" className="btn keyboard-icon" title="套用分手點"
+          <button type="submit" className="btn keyboard-icon" title={t('corrections.applySplit')}
             disabled={!splitValid || splitPitch === report.split_pitch}><I.check /></button>
         </form>}
       </div>
 
-      {report.grand_staff && <div className="keyboard-hands" aria-label="左右手分配">
-        <div className="keyboard-share" role="img" aria-label={`右手 ${rightShare}%，左手 ${100 - rightShare}%`}>
+      {report.grand_staff && <div className="keyboard-hands" aria-label={t('corrections.handAssignment')}>
+        <div className="keyboard-share" role="img" aria-label={t('corrections.handShare', { right: rightShare, left: 100 - rightShare })}>
           <span style={{ flexBasis: `${rightShare}%` }} /><span style={{ flexBasis: `${100 - rightShare}%` }} />
         </div>
-        <p title="上行（高音譜）"><K.rightHand /> 右手 {report.right.notes} 音 · {range(report.right)}</p>
-        <p title="下行（低音譜）"><K.leftHand /> 左手 {report.left.notes} 音 · {range(report.left)}</p>
-        {report.crossings > 0 && <p className="keyboard-warn" title="同一拍上左手的音比右手高">
-          <K.crossing /> {report.crossings} 處左右手交錯
+        <p title={t('corrections.upperStaff')}><K.rightHand /> {t('corrections.rightHandNotes', { count: report.right.notes, range: range(report.right) })}</p>
+        <p title={t('corrections.lowerStaff')}><K.leftHand /> {t('corrections.leftHandNotes', { count: report.left.notes, range: range(report.left) })}</p>
+        {report.crossings > 0 && <p className="keyboard-warn" title={t('corrections.crossingTip')}>
+          <K.crossing /> {t('corrections.crossings', { count: report.crossings })}
         </p>}
-        {selectedNote != null && selectedHand && <div className="keyboard-row" role="group" aria-label="選取音符的手">
-          <button type="button" className={`btn keyboard-icon${selectedHand === 'R' ? ' on' : ''}`} title="這個音改由右手彈（上行）"
+        {selectedNote != null && selectedHand && <div className="keyboard-row" role="group" aria-label={t('corrections.noteHand')}>
+          <button type="button" className={`btn keyboard-icon${selectedHand === 'R' ? ' on' : ''}`} title={t('corrections.toRightHand')}
             onClick={() => void run('set-hand-split', { track_id: trackId, overrides: [{ note_index: selectedNote, hand: 'right' }] })}>
             <K.rightHand />
           </button>
-          <button type="button" className={`btn keyboard-icon${selectedHand === 'L' ? ' on' : ''}`} title="這個音改由左手彈（下行）"
+          <button type="button" className={`btn keyboard-icon${selectedHand === 'L' ? ' on' : ''}`} title={t('corrections.toLeftHand')}
             onClick={() => void run('set-hand-split', { track_id: trackId, overrides: [{ note_index: selectedNote, hand: 'left' }] })}>
             <K.leftHand />
           </button>
-          <button type="button" className="btn keyboard-icon" title="這個音交回自動分配"
+          <button type="button" className="btn keyboard-icon" title={t('corrections.toAutoHand')}
             onClick={() => void run('set-hand-split', { track_id: trackId, overrides: [{ note_index: selectedNote, hand: 'auto' }] })}>
             <K.autoHand />
           </button>
@@ -202,11 +204,11 @@ export default function KeyboardEditor({
       </div>}
 
       <div className="keyboard-pedals">
-        <ul aria-label="延音踏板">
+        <ul aria-label={t('corrections.sustainPedal')}>
           {pedals.map(({ span, index }) => <li key={index}>
             <K.pedal />
-            <span>第 {span.bar + 1} 小節第 {beat(span.pos_q)} 拍踩下，第 {span.end_bar + 1} 小節第 {beat(span.end_pos_q)} 拍放開</span>
-            <button type="button" className="btn keyboard-icon" title="移除這個踏板"
+            <span>{t('corrections.pedalSpan', { bar: span.bar + 1, beat: beat(span.pos_q), endBar: span.end_bar + 1, endBeat: beat(span.end_pos_q) })}</span>
+            <button type="button" className="btn keyboard-icon" title={t('corrections.removePedal')}
               onClick={() => void run('set-sustain-pedal', { track_id: trackId, remove: index })}><I.trash /></button>
           </li>)}
         </ul>
@@ -214,27 +216,27 @@ export default function KeyboardEditor({
           event.preventDefault();
           if (add) void run('set-sustain-pedal', { track_id: trackId, add });
         }}>
-          <label title={`踩下：第 ${firstBar + 1} 小節的第幾拍（四分音符為一拍，可填 1.5）`}>
+          <label title={t('corrections.pedalDownTip', { bar: firstBar + 1 })}>
             <K.pedal /><input inputMode="decimal" value={pedalStart} onChange={(event) => setPedalStart(event.target.value)}
-              aria-label={`第 ${firstBar + 1} 小節踩下的拍`} />
+              aria-label={t('corrections.pedalDownLabel', { bar: firstBar + 1 })} />
           </label>
-          <label title={`放開：第 ${lastBar + 1} 小節的第幾拍；填小節長度加一代表小節結尾`}>
+          <label title={t('corrections.pedalUpTip', { bar: lastBar + 1 })}>
             <K.pedalOff /><input inputMode="decimal" value={endText} onChange={(event) => setPedalEnd(event.target.value)}
-              aria-label={`第 ${lastBar + 1} 小節放開的拍`} />
+              aria-label={t('corrections.pedalUpLabel', { bar: lastBar + 1 })} />
           </label>
           <button type="submit" className="btn keyboard-icon" disabled={!add}
-            title={`在第 ${firstBar + 1}–${lastBar + 1} 小節加上延音踏板`}><I.plus /></button>
+            title={t('corrections.addPedal', { first: firstBar + 1, last: lastBar + 1 })}><I.plus /></button>
         </form>
       </div>
 
-      <label className="keyboard-row" title="移調樂器：譜面寫記譜音高，播放與 MIDI 仍是實音">
+      <label className="keyboard-row" title={t('corrections.transposeTip')}>
         <K.transpose />
         <select value={Object.entries(report.presets).find(([, value]) => value === report.transposition)?.[0] ?? ''}
-          aria-label="移調樂器"
+          aria-label={t('corrections.transposingInstrument')}
           onChange={(event) => void run('set-transposition', { track_id: trackId, preset: event.target.value })}>
-          {!Object.values(report.presets).includes(report.transposition) && <option value="">自訂（{report.transposition} 半音）</option>}
+          {!Object.values(report.presets).includes(report.transposition) && <option value="">{t('corrections.customTranspose', { n: report.transposition })}</option>}
           {Object.keys(presetLabels).filter((name) => name in report.presets).map((name) =>
-            <option key={name} value={name}>{presetLabels[name]}</option>)}
+            <option key={name} value={name}>{t(presetLabels[name])}</option>)}
         </select>
       </label>
 

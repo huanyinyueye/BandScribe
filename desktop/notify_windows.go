@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"math"
 	"strings"
@@ -84,12 +83,12 @@ func (app *desktopApp) announce(job *desktopJob, name string) {
 	if ok && job.Project == app.projectID() && (app.tab == "import" || app.tab == "score") && app.window.IsFocused() {
 		return // the song on screen opens its review by itself
 	}
-	title, body := "轉譜完成", name+"：點這裡開始審譜"
+	title, body := tr("desktop.transcribeDone"), tr("desktop.transcribeDoneBody", "name", name)
 	if job.stemsOnly() {
-		title, body = "分軌完成", name+"：點這裡選要轉哪幾軌"
+		title, body = tr("desktop.stemsDone"), tr("desktop.stemsDoneBody", "name", name)
 	}
 	if !ok {
-		title, body = "轉譜失敗", name+"：點這裡查看原因"
+		title, body = tr("desktop.transcribeFailed"), tr("desktop.transcribeFailedBody", "name", name)
 	}
 	app.notify(&doneNotice{project: job.Project, name: name, ok: ok, at: time.Now()}, notificationPrefix+job.Project, title, body)
 }
@@ -112,15 +111,15 @@ func (app *desktopApp) announceBatch() {
 	if done+failed == 0 {
 		return
 	}
-	summary := fmt.Sprintf("%d 首完成", done)
+	summary := tr("desktop.batchSummary", "count", done)
 	if failed > 0 {
-		summary += fmt.Sprintf("，%d 首失敗", failed)
+		summary = tr("desktop.batchSummaryFailed", "done", done, "failed", failed)
 	}
-	title := "批次轉譜完成"
+	title := tr("desktop.batchDone")
 	if done == 0 {
-		title = "批次轉譜失敗"
+		title = tr("desktop.batchFailed")
 	}
-	app.notify(&doneNotice{name: summary, ok: done > 0, at: time.Now(), batch: true}, queueNotification, title, summary+"：點這裡查看")
+	app.notify(&doneNotice{name: summary, ok: done > 0, at: time.Now(), batch: true}, queueNotification, title, tr("desktop.batchBody", "summary", summary))
 }
 
 // notify shows the strip under the page for a while and, when the window is
@@ -222,21 +221,21 @@ func (app *desktopApp) noticeView(c *ui.Context) {
 			}
 		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			title := "轉譜完成"
+			title := tr("desktop.transcribeDone")
 			switch {
 			case notice.batch && notice.ok:
-				title = "批次轉譜完成"
+				title = tr("desktop.batchDone")
 			case notice.batch:
-				title = "批次轉譜失敗"
+				title = tr("desktop.batchFailed")
 			case !notice.ok:
-				title = "轉譜失敗"
+				title = tr("desktop.transcribeFailed")
 			}
 			ui.Text(c, title).FontSize(15).FontWeight(600)
 			ui.Text(c, notice.name).FontSize(12.5).TextColor(theme.TextMuted).TruncateMiddle()
 		})
-		label, icon := "開始審譜", "score"
+		label, icon := tr("desktop.startReview"), "score"
 		if !notice.ok || notice.batch {
-			label, icon = "查看", "open"
+			label, icon = tr("desktop.view"), "open"
 		}
 		actionButton(c, icon, label, notice.ok && !notice.batch, app.busy, func() {
 			app.notice = nil
@@ -246,7 +245,7 @@ func (app *desktopApp) noticeView(c *ui.Context) {
 				app.openProject(notice.project, true)
 			}
 		})
-		iconButton(c, "close", "關閉通知", false, func() { app.notice = nil })
+		iconButton(c, "close", tr("desktop.closeNotice"), false, func() { app.notice = nil })
 	})
 }
 
@@ -268,6 +267,6 @@ func (app *desktopApp) errorView(c *ui.Context) {
 			ui.Icon(c, icons["warn"]).Size(20, 20).TextColor(pal.err)
 		})
 		ui.Text(c, app.err).FontSize(13).Grow(1).MinWidth(0)
-		iconButton(c, "close", "關閉訊息", false, func() { app.err = "" })
+		iconButton(c, "close", tr("desktop.closeMessage"), false, func() { app.err = "" })
 	})
 }

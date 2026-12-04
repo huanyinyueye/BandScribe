@@ -1,7 +1,7 @@
 import type { Waveform } from './api';
 
 // Min/max envelope centred in the box, scaled so the loudest sample fills it.
-export function drawWave(g: CanvasRenderingContext2D, wave: Waveform, x: number, y: number, w: number, h: number, color: string) {
+export function drawWave(g: CanvasRenderingContext2D, wave: Pick<Waveform, 'min' | 'max' | 'peak'>, x: number, y: number, w: number, h: number, color: string) {
   const n = wave.min.length;
   if (!n || w <= 0 || h <= 0) return;
   const mid = y + h / 2, scale = h / 2 / Math.max(wave.peak, 1e-6);

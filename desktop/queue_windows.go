@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -77,7 +76,7 @@ func (app *desktopApp) drainQueue() {
 		job, err := app.api.run(app.ctx, id, config, true, panel != nil)
 		var failure *backendError
 		if panel != nil && errors.As(err, &failure) && failure.status == http.StatusPreconditionFailed {
-			proceed := app.confirmDraft(panel, "重新轉譜", id)
+			proceed := app.confirmDraft(panel, "rerun", id)
 			app.update(func() { proceed = proceed && !item.cancelling })
 			if !proceed {
 				app.update(func() { app.finishItem(item, "cancelled", nil) })
@@ -119,7 +118,7 @@ func (app *desktopApp) drainQueue() {
 						app.finishItem(item, "failed", err)
 						return
 					}
-					item.err = "暫時無法取得進度，正在重試。"
+					item.err = tr("desktop.progressRetrying")
 					keepWatching = true
 					return
 				}
@@ -171,7 +170,7 @@ func (app *desktopApp) cancelQueueJob(item *workItem) {
 	app.cancelJob(id, func(job *desktopJob) {
 		if app.queueActive == item && item.job != nil && item.job.ID == id && job == nil {
 			item.cancelling = false
-			item.err = fmt.Sprintf("取消失敗。%s", app.err)
+			item.err = tr("desktop.cancelFailed", "error", app.err)
 		}
 	})
 }

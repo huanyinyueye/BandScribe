@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -39,11 +40,44 @@ func init() {
 
 // notationChoices are the notations worth choosing between per instrument;
 // keyboards and drums have one that fits, so they get none.
-var notationChoices = map[string][]iconOption{
-	"guitar": {{"tab", "n-tab", "TAB 譜"}, {"staff", "n-staff", "五線譜"}},
-	"bass":   {{"tab", "n-tab", "TAB 譜"}, {"staff", "n-staff", "五線譜"}},
-	"vocals": {{"staff", "n-staff", "五線譜"}, {"numbered", "n-numbered", "簡譜"}},
-	"other":  {{"staff", "n-staff", "五線譜"}, {"numbered", "n-numbered", "簡譜"}},
+func notationChoices(family string) []iconOption {
+	tab := iconOption{"tab", "n-tab", notationName("tab")}
+	staff := iconOption{"staff", "n-staff", notationName("staff")}
+	numbered := iconOption{"numbered", "n-numbered", notationName("numbered")}
+	switch family {
+	case "guitar", "bass":
+		return []iconOption{tab, staff}
+	case "vocals", "other":
+		return []iconOption{staff, numbered}
+	}
+	return nil
+}
+
+// The instrument catalog's names, in the UI language; IDs not listed fall
+// back to the catalog's own label.
+var (
+	familyKeys = map[string]string{"vocals": "desktop.familyVocals", "guitar": "desktop.familyGuitar",
+		"piano": "desktop.familyPiano", "other": "desktop.familyOther", "bass": "desktop.familyBass", "drums": "desktop.familyDrums"}
+	notationKeys = map[string]string{"staff": "desktop.notationStaff", "tab": "desktop.notationTab",
+		"drums": "desktop.notationDrums", "numbered": "desktop.notationNumbered", "grand_staff": "desktop.notationGrandStaff"}
+	gridKeys = map[string]string{"auto": "desktop.gridAuto", "1/4": "desktop.gridQuarter", "1/8": "desktop.gridEighth",
+		"1/16": "desktop.gridSixteenth", "1/32": "desktop.gridThirtySecond"}
+	tripletKeys = map[string]string{"auto": "desktop.tripletAuto", "prefer": "desktop.tripletPrefer", "avoid": "desktop.tripletAvoid"}
+)
+
+func catalogLabel(keys map[string]string, options []instrumentsettings.Option, id string) string {
+	if text := trMap(keys, id); text != "" {
+		return text
+	}
+	return instrumentsettings.Label(options, id)
+}
+
+func familyName(id string) string {
+	return catalogLabel(familyKeys, instrumentsettings.Families, id)
+}
+
+func notationName(id string) string {
+	return catalogLabel(notationKeys, instrumentsettings.Notations, id)
 }
 
 type instrumentSettingsDoc struct {
@@ -88,7 +122,7 @@ func cloneSettings(s instrumentsettings.Settings) instrumentsettings.Settings {
 func (app *desktopApp) instrumentsView(c *ui.Context) {
 	page := &instrumentsState
 	if app.api == nil {
-		loading(c, "正在啟動")
+		loading(c, tr("desktop.starting"))
 		return
 	}
 	if !page.loaded && !page.loading {
@@ -112,18 +146,18 @@ func (app *desktopApp) instrumentsView(c *ui.Context) {
 				ui.Row(c).Size(36, 36).Radius(12).Background(pal.err.Alpha(0.2)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					ui.Icon(c, icons["warn"]).Size(20, 20).TextColor(pal.err)
 				})
-				ui.Text(c, "無法讀取樂器設定："+page.err).Grow(1).MinWidth(0)
-				iconButton(c, "retry", "重新讀取", false, func() { page.err = "" })
+				ui.Text(c, tr("desktop.instrumentsLoadFailed", "error", page.err)).Grow(1).MinWidth(0)
+				iconButton(c, "retry", tr("desktop.reload"), false, func() { page.err = "" })
 			})
 			return
 		}
-		loading(c, "正在讀取樂器設定")
+		loading(c, tr("desktop.loadingInstruments"))
 		return
 	}
 	disabled := app.busy
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		hint(c, "新的轉譜會從這些預設開始，每首歌轉譜前仍可在歌曲頁調整。")
-		hint(c, "設定檔："+page.doc.Path)
+		hint(c, tr("desktop.instrumentsHint"))
+		hint(c, tr("desktop.settingsFile", "path", page.doc.Path))
 	})
 	ui.Column(c).Gap(10).Children(func() {
 		for index := range page.draft.Instruments {
@@ -134,11 +168,14 @@ func (app *desktopApp) instrumentsView(c *ui.Context) {
 		ui.Text(c, page.err).TextColor(c.Theme().Danger)
 	}
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		button(c, buttonFilled, "save", "儲存設定", true, disabled || !page.dirty, false, func() { app.saveInstruments(page) })
-		button(c, buttonTonal, "close", "放棄變更", true, disabled || !page.dirty, false, func() { page.adopt(page.doc) })
-		tip := "恢復預設"
+		// Save and discard show only while there is something to save.
+		if page.dirty {
+			button(c, buttonFilled, "save", tr("desktop.saveSettings"), true, disabled, false, func() { app.saveInstruments(page) })
+			iconButton(c, "close", tr("desktop.discardChanges"), disabled, func() { page.adopt(page.doc) })
+		}
+		tip := tr("desktop.restoreDefaults")
 		if !page.doc.Saved {
-			tip = "目前就是預設值"
+			tip = tr("desktop.alreadyDefaults")
 		}
 		iconButton(c, "reset", tip, disabled || !page.doc.Saved, func() { app.resetInstruments(page) })
 	})
@@ -149,7 +186,7 @@ func (app *desktopApp) instrumentsView(c *ui.Context) {
 func (app *desktopApp) instrumentRow(c *ui.Context, page *instrumentsPage, index int, disabled bool) {
 	item := &page.draft.Instruments[index]
 	family := item.Family
-	name := instrumentsettings.Label(instrumentsettings.Families, family)
+	name := familyName(family)
 	changed := func() { page.dirty = true }
 	open := page.open == family
 	card(c).Key("inst-"+family).Padding(12, 14, 12, 12).Gap(0).Children(func() {
@@ -163,10 +200,10 @@ func (app *desktopApp) instrumentRow(c *ui.Context, page *instrumentsPage, index
 				ui.Text(c, name).FontSize(15).FontWeight(600)
 				ui.Text(c, instrumentSummary(page, item)).FontSize(12.5).TextColor(pal.textVar).TruncateMiddle()
 			})
-			switchControl(c, "inst-on-"+family, &item.Enabled, "轉譜"+name, disabled, changed)
-			tip, glyph := "展開"+name+"設定", "expand"
+			switchControl(c, "inst-on-"+family, &item.Enabled, tr("desktop.transcribeFamily", "name", name), disabled, changed)
+			tip, glyph := tr("desktop.expandFamily", "name", name), "expand"
 			if open {
-				tip, glyph = "收合"+name+"設定", "collapse"
+				tip, glyph = tr("desktop.collapseFamily", "name", name), "collapse"
 			}
 			iconButton(c, glyph, tip, false, func() {
 				if open {
@@ -185,7 +222,7 @@ func (app *desktopApp) instrumentRow(c *ui.Context, page *instrumentsPage, index
 }
 
 func instrumentSummary(page *instrumentsPage, item *instrumentsettings.Instrument) string {
-	parts := []string{instrumentsettings.Label(instrumentsettings.Notations, item.Notation)}
+	parts := []string{notationName(item.Notation)}
 	if item.Family == "guitar" || item.Family == "bass" {
 		parts = append(parts, tuningLabel(page, item))
 		if item.Capo > 0 {
@@ -193,26 +230,26 @@ func instrumentSummary(page *instrumentsPage, item *instrumentsettings.Instrumen
 		}
 	}
 	if item.Quantization.Grid != "auto" {
-		parts = append(parts, instrumentsettings.Label(instrumentsettings.Grids, item.Quantization.Grid)+"格線")
+		parts = append(parts, tr("desktop.gridSummary", "grid", catalogLabel(gridKeys, instrumentsettings.Grids, item.Quantization.Grid)))
 	}
 	if item.Quantization.Triplets != "auto" {
-		parts = append(parts, instrumentsettings.Label(instrumentsettings.TripletModes, item.Quantization.Triplets))
+		parts = append(parts, catalogLabel(tripletKeys, instrumentsettings.TripletModes, item.Quantization.Triplets))
 	}
 	if item.SplitPoint != nil {
-		parts = append(parts, "分手點 "+noteName(*item.SplitPoint))
+		parts = append(parts, tr("desktop.splitPointSummary", "note", noteName(*item.SplitPoint)))
 	}
 	if techniquesOn(item) {
-		parts = append(parts, "標出奏法建議")
+		parts = append(parts, tr("desktop.suggestTechniques"))
 	}
-	return strings.Join(parts, "　")
+	return strings.Join(parts, tr("desktop.summarySeparator"))
 }
 
 func tuningLabel(page *instrumentsPage, item *instrumentsettings.Instrument) string {
 	switch item.Tuning {
 	case "auto":
-		return "自動判斷調弦"
+		return tr("desktop.tuningAuto")
 	case "custom":
-		return fmt.Sprintf("自訂 %d 弦", len(item.Strings))
+		return tr("desktop.tuningCustom", "count", len(item.Strings))
 	}
 	for _, tuning := range page.doc.Catalog.Tunings {
 		if tuning.Key == item.Tuning {
@@ -240,7 +277,7 @@ func fieldLabel(c *ui.Context, text string) {
 // thresholds stay in the settings file and are left to the transcriber.
 func (app *desktopApp) instrumentDetails(c *ui.Context, page *instrumentsPage, item *instrumentsettings.Instrument, disabled bool) {
 	family := item.Family
-	name := instrumentsettings.Label(instrumentsettings.Families, family)
+	name := familyName(family)
 	changed := func() { page.dirty = true }
 	field := func(label string, build func()) {
 		ui.Row(c.Key("field-" + family + label)).Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
@@ -248,30 +285,30 @@ func (app *desktopApp) instrumentDetails(c *ui.Context, page *instrumentsPage, i
 			build()
 		})
 	}
-	if choices := notationChoices[family]; choices != nil {
-		field("記譜", func() {
+	if choices := notationChoices(family); choices != nil {
+		field(tr("desktop.notation"), func() {
 			iconChoice(c, family+"-notation", choices, item.Notation, disabled, func(value string) {
 				item.Notation = value
 				changed()
-			}).Label(name + "預設記譜")
+			}).Label(tr("desktop.defaultNotation", "name", name))
 		})
 	}
 	if family == "guitar" || family == "bass" {
 		app.tuningFields(c, page, item, disabled, field)
 	}
 	if family == "piano" && item.SplitPoint != nil {
-		field("分手點", func() {
-			stepper(c, "split-"+family, "鍵盤分手點", *item.SplitPoint, noteName(*item.SplitPoint), 36, 84, disabled, func(value int) {
+		field(tr("desktop.splitPoint"), func() {
+			stepper(c, "split-"+family, tr("desktop.keyboardSplitPoint"), *item.SplitPoint, noteName(*item.SplitPoint), 36, 84, disabled, func(value int) {
 				item.SplitPoint = &value
 				changed()
 			})
-			hint(c, "分手點以上的音給右手（高音譜），以下給左手（低音譜）。")
+			hint(c, tr("desktop.splitPointHint"))
 		})
 	}
 	if len(instrumentsettings.Techniques(family)) > 0 {
 		on := techniquesOn(item)
 		ui.Row(c.Key("tech-" + family)).Gap(12).AlignItems(ui.Center).Children(func() {
-			switchControl(c, "tech-on-"+family, &on, "標出"+name+"奏法建議", disabled, func() {
+			switchControl(c, "tech-on-"+family, &on, tr("desktop.suggestFamilyTechniques", "name", name), disabled, func() {
 				if item.Techniques == nil {
 					item.Techniques = map[string]instrumentsettings.Technique{}
 				}
@@ -285,8 +322,8 @@ func (app *desktopApp) instrumentDetails(c *ui.Context, page *instrumentsPage, i
 				}
 				changed()
 			})
-			ui.Text(c, "標出奏法建議").TextColor(map[bool]ui.Color{true: pal.text, false: pal.textVar}[on])
-			hint(c, "推弦、滑音、悶音這類奏法只列為建議，審譜時確認後才寫進譜面。")
+			ui.Text(c, tr("desktop.suggestTechniques")).TextColor(map[bool]ui.Color{true: pal.text, false: pal.textVar}[on])
+			hint(c, tr("desktop.techniquesHint"))
 		})
 	}
 }
@@ -309,7 +346,7 @@ var standardTunings = map[string]map[int]string{
 
 func (app *desktopApp) tuningFields(c *ui.Context, page *instrumentsPage, item *instrumentsettings.Instrument, disabled bool, field func(string, func())) {
 	family := item.Family
-	name := instrumentsettings.Label(instrumentsettings.Families, family)
+	name := familyName(family)
 	changed := func() { page.dirty = true }
 	presetStrings := func(key string) []int {
 		for _, tuning := range page.doc.Catalog.Tunings {
@@ -319,15 +356,15 @@ func (app *desktopApp) tuningFields(c *ui.Context, page *instrumentsPage, item *
 		}
 		return nil
 	}
-	field("調弦", func() {
-		options := []selectOption{{"auto", "自動判斷（依最低音）"}}
+	field(tr("desktop.tuning"), func() {
+		options := []selectOption{{"auto", tr("desktop.tuningAutoOption")}}
 		for _, tuning := range page.doc.Catalog.Tunings {
 			if tuning.Instrument == family {
-				options = append(options, selectOption{tuning.Key, fmt.Sprintf("%s（%d 弦）", tuning.Name, len(tuning.Strings))})
+				options = append(options, selectOption{tuning.Key, tr("desktop.tuningOption", "name", tuning.Name, "count", len(tuning.Strings))})
 			}
 		}
-		options = append(options, selectOption{"custom", "自訂各弦音高"})
-		choice(c, name+"預設調弦", item.Tuning, options, disabled, func(value string) {
+		options = append(options, selectOption{"custom", tr("desktop.tuningCustomOption")})
+		choice(c, tr("desktop.defaultTuning", "name", name), item.Tuning, options, disabled, func(value string) {
 			if value == "custom" && item.Tuning != "custom" {
 				start := presetStrings(item.Tuning)
 				if start == nil {
@@ -344,19 +381,19 @@ func (app *desktopApp) tuningFields(c *ui.Context, page *instrumentsPage, item *
 		}).MaxWidth(360)
 	})
 	if item.Tuning == "custom" {
-		field("弦數", func() {
+		field(tr("desktop.stringCount"), func() {
 			var counts []selectOption
 			for _, count := range instrumentsettings.StringCounts(family) {
-				counts = append(counts, selectOption{strconv.Itoa(count), fmt.Sprintf("%d 弦", count)})
+				counts = append(counts, selectOption{strconv.Itoa(count), tr("desktop.strings", "count", count)})
 			}
-			choice(c, name+"弦數", strconv.Itoa(len(item.Strings)), counts, disabled, func(value string) {
+			choice(c, tr("desktop.familyStringCount", "name", name), strconv.Itoa(len(item.Strings)), counts, disabled, func(value string) {
 				count, _ := strconv.Atoi(value)
 				item.Strings = presetStrings(standardTunings[family][count])
 				page.strings[family] = noteNames(item.Strings)
 				changed()
 			}).MaxWidth(160)
 			text := page.strings[family]
-			ui.TextInput(c.Key("strings-"+family), &text).Label(name + "各弦音高").Placeholder("由高到低，例如 G2 D2 A1 E1 B0").
+			ui.TextInput(c.Key("strings-"+family), &text).Label(tr("desktop.stringPitches", "name", name)).Placeholder(tr("desktop.stringPitchesPlaceholder")).
 				Width(280).Disabled(disabled).OnChange(func() {
 				page.strings[family] = text
 				if pitches, err := parseNoteNames(text); err == nil {
@@ -372,12 +409,12 @@ func (app *desktopApp) tuningFields(c *ui.Context, page *instrumentsPage, item *
 	if family != "guitar" {
 		return
 	}
-	field("移調夾", func() {
-		stepper(c, "capo-"+family, name+"移調夾格數", item.Capo, strconv.Itoa(item.Capo), 0, 12, disabled, func(value int) {
+	field(tr("desktop.capo"), func() {
+		stepper(c, "capo-"+family, tr("desktop.capoFret", "name", name), item.Capo, strconv.Itoa(item.Capo), 0, 12, disabled, func(value int) {
 			item.Capo = value
 			changed()
 		})
-		hint(c, "TAB 的格數從移調夾算起，0 表示不夾。")
+		hint(c, tr("desktop.capoHint"))
 	})
 }
 
@@ -387,7 +424,7 @@ func (app *desktopApp) saveInstruments(page *instrumentsPage) {
 			continue
 		}
 		if _, err := parseNoteNames(page.strings[item.Family]); err != nil {
-			page.err = instrumentsettings.Label(instrumentsettings.Families, item.Family) + "的自訂調弦：" + err.Error()
+			page.err = tr("desktop.customTuningError", "name", familyName(item.Family), "error", err.Error())
 			return
 		}
 	}
@@ -449,7 +486,7 @@ func noteNames(pitches []int) string {
 func parseNoteNames(text string) ([]int, error) {
 	fields := strings.Fields(strings.ReplaceAll(text, ",", " "))
 	if len(fields) == 0 {
-		return nil, fmt.Errorf("請輸入各弦音高")
+		return nil, errors.New(tr("desktop.enterStringPitches"))
 	}
 	pitches := make([]int, 0, len(fields))
 	for _, field := range fields {
@@ -458,10 +495,10 @@ func parseNoteNames(text string) ([]int, error) {
 			pitch, err = parseNoteName(field)
 		}
 		if err != nil || pitch < 0 || pitch > 127 {
-			return nil, fmt.Errorf("看不懂「%s」，請用 E2、F#1 或 MIDI 編號", field)
+			return nil, errors.New(tr("desktop.badNoteName", "text", field))
 		}
 		if len(pitches) > 0 && pitch >= pitches[len(pitches)-1] {
-			return nil, fmt.Errorf("請由最高的弦寫到最低的弦")
+			return nil, errors.New(tr("desktop.stringsHighToLow"))
 		}
 		pitches = append(pitches, pitch)
 	}

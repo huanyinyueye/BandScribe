@@ -1,4 +1,5 @@
 import type * as alphaTab from '@coderline/alphatab';
+import { t } from '../shared/i18n';
 import { musicXmlFormats, readMusicXml } from './musicXml';
 
 export function readReference(data: ArrayBuffer, filename: string, engine: typeof alphaTab, settings?: alphaTab.Settings) {
@@ -14,6 +15,6 @@ export async function validateReference(file: File) {
     const score = readReference(await file.arrayBuffer(), file.name, engine);
     if (!score.tracks.length || !score.masterBars.length) throw new Error();
   } catch {
-    throw new Error('無法讀取這份樂譜。請確認檔案能在原本的打譜工具開啟。');
+    throw new Error(t('scoreio.refReadFailed'));
   }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, json, request } from '../shared/api';
 import { familyLabel } from '../shared/display';
+import { t } from '../shared/i18n';
 import { I, familyIcon } from '../shared/icons';
 import './backingTrack.css';
 
@@ -60,55 +61,55 @@ export default function BackingTrackExport({ projectId, disabled = false }: { pr
     }
   }
 
-  if (stems.state === 'loading') return <section className="bt" aria-busy="true"><p className="al-state" role="status">正在讀取分軌…</p></section>;
+  if (stems.state === 'loading') return <section className="bt" aria-busy="true"><p className="al-state" role="status">{t('export.btLoading')}</p></section>;
   if (stems.state === 'error') return <section className="bt"><div className="msg bad" role="alert"><I.error />{stems.message}</div></section>;
-  if (stems.stems.length === 0) return <section className="bt"><p className="al-state">完成轉譜後才能匯出練習伴奏。</p></section>;
+  if (stems.stems.length === 0) return <section className="bt"><p className="al-state">{t('export.btNeedsTranscription')}</p></section>;
 
   const kept = stems.stems.filter((stem) => !omit.includes(stem));
   const locked = disabled || busy;
   return (
-    <section className="bt" aria-label="練習伴奏">
-      <h3 className="bt-title"><I.headphones />練習伴奏</h3>
-      <div className="bt-stems" role="group" aria-label="伴奏裡要保留的分軌">
+    <section className="bt" aria-label={t('export.btTitle')}>
+      <h3 className="bt-title"><I.headphones />{t('export.btTitle')}</h3>
+      <div className="bt-stems" role="group" aria-label={t('export.btStemsGroup')}>
         {stems.stems.map((stem) => {
           const on = !omit.includes(stem);
           const name = familyLabel(stem);
           return (
             <button key={stem} type="button" className={`tbtn bt-stem${on ? ' on' : ''}`} aria-pressed={on} disabled={locked}
-              title={on ? `保留${name}（按一下移除）` : `已移除${name}（按一下保留）`} aria-label={name} onClick={() => toggle(stem)}>
+              title={t(on ? 'export.btStemOn' : 'export.btStemOff', { name })} aria-label={name} onClick={() => toggle(stem)}>
               {familyIcon(stem)}
             </button>
           );
         })}
       </div>
-      <label className="bt-field" title="放慢但不改變音高">
-        <span className="bt-label"><I.metronome />速度</span>
+      <label className="bt-field" title={t('export.btSpeedTip')}>
+        <span className="bt-label"><I.metronome />{t('export.btSpeed')}</span>
         <input type="range" min={50} max={100} step={5} value={speed} disabled={locked}
           onChange={(event) => setSpeed(Number(event.target.value))} />
         <output className="bt-value">{speed}%</output>
       </label>
-      <div className="bt-field" title="以半音為單位移調，速度不變">
-        <span className="bt-label"><I.note />移調</span>
+      <div className="bt-field" title={t('export.btTransposeTip')}>
+        <span className="bt-label"><I.note />{t('export.btTranspose')}</span>
         <span className="bt-stepper">
-          <button type="button" className="tbtn sm" title="降半音" aria-label="降半音" disabled={locked || semitones <= -12}
+          <button type="button" className="tbtn sm" title={t('export.btDown')} aria-label={t('export.btDown')} disabled={locked || semitones <= -12}
             onClick={() => setSemitones((v) => v - 1)}><I.minus /></button>
-          <output className="bt-value" aria-label="移調半音數">{signed(semitones)}</output>
-          <button type="button" className="tbtn sm" title="升半音" aria-label="升半音" disabled={locked || semitones >= 12}
+          <output className="bt-value" aria-label={t('export.btSemitones')}>{signed(semitones)}</output>
+          <button type="button" className="tbtn sm" title={t('export.btUp')} aria-label={t('export.btUp')} disabled={locked || semitones >= 12}
             onClick={() => setSemitones((v) => v + 1)}><I.plus /></button>
         </span>
       </div>
       <label className="bt-field">
-        <span className="bt-label"><I.file />格式</span>
+        <span className="bt-label"><I.file />{t('export.btFormat')}</span>
         <select className="tselect" value={format} disabled={locked} onChange={(event) => setFormat(event.target.value as Format)}>
           <option value="mp3">MP3</option>
-          <option value="wav">WAV（無損）</option>
+          <option value="wav">{t('export.btWav')}</option>
         </select>
       </label>
       <button type="button" className="btn primary block" disabled={locked || kept.length === 0} onClick={() => void exportTrack()}
-        title={kept.length === 0 ? '至少要保留一個分軌' : `混合 ${kept.map(familyLabel).join('、')}`}>
-        <I.download />{busy ? '正在產生伴奏…' : '下載練習伴奏'}
+        title={kept.length === 0 ? t('export.btNeedStem') : t('export.btMix', { stems: kept.map(familyLabel).join(t('export.btListSep')) })}>
+        <I.download />{busy ? t('export.btBuilding') : t('export.btDownload')}
       </button>
-      {busy && <span className="al-state" role="status">正在混音、變速與移調，整首歌約需數秒。</span>}
+      {busy && <span className="al-state" role="status">{t('export.btBusyNote')}</span>}
       {error && <div className="msg bad" role="alert"><I.error />{error}</div>}
     </section>
   );

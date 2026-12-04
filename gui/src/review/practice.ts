@@ -1,4 +1,5 @@
 // Practice helpers: count-in clicks, the A–B speed trainer and the pitch detector behind the tuner.
+import type { Key } from '../shared/i18n';
 
 let clickCtx: AudioContext | null = null;
 
@@ -47,45 +48,17 @@ export function trainerSpeed(t: Trainer, passes: number): number {
 
 const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 export const midiName = (m: number) => `${NAMES[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
-export const hzToMidi = (hz: number, a4 = 440) => 69 + 12 * Math.log2(hz / a4);
+export { hzToMidi } from './onsets';
 
-export type TuningPreset = { id: string; name: string; strings: number[] };
+export type TuningPreset = { id: string; name: Key; strings: number[] };
 export const TUNINGS: TuningPreset[] = [
-  { id: 'gtr-std', name: '吉他 標準', strings: [40, 45, 50, 55, 59, 64] },
-  { id: 'gtr-dropd', name: '吉他 Drop D', strings: [38, 45, 50, 55, 59, 64] },
-  { id: 'gtr-half', name: '吉他 降半音', strings: [39, 44, 49, 54, 58, 63] },
-  { id: 'gtr-7', name: '七弦吉他', strings: [35, 40, 45, 50, 55, 59, 64] },
-  { id: 'bass-4', name: '貝斯 四弦', strings: [28, 33, 38, 43] },
-  { id: 'bass-5', name: '貝斯 五弦', strings: [23, 28, 33, 38, 43] },
-  { id: 'chromatic', name: '半音（任何樂器）', strings: [] },
+  { id: 'gtr-std', name: 'editors.tuningGtrStd', strings: [40, 45, 50, 55, 59, 64] },
+  { id: 'gtr-dropd', name: 'editors.tuningGtrDropD', strings: [38, 45, 50, 55, 59, 64] },
+  { id: 'gtr-half', name: 'editors.tuningGtrHalf', strings: [39, 44, 49, 54, 58, 63] },
+  { id: 'gtr-7', name: 'editors.tuningGtr7', strings: [35, 40, 45, 50, 55, 59, 64] },
+  { id: 'bass-4', name: 'editors.tuningBass4', strings: [28, 33, 38, 43] },
+  { id: 'bass-5', name: 'editors.tuningBass5', strings: [23, 28, 33, 38, 43] },
+  { id: 'chromatic', name: 'editors.tuningChromatic', strings: [] },
 ];
 
-/**
- * Fundamental frequency by normalised autocorrelation (McLeod-style peak picking).
- * Returns null when the frame is too quiet or has no clear period.
- */
-export function detectPitch(buf: Float32Array, sampleRate: number, minHz = 27, maxHz = 1400): number | null {
-  const n = buf.length;
-  let rms = 0;
-  for (let i = 0; i < n; i++) rms += buf[i] * buf[i];
-  if (Math.sqrt(rms / n) < 0.01) return null;
-  const minLag = Math.floor(sampleRate / maxHz), maxLag = Math.min(n - 1, Math.ceil(sampleRate / minHz));
-  const nsdf = new Float32Array(maxLag + 1);
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    let ac = 0, m = 0;
-    for (let i = 0; i + lag < n; i++) { ac += buf[i] * buf[i + lag]; m += buf[i] * buf[i] + buf[i + lag] * buf[i + lag]; }
-    nsdf[lag] = m > 0 ? (2 * ac) / m : 0;
-  }
-  // Highest peak, then the first peak within 90% of it (avoids octave-low errors).
-  let best = 0;
-  for (let lag = minLag + 1; lag < maxLag; lag++) best = Math.max(best, nsdf[lag]);
-  if (best < 0.6) return null;
-  for (let lag = minLag + 1; lag < maxLag; lag++) {
-    if (nsdf[lag] >= 0.9 * best && nsdf[lag] >= nsdf[lag - 1] && nsdf[lag] >= nsdf[lag + 1]) {
-      const a = nsdf[lag - 1], b = nsdf[lag], c = nsdf[lag + 1];
-      const shift = (a - c) / (2 * (a - 2 * b + c) || 1);
-      return sampleRate / (lag + (Number.isFinite(shift) ? shift : 0));
-    }
-  }
-  return null;
-}
+export { detectPitch } from './onsets';

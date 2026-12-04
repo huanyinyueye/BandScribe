@@ -1,3 +1,13 @@
 .pdf-export { padding-top: 10px; border-top: 1px solid var(--line); }
 .pdf-export .seg { align-self: flex-start; }
 .pdf-export .al-state { display: inline-flex; align-items: center; gap: 6px; }
+.pdf-export input { width: 100%; }
+.pdf-pages { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; }
+.pdf-thumb { position: relative; flex: none; width: 92px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: zoom-in; overflow: hidden; }
+.pdf-thumb img { display: block; width: 100%; aspect-ratio: 210 / 297; }
+.pdf-thumb span { position: absolute; right: 4px; bottom: 3px; font-size: 11px; color: #555; }
+.pdf-thumb:hover { border-color: var(--accent); }
+.pdf-more { align-self: center; flex: none; font-size: 12px; color: var(--muted); }
+.pdf-zoom { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / .6); cursor: zoom-out; padding: 24px; }
+.pdf-zoom img { max-height: 100%; max-width: 100%; background: #fff; border-radius: 4px; box-shadow: 0 10px 40px rgb(0 0 0 / .4); }
+.pdf-zoom-n { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 13px; }

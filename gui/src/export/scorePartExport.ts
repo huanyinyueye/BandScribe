@@ -1,5 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { exportMidi } from './exportMidi';
+import { t } from '../shared/i18n';
 import { normalizeSinglePassRepeat } from '../review/playbackRepeats';
 
 export type PartFormat = 'gp' | 'mid' | 'musicxml';
@@ -7,7 +8,7 @@ export type PartFormat = 'gp' | 'mid' | 'musicxml';
 export function exportScorePart(score: alphaTab.model.Score, index: number, format: 'gp' | 'mid', voice?: number): Uint8Array {
   const data = alphaTab.model.JsonConverter.scoreToJsObject(score);
   const tracks = data?.get('tracks');
-  if (!data || !Array.isArray(tracks) || !tracks[index]) throw new Error('找不到所選軌道。');
+  if (!data || !Array.isArray(tracks) || !tracks[index]) throw new Error(t('export.pdfNoTrack'));
 
   data.set('tracks', [tracks[index]]);
   data.delete('backingtrack');
@@ -33,7 +34,7 @@ export function exportFilename(project: string, file: string) {
   const name = project.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
   if (!name) return file;
   if (stem === 'input') return name + ext;
-  if (stem === 'corrected') return `${name}（修正版）${ext}`;
+  if (stem === 'corrected') return t('export.correctedName', { name }) + ext;
   return file;
 }
 

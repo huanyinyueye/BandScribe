@@ -15,6 +15,7 @@ import (
 
 	"bandscribe/internal/audiocpp"
 	"bandscribe/internal/gui"
+	"bandscribe/internal/i18n"
 	"bandscribe/internal/pipeline"
 	"bandscribe/internal/tab"
 )
@@ -95,12 +96,12 @@ func (project *desktopProject) reviewUnavailable() string {
 	if len(project.Exports) > 0 {
 		for _, name := range project.Exports {
 			if !strings.EqualFold(filepath.Ext(name), ".mid") {
-				return "這次轉譜未產生可審閱的譜面。"
+				return tr("desktop.noReviewableScore")
 			}
 		}
-		return "這次轉譜只產生 MIDI，無法審譜。可在「匯出」另存 MIDI。"
+		return tr("desktop.midiOnly")
 	}
-	return "這次轉譜未產生可審閱的譜面。"
+	return tr("desktop.noReviewableScore")
 }
 
 type desktopJob struct {
@@ -174,6 +175,7 @@ func (api *desktopAPI) request(ctx context.Context, method, path, contentType st
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	req.Header.Set(i18n.Header, uiLang())
 	res, err := api.client.Do(req)
 	if err != nil {
 		return nil, err
@@ -216,7 +218,7 @@ func projectRoute(id string) string { return "/api/projects/" + url.PathEscape(i
 func (api *desktopAPI) project(ctx context.Context, id string) (*desktopProject, error) {
 	project, err := apiJSON[*desktopProject](ctx, api, http.MethodGet, projectRoute(id)+"?summary=1", nil)
 	if err == nil && project == nil {
-		err = fmt.Errorf("無法讀取專案 %s 的摘要", id)
+		err = fmt.Errorf("%s", tr("desktop.projectSummaryFailed", "id", id))
 	}
 	return project, err
 }

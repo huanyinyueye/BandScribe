@@ -6,6 +6,7 @@
 // they are turned into outlines from Bravura.svg so the PDF needs no embedded music font.
 // The module runs in the WebView and in plain node (the E2E check imports it directly).
 import type * as AlphaTab from '@coderline/alphatab';
+import { t } from '../shared/i18n';
 
 type At = typeof AlphaTab;
 type Score = AlphaTab.model.Score;
@@ -19,11 +20,18 @@ export type PdfOptions = {
   notation: PdfNotation;
   /** Shown as the score title when the score has none (transcriptions are titled "input"). */
   title: string;
+  /** Replaces the score's own title when set. */
+  titleOverride?: string;
+  /** Printed under the title when set (artist, arranger…). */
+  subtitle?: string;
 };
 
 type Seg = ['M', number, number] | ['L', number, number] | ['C', number, number, number, number, number, number] | ['Z'];
 type Rgba = [number, number, number, number];
+/** A music symbol placed by matrix: written once per document and reused, which keeps PDFs small. */
+export type GlyphOp = { t: 'glyph'; code: number; outline: GlyphOutline; matrix: Matrix; color: Rgba };
 export type DrawOp =
+  | GlyphOp
   | { t: 'fill'; segs: Seg[]; color: Rgba }
   | { t: 'stroke'; segs: Seg[]; color: Rgba; width: number }
   | {
@@ -31,7 +39,8 @@ export type DrawOp =
     align: 'left' | 'center' | 'right'; baseline: 'alphabetic' | 'hanging' | 'middle' | 'ideographic'; color: Rgba; angle: number;
   };
 export type PdfPage = { ops: DrawOp[] };
-export type ScorePages = { title: string; pages: PdfPage[]; width: number; height: number };
+/** missingGlyphs counts music symbols Bravura has no outline for; they are left out of the page. */
+export type ScorePages = { title: string; pages: PdfPage[]; width: number; height: number; missingGlyphs: number };
 
 // A4 in PDF points, 15 mm margins. One alphaTab px prints as 0.6 pt (staff height about 7 mm, close to
 // Guitar Pro); band scores with three or more tracks print smaller so a page holds more than one system.
@@ -41,7 +50,9 @@ const FOOTER = 18;
 const PT_PER_PX = 0.6;
 const PT_PER_PX_BAND = 0.42;
 
-type Glyph = { advance: number; d: string; segs?: Seg[] };
+// A glyph outline in font units with the y axis turned down, and its bounding box.
+type GlyphOutline = { segs: Seg[]; box: [number, number, number, number] };
+type Glyph = { advance: number; d: string; outline?: GlyphOutline };
 export type GlyphFont = { unitsPerEm: number; glyphs: Map<number, Glyph> };
 
 /** Reads the SMuFL outlines from alphaTab's Bravura.svg (an SVG font, y axis up). */
@@ -98,10 +109,12 @@ export function layoutScore(at: At, source: Score, glyphFont: GlyphFont, options
     : options.notation === 'tab' ? at.StaveProfile.Tab : at.StaveProfile.Default;
 
   const score = at.model.JsonConverter.jsObjectToScore(at.model.JsonConverter.scoreToJsObject(source), settings);
-  const title = !score.title.trim() || score.title.trim().toLowerCase() === 'input' ? options.title : score.title;
+  const title = options.titleOverride?.trim()
+    || (!score.title.trim() || score.title.trim().toLowerCase() === 'input' ? options.title : score.title);
   score.title = title;
+  if (options.subtitle != null) score.subTitle = options.subtitle.trim();
   const indexes = options.tracks.length ? options.tracks.filter((index) => score.tracks[index]) : score.tracks.map((_, index) => index);
-  if (!indexes.length) throw new Error('找不到所選軌道。');
+  if (!indexes.length) throw new Error(t('export.pdfNoTrack'));
   for (const index of indexes) {
     const staves = score.tracks[index].staves;
     const numbered = options.notation === 'numbered' && staves.every(supportsNumbered);
@@ -130,11 +143,12 @@ export function layoutScore(at: At, source: Score, glyphFont: GlyphFont, options
   renderer.renderScore(score, indexes);
   renderer.destroy();
   if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
-  if (!chunks.length) throw new Error('樂譜沒有可排版的內容。');
+  if (!chunks.length) throw new Error(t('export.pdfNoContent'));
   chunks.sort((left, right) => left.y - right.y || left.x - right.x);
 
   const musicFontSize = settings.display.resources.engravingSettings.musicFontSize || 34;
   const pages: PdfPage[] = [];
+  const missing = { count: 0 };
   let page: PdfPage = { ops: [] };
   let cursor = 0;
   let lastRowY = Number.NaN;
@@ -154,7 +168,7 @@ export function layoutScore(at: At, source: Score, glyphFont: GlyphFont, options
     }
     const top = sameRow ? cursor - height : cursor;
     const matrix: Matrix = [scale, 0, 0, scale, MARGIN + chunk.x * scale, MARGIN + top];
-    svgToOps(chunk.svg, matrix, glyphFont, musicFontSize, page.ops);
+    svgToOps(chunk.svg, matrix, glyphFont, musicFontSize, page.ops, missing);
     if (!sameRow) cursor += height;
     lastRowY = chunk.y;
   }
@@ -166,7 +180,7 @@ export function layoutScore(at: At, source: Score, glyphFont: GlyphFont, options
     sheet.ops.push({ ...base, t: 'text', text: title, x: MARGIN, align: 'left' });
     sheet.ops.push({ ...base, t: 'text', text: `${index + 1} / ${pages.length}`, x: A4.width - MARGIN, align: 'right' });
   });
-  return { title, pages, width: A4.width, height: A4.height };
+  return { title, pages, width: A4.width, height: A4.height, missingGlyphs: missing.count };
 }
 
 // ---------- alphaTab SVG subset -> draw ops ----------
@@ -249,7 +263,7 @@ function parseColor(value: string | undefined, fallback: Rgba | null): Rgba | nu
 
 type Frame = { matrix: Matrix; music: boolean; fill?: string };
 
-function svgToOps(svg: string, base: Matrix, font: GlyphFont, musicFontSize: number, out: DrawOp[]) {
+function svgToOps(svg: string, base: Matrix, font: GlyphFont, musicFontSize: number, out: DrawOp[], missing: { count: number }) {
   const stack: Frame[] = [{ matrix: base, music: false }];
   const tokens = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z]+)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>|([^<]+)/g;
   let text: { attrs: Record<string, string>; frame: Frame; content: string } | null = null;
@@ -259,7 +273,7 @@ function svgToOps(svg: string, base: Matrix, font: GlyphFont, musicFontSize: num
     if (!tag) continue;
     const top = stack[stack.length - 1];
     if (closing) {
-      if (tag === 'text' && text) { emitText(text.attrs, text.frame, decodeEntities(text.content), font, musicFontSize, out); text = null; }
+      if (tag === 'text' && text) { emitText(text.attrs, text.frame, decodeEntities(text.content), font, musicFontSize, out, missing); text = null; }
       else if (tag === 'g' && stack.length > 1) stack.pop();
       continue;
     }
@@ -308,7 +322,21 @@ function transformSegs(segs: Seg[], m: Matrix): Seg[] {
   });
 }
 
-function emitText(attrs: Record<string, string>, frame: Frame, content: string, font: GlyphFont, musicFontSize: number, out: DrawOp[]) {
+function glyphOutline(glyph: Glyph): GlyphOutline {
+  if (glyph.outline) return glyph.outline;
+  const segs = parsePath(glyph.d).map((seg): Seg => seg[0] === 'Z' ? seg
+    : seg[0] === 'C' ? ['C', seg[1], -seg[2], seg[3], -seg[4], seg[5], -seg[6]] : [seg[0], seg[1], -seg[2]]);
+  const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const seg of segs) for (let i = 1; i + 1 < seg.length; i += 2) {
+    const x = seg[i] as number, y = seg[i + 1] as number;
+    box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+  }
+  glyph.outline = { segs, box: Number.isFinite(box[0]) ? box : [0, 0, 0, 0] };
+  return glyph.outline;
+}
+
+function emitText(attrs: Record<string, string>, frame: Frame, content: string, font: GlyphFont, musicFontSize: number,
+  out: DrawOp[], missing: { count: number }) {
   if (!content) return;
   const style = styleMap(attrs.style);
   const color = parseColor(attrs.fill ?? style.fill ?? frame.fill, [0, 0, 0, 1]);
@@ -323,20 +351,13 @@ function emitText(attrs: Record<string, string>, frame: Frame, content: string, 
     const codes = [...content].map((ch) => ch.codePointAt(0)!);
     const total = codes.reduce((sum, code) => sum + (font.glyphs.get(code)?.advance ?? 0), 0) * k;
     let pen = x - (anchor === 'middle' ? total / 2 : anchor === 'end' ? total : 0);
-    const segs: Seg[] = [];
     for (const code of codes) {
       const glyph = font.glyphs.get(code);
-      if (!glyph) continue;
-      glyph.segs ??= parsePath(glyph.d);
-      const origin = pen;
-      for (const seg of glyph.segs) {
-        if (seg[0] === 'Z') segs.push(seg);
-        else if (seg[0] === 'C') segs.push(['C', origin + seg[1] * k, y - seg[2] * k, origin + seg[3] * k, y - seg[4] * k, origin + seg[5] * k, y - seg[6] * k]);
-        else segs.push([seg[0], origin + seg[1] * k, y - seg[2] * k]);
-      }
+      if (!glyph) { if (!/\s/.test(String.fromCodePoint(code))) missing.count++; continue; }
+      const outline = glyphOutline(glyph);
+      if (outline.segs.length) out.push({ t: 'glyph', code, outline, matrix: multiply(frame.matrix, [k, 0, 0, k, pen, y]), color });
       pen += glyph.advance * k;
     }
-    if (segs.length) out.push({ t: 'fill', segs: transformSegs(segs, frame.matrix), color });
     return;
   }
   const spec = /^(?:(italic|oblique)\s+)?(?:(bold|bolder|[5-9]00)\s+)?([\d.]+)px\s+(.*)$/.exec(style.font ?? '');
@@ -466,9 +487,26 @@ export async function pagesToPdf(layout: ScorePages, textImage?: TextImage): Pro
   const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait', compress: true });
   doc.setProperties({ title: layout.title, creator: 'BandScribe', subject: layout.title });
   let imageTexts = 0, droppedTexts = 0;
+  const forms = new Set<number>();
+  const pathOps = (segs: Seg[]) => segs.map((seg) => seg[0] === 'Z' ? { op: 'h', c: [] as number[] }
+    : { op: seg[0].toLowerCase(), c: seg.slice(1) as number[] });
   layout.pages.forEach((page, index) => {
     if (index > 0) doc.addPage('a4', 'portrait');
-    for (const op of page.ops) {
+    // Advanced mode keeps the same top-left, y-down page space and adds form objects (PDF XObjects).
+    doc.advancedAPI((pdf: any) => { for (const op of page.ops) {
+      if (op.t === 'glyph') {
+        if (!forms.has(op.code)) {
+          const [x0, y0, x1, y1] = op.outline.box;
+          pdf.beginFormObject(x0, y0, x1 - x0, y1 - y0, pdf.unitMatrix);
+          pdf.path(pathOps(op.outline.segs));
+          pdf.fill();
+          pdf.endFormObject(`g${op.code}`);
+          forms.add(op.code);
+        }
+        pdf.setFillColor(op.color[0], op.color[1], op.color[2]);
+        pdf.doFormObject(`g${op.code}`, new pdf.Matrix(...op.matrix));
+        continue;
+      }
       if (op.t === 'text') {
         if (WIN_ANSI.test(op.text)) {
           doc.setFont(op.serif ? 'times' : 'helvetica', op.bold && op.italic ? 'bolditalic' : op.bold ? 'bold' : op.italic ? 'italic' : 'normal');
@@ -484,8 +522,7 @@ export async function pagesToPdf(layout: ScorePages, textImage?: TextImage): Pro
         }
         continue;
       }
-      const lines = op.segs.map((seg) => seg[0] === 'Z' ? { op: 'h', c: [] as number[] }
-        : { op: seg[0].toLowerCase(), c: seg.slice(1) as number[] });
+      const lines = pathOps(op.segs);
       if (op.t === 'fill') {
         doc.setFillColor(op.color[0], op.color[1], op.color[2]);
         doc.path(lines);
@@ -496,7 +533,7 @@ export async function pagesToPdf(layout: ScorePages, textImage?: TextImage): Pro
         doc.path(lines);
         doc.stroke();
       }
-    }
+    } });
   });
   return { bytes: new Uint8Array(doc.output('arraybuffer')), pages: layout.pages.length, imageTexts, droppedTexts };
 }
@@ -509,7 +546,14 @@ const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&
 export function pageToSvg(page: PdfPage): string {
   const parts = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(A4.width)} ${fmt(A4.height)}" width="210mm" height="297mm">`,
     `<rect width="100%" height="100%" fill="#fff"/>`];
+  const defined = new Set<number>();
+  const pathData = (segs: Seg[]) => segs.map((seg) => seg[0] + seg.slice(1).map((n) => fmt(n as number)).join(' ')).join('');
   for (const op of page.ops) {
+    if (op.t === 'glyph') {
+      if (!defined.has(op.code)) { parts.push(`<defs><path id="g${op.code}" d="${pathData(op.outline.segs)}"/></defs>`); defined.add(op.code); }
+      parts.push(`<use href="#g${op.code}" transform="matrix(${op.matrix.map((n) => +n.toFixed(4)).join(' ')})" fill="${css(op.color)}"/>`);
+      continue;
+    }
     if (op.t === 'text') {
       const anchor = op.align === 'center' ? 'middle' : op.align === 'right' ? 'end' : 'start';
       const family = op.serif ? 'Georgia, "Times New Roman", serif' : 'Arial, "Microsoft JhengHei", sans-serif';
@@ -519,7 +563,7 @@ export function pageToSvg(page: PdfPage): string {
         + ` dominant-baseline="${op.baseline === 'alphabetic' ? 'auto' : op.baseline}" fill="${css(op.color)}"${rotate} xml:space="preserve">${escapeXml(op.text)}</text>`);
       continue;
     }
-    const d = op.segs.map((seg) => seg[0] + seg.slice(1).map((n) => fmt(n as number)).join(' ')).join('');
+    const d = pathData(op.segs);
     parts.push(op.t === 'fill' ? `<path d="${d}" fill="${css(op.color)}"/>`
       : `<path d="${d}" fill="none" stroke="${css(op.color)}" stroke-width="${fmt(op.width)}"/>`);
   }
@@ -543,7 +587,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
     const cleanup = () => window.setTimeout(() => frame.remove(), 1000);
     frame.onload = () => {
       const view = frame.contentWindow;
-      if (!view) { cleanup(); reject(new Error('無法開啟列印。')); return; }
+      if (!view) { cleanup(); reject(new Error(t('export.pdfPrintOpenFailed'))); return; }
       view.addEventListener('afterprint', cleanup, { once: true });
       view.focus();
       view.print();

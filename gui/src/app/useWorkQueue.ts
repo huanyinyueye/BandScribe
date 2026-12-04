@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../shared/api';
 import type { Config, Job } from '../shared/api';
+import { t } from '../shared/i18n';
 
 type WorkStatus = Job['status'] | 'waiting' | 'uploading' | 'checking' | 'starting';
 
@@ -51,7 +52,7 @@ export function useWorkQueue() {
     } catch (error) {
       const item = find(id);
       if (item?.job?.id === jobId && !isWorkFinished(item.status) && !lifetime.current?.signal.aborted) {
-        update(id, { cancelling: false, error: `取消失敗：${errorText(error)}` });
+        update(id, { cancelling: false, error: t('app.cancelFailed', { error: errorText(error) }) });
       }
     }
   }
@@ -65,7 +66,7 @@ export function useWorkQueue() {
         if (signal.aborted) return;
         update(item.id, { projectId, file: null });
       }
-      if (!projectId) throw new Error('找不到音檔');
+      if (!projectId) throw new Error(t('app.audioMissing'));
       if (find(item.id)?.cancelling) {
         update(item.id, { status: 'cancelled', cancelling: false });
         return;
@@ -78,9 +79,9 @@ export function useWorkQueue() {
         update(item.id, { status: 'cancelled', cancelling: false });
         return;
       }
-      if (project.job) throw new Error('此音檔已有轉譜工作，完成後可重試以取得結果。');
+      if (project.job) throw new Error(t('app.jobExists'));
       if (project.batch_result === 'blocked') {
-        throw new Error('既有樂譜或預覽不完整，無法確認版本。批次轉譜已保留現有資料。');
+        throw new Error(t('app.batchBlocked'));
       }
       if (project.batch_result === 'reuse') {
         update(item.id, { status: 'done', reused: true });

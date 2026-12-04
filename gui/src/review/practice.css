@@ -33,3 +33,26 @@
 .tuner-cents small { color: var(--faint); }
 .tuner-strings { display: flex; gap: 14px; font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .tuner-strings .on { color: var(--accent); font-weight: 700; }
+
+/* Play-along check */
+.practice { --pa-ok: var(--good); --pa-early: var(--accent); --pa-late: var(--warn); --pa-miss: var(--bad); }
+.pa-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; align-items: end; }
+.pa-grid label { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
+.pa-grid label .tselect { width: 100%; min-width: 0; }
+.pa-level { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--s3); overflow: hidden; }
+.pa-level span { display: block; height: 100%; background: var(--good); transition: width 0.08s linear; }
+.pa-level span.clip { background: var(--bad); }
+.pa-calib .pr-sub { flex: 1; justify-self: auto; font-variant-numeric: tabular-nums; }
+.pa-strip { width: 100%; height: 40px; border-radius: 8px; background: var(--s1); }
+.pa-lane { stroke: var(--line-2); stroke-width: 1; }
+.pa-tick { stroke: var(--faint); stroke-width: 1; }
+.pa-now { stroke: var(--accent); stroke-width: 1.5; }
+.pa-dot { flex: none; }
+.pa-last { display: flex; align-items: center; gap: 8px; font-size: 18px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pa-last strong { font-weight: 600; }
+.pa-pitch { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--warn); }
+.pa-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pa-sum span, .pa-bars li span { display: inline-flex; align-items: center; gap: 4px; }
+.pa-bars { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.pa-bars li { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.pa-passes { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }

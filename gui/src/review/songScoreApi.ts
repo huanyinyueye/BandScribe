@@ -1,5 +1,6 @@
 import { json, request } from '../shared/api';
 import type { ReviewVersion } from './reviewApi';
+import { t } from '../shared/i18n';
 
 // Song-level score edits (batch 3) and note techniques (batch 2). Every edit goes through the
 // shared revision API: preview is a dry run with note-level detail, apply saves one revision,
@@ -9,6 +10,9 @@ import type { ReviewVersion } from './reviewApi';
 export type Syllabic = 'single' | 'begin' | 'middle' | 'end';
 export type Lyric = { text: string; syllabic?: Syllabic };
 export type Chord = { bar?: number; pos_q: string; name: string; frets?: number[]; confidence?: number };
+/** A ranked name for the notes at a chord (internal/harmony): score ~0–1, roman in the song's key. */
+export type ChordCandidate = { name: string; root: number; suffix: string; bass: number; score: number; tones: number[]; roman?: string };
+export type ChordInfo = Chord & { roman?: string; candidates: ChordCandidate[] };
 
 export type TechniqueKind =
   | 'bend' | 'bend_release' | 'pre_bend' | 'pre_bend_release'
@@ -29,8 +33,10 @@ export type SongDetails = ReviewVersion & {
   capo: number;
   strings: number[];
   chord_slots: string[];
-  chords: Chord[];
-  suggestions: Chord[];
+  chords: ChordInfo[];
+  suggestions: ChordInfo[];
+  slot_candidates: Record<string, ChordCandidate[]>;
+  key?: { tonic: number; mode: 'major' | 'minor'; name: string };
   lyrics: LyricTarget[];
   notes: NoteTarget[];
 };
@@ -40,7 +46,8 @@ export type SongEdits = {
   'transpose-song': { semitones: number };
   'set-tuning': { track_id: string; capo: number; preset?: string; strings?: number[] };
   'set-chord': { track_id: string; bar: number; pos_q: string; name?: string; frets?: number[]; delete?: boolean };
-  'apply-chords': { track_id: string; first_bar: number; last_bar: number };
+  'apply-chords': { track_id: string; first_bar: number; last_bar: number; sources?: string[] };
+  'set-key': { tonic: number; mode: 'major' | 'minor' };
   'set-lyric': { track_id: string; note_index: number; lyric: Lyric | null };
   'paste-lyrics': { track_id: string; first_bar: number; last_bar: number; voice: number; text: string };
   set_techniques: { track: string; techniques: Technique[] } & TechniqueTarget;
@@ -92,8 +99,8 @@ export function beatLabel(position: string) {
   if (!Number.isInteger(numerator) || !Number.isInteger(denominator) || denominator <= 0) return position;
   const beat = Math.floor(numerator / denominator) + 1;
   const rest = numerator % denominator;
-  if (rest === 0) return `第 ${beat} 拍`;
+  if (rest === 0) return t('review.beatN', { n: beat });
   const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
   const common = gcd(rest, denominator);
-  return `第 ${beat} 拍 +${rest / common}/${denominator / common}`;
+  return t('review.beatNFrac', { n: beat, frac: `${rest / common}/${denominator / common}` });
 }

@@ -3,10 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
     <title>BandScribe</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="preload" href="/logo.png" as="image" />
+    <style>
+      /* First paint, before any script: the theme's surface and a shape loader, so the
+         window never flashes white while the app bundle loads. React replaces #root's content. */
+      html, body { margin: 0; height: 100%; background: #0f0e13; }
+      @media (prefers-color-scheme: light) { html:not([data-theme=dark]), html:not([data-theme=dark]) body { background: #fdf8ff; } }
+      html[data-theme=light], html[data-theme=light] body { background: #fdf8ff; }
+      #root { height: 100%; }
+      .boot { height: 100%; display: grid; place-items: center; }
+      .boot i { width: 34px; height: 34px; background: #a77bff; opacity: .85;
+        border-radius: 42% 58% 50% 50% / 50% 44% 56% 50%; animation: boot 1.4s cubic-bezier(.5,0,.3,1) infinite; }
+      @keyframes boot { 50% { border-radius: 22%; transform: rotate(180deg) scale(.86); } to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .boot i { animation: none; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot" role="status" aria-label="載入中"><i></i></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

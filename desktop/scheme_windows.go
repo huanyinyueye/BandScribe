@@ -15,19 +15,19 @@ import (
 // docs/plans/2026-12-02-ui-directions-v3.html runs the same steps in JS.
 
 type seedScheme struct {
-	ID, Name string
-	Seed     string
+	ID, NameKey string // NameKey is the dictionary key of the name
+	Seed        string
 }
 
 var seedSchemes = []seedScheme{
-	{"violet", "紫", "#6750a4"},
-	{"blue", "藍", "#2f6fdf"},
-	{"teal", "青", "#00838f"},
-	{"green", "綠", "#3a8f4c"},
-	{"orange", "橘", "#e8710a"},
-	{"red", "紅", "#c62828"},
-	{"pink", "粉", "#c2477e"},
-	{"gray", "灰", "#6f7378"},
+	{"violet", "desktop.colorViolet", "#6750a4"},
+	{"blue", "desktop.colorBlue", "#2f6fdf"},
+	{"teal", "desktop.colorTeal", "#00838f"},
+	{"green", "desktop.colorGreen", "#3a8f4c"},
+	{"orange", "desktop.colorOrange", "#e8710a"},
+	{"red", "desktop.colorRed", "#c62828"},
+	{"pink", "desktop.colorPink", "#c2477e"},
+	{"gray", "desktop.colorGray", "#6f7378"},
 }
 
 func seedByID(id string) seedScheme {

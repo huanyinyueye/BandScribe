@@ -29,6 +29,10 @@ type panelState struct {
 	// WebView does not follow mygo.Theme on its own.
 	Theme  string
 	Colors map[string]string
+	// Advanced is 設定's 進階模式: the review shows its rarer tools.
+	Advanced bool
+	// Lang is the UI language, "zh-TW" or "en".
+	Lang string
 }
 
 var panelChanged = mygo.NewEvent[panelState]("bandscribe:panel")
@@ -77,6 +81,8 @@ func (app *desktopApp) syncPanel() {
 		target, _ := targetPalette(dark)
 		state.Theme, state.Colors = map[bool]string{true: "dark", false: "light"}[dark], target.cssVars()
 	}
+	state.Advanced = prefs.Advanced
+	state.Lang = uiLang()
 	state.Sequence++
 	app.panelState = state
 	if app.panelReady {
@@ -97,9 +103,9 @@ func (app *desktopApp) openPanel() {
 		var message string
 		switch {
 		case err != nil || !info.Mode().IsRegular():
-			message = "找不到預覽介面檔案。請將完整的 BandScribe 壓縮檔解壓到同一個資料夾。"
+			message = tr("desktop.panelFilesMissing")
 		case !mygo.WebViewAvailable():
-			message = "開啟這個頁面需要 Microsoft Edge WebView2 Runtime，安裝後可在此重試。"
+			message = tr("desktop.webView2Missing")
 		}
 		var panel *mygo.WebView
 		app.update(func() {
@@ -109,7 +115,7 @@ func (app *desktopApp) openPanel() {
 				return
 			}
 			origin := app.api.base
-			address := origin + "/?desktop=1"
+			address := origin + "/?desktop=1&lang=" + uiLang()
 			view, failure := app.window.NewWebView(mygo.WebViewOptions{URL: address,
 				Page: mygo.PageOptions{TrustedOrigins: []string{origin}}})
 			if failure != nil {
@@ -142,7 +148,7 @@ func (app *desktopApp) openPanel() {
 		case <-timer.C:
 			app.update(func() {
 				if app.panel == panel && !app.panelReady {
-					app.panelError = "預覽介面仍在載入。你可以繼續等候或重試。"
+					app.panelError = tr("desktop.panelSlow")
 				}
 			})
 		}
@@ -183,7 +189,7 @@ func (app *desktopApp) close(event *mygo.CloseEvent) {
 	app.closing = true
 	panel := app.panel
 	app.background(func() {
-		closeWindow := app.confirmDraft(panel, "關閉", "")
+		closeWindow := app.confirmDraft(panel, "close", "")
 		app.update(func() {
 			app.closing = false
 			if closeWindow {
@@ -194,6 +200,7 @@ func (app *desktopApp) close(event *mygo.CloseEvent) {
 	})
 }
 
+// confirmDraft asks before action ("rerun" or "close") throws away the review's drafts.
 func (app *desktopApp) confirmDraft(panel *mygo.WebView, action, projectID string) bool {
 	if panel == nil {
 		return true
@@ -208,14 +215,20 @@ func (app *desktopApp) confirmDraft(panel *mygo.WebView, action, projectID strin
 	if err == nil && dirty == false {
 		return true
 	}
-	body := "審譜頁還有未儲存的改音或對齊，" + action + "會放棄這些草稿。"
+	body, confirm := tr("desktop.draftDirtyRerun"), tr("desktop.discardAndRerun")
+	if action == "close" {
+		body, confirm = tr("desktop.draftDirtyClose"), tr("desktop.discardAndClose")
+	}
 	if err != nil {
 		log.Printf("Check review draft: %v", err)
-		body = "無法確認審譜頁是否還有未儲存的修改，" + action + "可能會放棄草稿。"
+		body = tr("desktop.draftUnknownRerun")
+		if action == "close" {
+			body = tr("desktop.draftUnknownClose")
+		}
 	}
-	return app.ask(dialogSpec{icon: "warn", title: "放棄未儲存的修改？", body: body, danger: true, actions: []dialogAction{
-		{label: "取消", kind: buttonText},
-		{icon: "trash", label: "放棄並" + action, kind: buttonFilled, danger: true},
+	return app.ask(dialogSpec{icon: "warn", title: tr("desktop.discardDraftTitle"), body: body, danger: true, actions: []dialogAction{
+		{label: tr("common.cancel"), kind: buttonText},
+		{icon: "trash", label: confirm, kind: buttonFilled, danger: true},
 	}}) == 1
 }
 
@@ -224,7 +237,7 @@ type panelBridge struct{ app *desktopApp }
 func (bridge *panelBridge) Ready(ctx context.Context) (panelState, error) {
 	app, caller := bridge.app, mygo.CallerPage(ctx)
 	var state panelState
-	err := errors.New("這個頁面無法控制 BandScribe")
+	err := errors.New(tr("desktop.panelNotAllowed"))
 	app.update(func() {
 		if app.panel != nil && caller == app.panel.Page() {
 			app.panelReady, app.panelError = true, ""
@@ -236,7 +249,7 @@ func (bridge *panelBridge) Ready(ctx context.Context) (panelState, error) {
 
 func (bridge *panelBridge) Action(ctx context.Context, action, project string) error {
 	app, caller := bridge.app, mygo.CallerPage(ctx)
-	err := errors.New("這個頁面無法執行此操作")
+	err := errors.New(tr("desktop.panelActionDenied"))
 	app.update(func() {
 		if app.panel == nil || caller != app.panel.Page() || !isPanel(app.tab) || app.busy {
 			return

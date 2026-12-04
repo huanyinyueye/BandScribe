@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as alphaTab from '@coderline/alphatab';
-import { Alignment, AlignmentAnchor, api, BarInfo, Project, Waveform } from '../shared/api';
+import { Alignment, AlignmentAnchor, api, BarInfo, Envelope, Project, Waveform } from '../shared/api';
 import { familyLabel, fmtTime } from '../shared/display';
 import { CorrectionPanel, EditorFocus } from './Corrections';
 import { PageLoading } from '../app/Loading';
 import { ShapeLoader } from '../shared/Loader';
-import { ContributionExport } from '../export/ContributionExport';
+import { SongContribution } from '../export/SongContribution';
 import { familyIcon, I, NoteGlyph } from '../shared/icons';
 import { normalizeSinglePassRepeat } from './playbackRepeats';
 import PracticePanel, { CountIn } from './PracticePanel';
+import type { PlayNote } from './PlayAlong';
 import SongScoreEditor from './SongScoreEditor';
 import TechniqueEditor from './TechniqueEditor';
 import KeyboardEditor from './KeyboardEditor';
@@ -24,12 +25,18 @@ import { RegionReview } from './RegionReview';
 import { ReviewTrackForm } from './ReviewTrackForm';
 import { reviewApi } from './reviewApi';
 import TempoMapEditor from './TempoMapEditor';
-import RevisionExports from '../export/RevisionExports';
+import { exportMidi } from '../export/exportMidi';
+import { PdfIcons } from '../export/pdfIcons';
 import type { NewReviewTrack, Review } from './reviewApi';
 import { REFERENCE_FORMATS } from '../scoreio/ScoreConverter';
 import { downloadScorePart, exportFilename, exportScorePart, PartFormat } from '../export/scorePartExport';
 import { drawWave } from '../shared/wave';
 import { Hint } from '../shared/Hint';
+import { PianoRoll, rollNotes } from './PianoRoll';
+import { useRollTools } from './useRollTools';
+import { setShow, useAdvanced, useShow } from '../shared/show';
+import { ShowSwitches } from '../shared/ShowSwitches';
+import { t, type Key } from '../shared/i18n';
 
 const LOW_COLOR = '#c96a00';
 const TICKS_PER_BEAT = 960;
@@ -38,11 +45,11 @@ const ZOOMS = [0.6, 0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5];
 const NUDGES = [-1, -0.1, -0.01, 0.01, 0.1, 1];
 const STEM_ORDER = ['guitar', 'bass', 'piano', 'vocals', 'other', 'drums'];
 const STAFF = {
-  both: { label: '標準＋TAB', profile: alphaTab.StaveProfile.Default },
-  tab: { label: 'TAB', profile: alphaTab.StaveProfile.Tab },
-  score: { label: '標準', profile: alphaTab.StaveProfile.Score },
-  original: { label: '原譜', profile: alphaTab.StaveProfile.Default },
-  numbered: { label: '簡譜', profile: alphaTab.StaveProfile.Default },
+  both: { label: 'review.staffBoth' as Key, profile: alphaTab.StaveProfile.Default },
+  tab: { label: 'review.staffTab' as Key, profile: alphaTab.StaveProfile.Tab },
+  score: { label: 'review.staffScore' as Key, profile: alphaTab.StaveProfile.Score },
+  original: { label: 'review.staffOriginal' as Key, profile: alphaTab.StaveProfile.Default },
+  numbered: { label: 'review.staffNumbered' as Key, profile: alphaTab.StaveProfile.Default },
 };
 type StaffMode = keyof typeof STAFF;
 type ScoreTrack = {
@@ -116,8 +123,26 @@ function updateNotation(at: alphaTab.AlphaTabApi, mode: StaffMode, tracks: reado
 
 // tx = this run's transcription, fixed = the last exported corrected .gp, ref = the user's reference score.
 type View = 'tx' | 'fixed' | 'ref';
-type Panel = 'edit' | 'region' | 'align' | 'song' | 'marks' | 'practice' | 'export';
-const PANEL_TITLES: Record<Panel, string> = { edit: '改音', region: '選區', align: '對齊', song: '樂曲', marks: '奏法與記號', practice: '練習', export: '匯出' };
+// pdf, parts, backing and contrib are the 匯出／另存為 choices that need options before they export.
+type Panel = 'edit' | 'region' | 'align' | 'song' | 'marks' | 'practice' | 'pdf' | 'parts' | 'backing' | 'contrib';
+const PANEL_TITLES: Record<Panel, Key> = {
+  edit: 'review.panelEdit', region: 'review.panelRegion', align: 'review.panelAlign', song: 'review.panelSong',
+  marks: 'review.panelMarks', practice: 'review.panelPractice', pdf: 'review.panelPdf', parts: 'review.panelParts',
+  backing: 'review.panelBacking', contrib: 'review.panelContrib',
+};
+type WholeFormat = 'gp' | 'gp5' | 'midi' | 'musicxml';
+const WHOLE_FORMATS: { format: WholeFormat; name: string }[] = [
+  { format: 'gp', name: 'Guitar Pro' }, { format: 'gp5', name: 'Guitar Pro 5' },
+  { format: 'midi', name: 'MIDI' }, { format: 'musicxml', name: 'MusicXML' },
+];
+function downloadLink(href: string, name: string) {
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
 // The mixer lives in the track rail, as in Guitar Pro: each score track (synth) has volume, mute and solo,
 // and the recording (original or a stem) has its own row. With a recording the recording keeps the clock
 // and the synth, when on, follows it; `solo: 'rec'` keeps only the recording.
@@ -216,7 +241,7 @@ function describeTick(m: TimeMap, tick: number): string {
   const i = barAtTick(m, tick);
   const unit = (TICKS_PER_BEAT * 4) / (m.barDen[i] || 4);
   const beat = Math.round(((tick - m.barTicks[i]) / unit + 1) * 100) / 100;
-  return `${i + 1} 小節 ${beat} 拍`;
+  return t('review.barBeat', { bar: i + 1, beat });
 }
 const fmtPrecise = (s: number) => {
   const sign = s < 0 ? '-' : '';
@@ -266,6 +291,9 @@ function refFamily(t: alphaTab.model.Track): string {
   return 'other';
 }
 
+// The rail's tooltip: track name and what it is (the rail's map shadows t).
+const trackTip = (name: string, meta: string) => t('review.trackTip', { name, meta });
+
 export function ScorePage({ project, active, onUnsavedChange, onAttachReference, onClearReference, onImportScore }: {
   active: boolean; onUnsavedChange: (dirty: boolean) => void;
   project: Project; onAttachReference: (file: File) => Promise<void>;
@@ -280,6 +308,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const synthTick = useRef(0);
   const followRef = useRef(false);
   const correctionHistory = useRef<{ undo: () => boolean; redo: () => boolean } | null>(null);
+  const correctionFlush = useRef<(() => Promise<boolean>) | null>(null);
   const nextRange = useRef<[number, number] | null>(null);
   const pendingSeek = useRef(0);
   const lastBar = useRef(-1);
@@ -331,13 +360,20 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const [referencePlaybackBlocked, setReferencePlaybackBlocked] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
+  const timeRef = useRef(time);
+  timeRef.current = time;
   const [speed, setSpeed] = useState(1);
   const [countIn, setCountIn] = useState<CountIn>({ on: false, bars: 1 });
   const [counting, setCounting] = useState(false);
   const [railOpen, setRailOpen] = useState(() => { try { return localStorage.getItem('bs.rail') !== '0'; } catch { return true; } });
   const [viewMenu, setViewMenu] = useState(false);
+  const [exportMenu, setExportMenu] = useState(false);
+  const [savingAll, setSavingAll] = useState(false);
   const [sourceMenu, setSourceMenu] = useState(false);
   useEffect(() => { try { localStorage.setItem('bs.rail', railOpen ? '1' : '0'); } catch { /* storage off */ } }, [railOpen]);
+  const shown = useShow();
+  const advanced = useAdvanced();
+  const roll = shown.roll;
   const countInAbort = useRef<AbortController | null>(null);
   const countInfo = useRef<{ tempo?: number; meter?: number[] }>({});
   const [loop, setLoop] = useState(false);
@@ -354,6 +390,9 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const [panel, setPanel] = useState<Panel | null>(null);
   const panelRef = useRef(panel);
   panelRef.current = panel;
+  useEffect(() => {
+    if ((!shown.practice && panel === 'practice') || (!advanced && (panel === 'region' || panel === 'align'))) setPanel(null);
+  }, [shown.practice, advanced, panel]);
   const [partTrack, setPartTrack] = useState<number | null>(null);
   const [partVoice, setPartVoice] = useState(0);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -394,6 +433,22 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const map = useMemo(() => (base && view !== 'ref' ? buildMap(base, offset, anchors) : null), [base, offset, anchors, view]);
   const mapRef = useRef(map);
   mapRef.current = map;
+  // Play-along: one event per tick of a track (voices and staves merged) on the recording's clock.
+  const playAlongNotes = useCallback((trackIndex: number): PlayNote[] | null => {
+    const score = atRef.current?.score;
+    if (!score || !map) return null;
+    const track = score.tracks[trackIndex];
+    const byTick = new Map<number, PlayNote>();
+    for (const staff of track?.staves ?? []) for (const bar of staff.bars) for (const voice of bar.voices) for (const beat of voice.beats) {
+      const sounding = beat.isRest ? [] : beat.notes.filter((n) => !n.isTieDestination);
+      if (!sounding.length) continue;
+      const tick = bar.masterBar.start + beat.playbackStart;
+      const e = byTick.get(tick) ?? { t: tickToSec(map, tick), pcs: [], bar: bar.index };
+      if (!staff.isPercussion) for (const n of sounding) if (!n.isDead && !e.pcs.includes(n.realValue % 12)) e.pcs.push(n.realValue % 12);
+      byTick.set(tick, e);
+    }
+    return [...byTick.values()].sort((a, b) => a.t - b.t);
+  }, [map, loadedUrl]);  // eslint-disable-line react-hooks/exhaustive-deps
   const transcriptionFile = scoreFile(project.exports);
   const scoreVersion = project.score_version ?? '';
   const bars = (view === 'fixed' ? review?.bars : undefined) ?? project.score?.bars ?? [];
@@ -409,17 +464,39 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       : reference ? api.fileUrl(pid, encPath(reference.path)) : null;
   const scoreReady = ready && loadedUrl === scoreUrl;
 
+  // Scrolling the score by hand while it plays holds the follow until a seek, a new play or the
+  // resume button, so the bar being read is not pulled away; scrolling back to the cursor resumes it.
+  const followHeld = useRef(false);
+  const [followPaused, setFollowPaused] = useState(false);
+  const holdFollow = useCallback((held: boolean) => {
+    if (followHeld.current === held) return;
+    followHeld.current = held;
+    setFollowPaused(held);
+    const at = atRef.current;
+    if (at) at.settings.player.scrollMode = held ? alphaTab.ScrollMode.Off : alphaTab.ScrollMode.Continuous;
+  }, []);
   // Keep the played beat on screen when the recording drives the cursor or after a jump.
-  const reveal = useCallback((bounds: { y: number; h: number } | null | undefined) => {
+  const reveal = useCallback((bounds: { y: number; h: number } | null | undefined, jump = false) => {
     const w = wrap.current;
     if (!w || !bounds) return;
-    if (bounds.y < w.scrollTop || bounds.y + bounds.h > w.scrollTop + w.clientHeight) {
-      w.scrollTo({ top: Math.max(0, bounds.y - 24) });
-    }
-  }, []);
+    const onScreen = bounds.y >= w.scrollTop && bounds.y + bounds.h <= w.scrollTop + w.clientHeight;
+    if (jump || onScreen) holdFollow(false);
+    else if (followHeld.current) return;
+    if (!onScreen) w.scrollTo({ top: Math.max(0, bounds.y - 24) });
+  }, [holdFollow]);
   const ensureVisible = useCallback((beat: alphaTab.model.Beat) => {
     reveal(atRef.current?.boundsLookup?.findBeat(beat)?.barBounds.masterBarBounds.realBounds);
   }, [reveal]);
+  const playingRef = useRef(false);
+  const onManualScroll = useCallback(() => { if (playingRef.current) holdFollow(true); }, [holdFollow]);
+  const resumeFollow = () => {
+    const at = atRef.current, bar = lastBar.current;
+    holdFollow(false);
+    if (at && bar >= 0) reveal(at.boundsLookup?.findMasterBarByIndex(bar)?.realBounds, true);
+  };
+  useEffect(() => { if (playing) holdFollow(false); }, [playing, holdFollow]);
+  // Zooming keeps the bar in the middle of the view where it was.
+  const zoomAnchor = useRef<{ bar: number; offset: number } | null>(null);
 
   const loadAlignment = useCallback(() => {
     if (scoreOnly) return;
@@ -427,7 +504,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     setAlignNote(null);
     api.alignment(pid)
       .then((a) => { setSaved(a); setOffset(a.offset); setAnchors(a.anchors); })
-      .catch((e) => { setSaved(null); setAlignError(`讀取對齊失敗：${e.message ?? e}`); });
+      .catch((e) => { setSaved(null); setAlignError(t('review.alignLoadFailed', { error: e.message ?? e })); });
   }, [pid, scoreOnly]);
   useEffect(loadAlignment, [loadAlignment, scoreVersion]);
 
@@ -483,7 +560,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     if (!host.current || !transcriptionFile) return;
     setPlayerReady(false);
     const at = new alphaTab.AlphaTabApi(host.current, {
-      core: { fontDirectory: '/font/', tracks: 'all' },
+      core: { fontDirectory: '/font/', tracks: 'all', includeNoteBounds: true },
       player: {
         playerMode: alphaTab.PlayerMode.EnabledSynthesizer, soundFont: '/soundfont/sonivox.sf2',
         scrollElement: wrap.current ?? undefined, enableCursor: true,
@@ -532,7 +609,13 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       }, 0);
     });
     at.renderStarted.on(() => setReady(false));
-    at.postRenderFinished.on(() => setReady(true));
+    at.postRenderFinished.on(() => {
+      setReady(true);
+      const anchor = zoomAnchor.current, w = wrap.current;
+      zoomAnchor.current = null;
+      const bounds = anchor && at.boundsLookup?.findMasterBarByIndex(anchor.bar)?.realBounds;
+      if (bounds && w) w.scrollTop = Math.max(0, bounds.y - anchor.offset);
+    });
     at.midiLoaded.on((e) => {
       if (!scoreOnly && viewRef.current !== 'ref') return;
       const played = at.tickCache?.masterBars ?? [];
@@ -584,6 +667,13 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       el.currentTime = Math.max(0, tickToSec(m, clamped));
       setTime(el.currentTime);
     });
+    // Fired right after beatMouseDown when the click hit a note head or fret number.
+    at.noteMouseDown.on((note) => {
+      if (viewRef.current === 'ref') return;
+      const beat = note.beat;
+      setFocus((f) => f && f.bar === beat.voice.bar.index && f.tick === beat.playbackStart
+        ? { ...f, pitch: note.realValue, seq: ++focusSeq.current } : f);
+    });
     at.playedBeatChanged.on((beat) => {
       const bar = beat.voice.bar.index;
       if (bar === lastBar.current) return;
@@ -607,7 +697,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     at.playbackRange = null;
     clearScoreHighlight(at);
     fetch(scoreUrl, { signal: controller.signal })
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`讀取樂譜失敗（${r.status}）`))))
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(t('review.scoreLoadFailed', { status: r.status })))))
       .then((buf) => {
         if (controller.signal.aborted) return;
         const bytes = new Uint8Array(buf);
@@ -621,7 +711,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           }
           at.renderScore(score);
         } else if (!at.load(bytes)) {
-          throw new Error('無法開啟這份樂譜。');
+          throw new Error(t('review.scoreOpenFailed'));
         }
         loadedScore.current = { api: at, url: scoreUrl };
         setLoadedUrl(scoreUrl);
@@ -719,6 +809,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   }, [playing, source, speed]);
 
   const sheetOnly = scoreOnly || view === 'ref';
+  playingRef.current = playing;
   const recGain = typeof reviewMix.solo === 'number' ? 0 : gain(reviewMix.rec);
   const synthFollows = !sheetOnly && source !== 'synth' && playerReady && scoreReady
     && reviewMix.solo !== 'rec' && !reviewMix.synth.muted;
@@ -749,7 +840,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       lastBar.current = -1;
       at.tickPosition = tick;
       // A paused seek fires no playedBeatChanged, so bring its bar into view here.
-      reveal(at.boundsLookup?.findMasterBarByIndex(barAtTick(m, tick))?.realBounds);
+      reveal(at.boundsLookup?.findMasterBarByIndex(barAtTick(m, tick))?.realBounds, true);
     }
     if (el && sourceRef.current !== 'synth') el.currentTime = t;
     setTime(t);
@@ -761,7 +852,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     setPlayError(null);
     void el.play().catch((error) => {
       if (error.name !== 'AbortError' && el === audio.current) {
-        setPlayError('無法播放這個音源，請切換播放來源後再試一次。');
+        setPlayError(t('review.playFailed'));
       }
     });
   }, []);
@@ -848,7 +939,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       // The reference has its own timeline; only its synth playback is meaningful.
       if (sourceRef.current !== 'synth') recSource.current = sourceRef.current;
       setSource('synth');
-      if (panel !== 'export') setPanel(null);
+      if (panel !== 'pdf' && panel !== 'parts') setPanel(null);
       setVisible(null);
     } else if (view === 'ref') {
       setSource(recSource.current);
@@ -947,6 +1038,14 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     setStaff(nextStaff); setZoom(nextZoom);
     const at = atRef.current;
     if (!at) return;
+    const w = wrap.current, lookup = at.boundsLookup, count = at.score?.masterBars.length ?? 0;
+    if (w && lookup) {
+      const middle = w.scrollTop + w.clientHeight / 2;
+      for (let bar = 0; bar < count; bar++) {
+        const b = lookup.findMasterBarByIndex(bar)?.realBounds;
+        if (b && b.y + b.h >= middle) { zoomAnchor.current = { bar, offset: b.y - w.scrollTop }; break; }
+      }
+    }
     if (updateNotation(at, notationMode(staffOptions, nextStaff), at.tracks, nextZoom)) at.render();
   };
   const zoomStep = (dir: 1 | -1) => {
@@ -985,7 +1084,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     const before = next[i - 1], after = next[i + 1];
     if ((before && before.seconds >= seconds) || (after && after.seconds <= seconds)) {
       const other = before && before.seconds >= seconds ? before : after!;
-      setAlignNote(`順序相反：${describeTick(m, selTick)}（${fmtPrecise(seconds)}）與 ${describeTick(m, other.beat * TICKS_PER_BEAT)}（${fmtPrecise(other.seconds)}）。`);
+      setAlignNote(t('review.anchorsReversed', {
+        a: describeTick(m, selTick), aTime: fmtPrecise(seconds),
+        b: describeTick(m, other.beat * TICKS_PER_BEAT), bTime: fmtPrecise(other.seconds),
+      }));
       return;
     }
     setAnchors(next);
@@ -1002,14 +1104,16 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   };
 
   const saveAlignment = async () => {
-    if (!saved) return;
+    if (!saved) return false;
     setSaving(true);
     setAlignError(null);
     try {
       const r = await api.saveAlignment(pid, { score_hash: saved.score_hash, revision: saved.revision, offset, anchors });
       setSaved(r); setOffset(r.offset); setAnchors(r.anchors); setAlignNote(null);
+      return true;
     } catch (e: any) {
-      setAlignError(`儲存失敗：${e.message ?? e}`);
+      setAlignError(t('review.saveFailed', { error: e.message ?? e }));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1020,14 +1124,22 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   };
 
   // Guitar Pro style keys: Space plays/pauses, L loops, ←/→ step a bar (the note editor keeps the arrows),
-  // Home returns to the start, [ and ] step the speed, M toggles the metronome, A adds an anchor while aligning.
+  // Home returns to the start, [ and ] step the speed, M toggles the metronome, A adds an anchor while aligning,
+  // N / Shift+N jump to the next / previous low-confidence mark (?).
   // Ctrl+C / Ctrl+V copy and paste the selected bars of a track, Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo.
-  const keyActions = useRef({ stepBar, stop, changeSpeed, speed });
-  keyActions.current = { stepBar, stop, changeSpeed, speed };
+  const keyActions = useRef({ stepBar, stop, changeSpeed, speed, jumpLow });
+  keyActions.current = { stepBar, stop, changeSpeed, speed, jumpLow };
   const editKeys = useRef<{ undo: () => void; redo: () => void; copy: () => void; paste: () => void } | null>(null);
+  const saveKey = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
+      // Ctrl+S saves from anywhere on the page, as in a word processor.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveKey.current?.();
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag && ['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.defaultPrevented && editKeys.current) {
@@ -1057,6 +1169,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       }
       else if (e.key === 'm' || e.key === 'M') setMetronome((on) => !on);
       else if (e.key === 'l' || e.key === 'L') toggleLoop();
+      else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); keys.jumpLow(e.shiftKey ? -1 : 1); }
       else if ((e.key === 'a' || e.key === 'A') && panelRef.current === 'align') addAnchor();
     };
     window.addEventListener('keydown', onKey);
@@ -1090,6 +1203,47 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     ? [firstRangeBar + 1, lastRangeBar + 1] : null;
   const rangeSecs: [number, number] | null = range && map ? [tickToSec(map, range.startTick), tickToSec(map, range.endTick)] : null;
   const sourceLabel = (s: string) => (s === 'input' ? '原曲' : `${familyLabel(s)}分軌`);
+
+  // Piano roll: the shown tracks' notes on the recording's clock, over the recording being played.
+  const rollOpen = roll && !isRef && !!map && scoreReady;
+  const rollTracks = useMemo(() => (visible ?? tracks.map((t) => t.index)), [visible, tracks]);
+  const rollData = useMemo(() => {
+    const score = atRef.current?.score;
+    return rollOpen && score && map ? rollNotes(score, rollTracks, (tick) => tickToSec(map, tick)) : [];
+  }, [rollOpen, map, rollTracks, loadedUrl, atGen]);
+  // Under one instrument, its own stem (drum hits over drum transients); otherwise what is playing.
+  const rollFamily = visible?.length === 1 ? tracks.find((t) => t.index === visible[0])?.family : undefined;
+  const envelopeSource = rollFamily && stemNames.includes(rollFamily) ? rollFamily : source === 'synth' ? 'input' : source;
+  const envelopes = useRef(new Map<string, Envelope>());
+  const [envelope, setEnvelope] = useState<{ source: string; data: Envelope } | null>(null);
+  useEffect(() => {
+    if (!rollOpen || scoreOnly) return;
+    const key = `${pid}|${envelopeSource}`;
+    const cached = envelopes.current.get(key);
+    if (cached) { setEnvelope({ source: envelopeSource, data: cached }); return; }
+    const abort = new AbortController();
+    api.envelope(pid, envelopeSource, undefined, abort.signal)
+      .then((data) => {
+        envelopes.current.set(key, data);
+        setEnvelope({ source: envelopeSource, data });
+      })
+      .catch(() => { /* the roll works without the recording lane */ });
+    return () => abort.abort();
+  }, [rollOpen, scoreOnly, pid, envelopeSource]);
+  const rollEnvelope = envelope?.source === envelopeSource ? envelope.data : null;
+  // 進階模式: spectrum under the roll, notes drawn on the beat grid, bar lines dragged or tapped (B).
+  const rollEditTrack = useMemo(() => {
+    const target = review && !rerunning && corrDirty === 0 ? review.tracks.find((track) => track.id === editorTrack) : undefined;
+    const index = target ? tracks.find((t) => t.name === target.name)?.index : undefined;
+    return target && index != null && rollTracks.includes(index) ? { id: target.id, index } : null;
+  }, [review, rerunning, corrDirty, editorTrack, tracks, rollTracks]);
+  const { tools: rollTools, beatSecs } = useRollTools({
+    projectId: pid, enabled: advanced && active && rollOpen && !scoreOnly && !!saved, map,
+    playingAt: () => (playing && sourceRef.current !== 'synth' && audio.current ? audio.current.currentTime : null),
+    saved, setSaved, offset, anchors, setAnchors, editTrack: rollEditTrack,
+    spectrumSource: envelopeSource, stereo: (project.waveform?.orig_channels ?? 2) >= 2,
+    refresh: () => refreshEditedScore(undefined, true), notify,
+  });
 
   // Position display.
   const barIdx = sheetOnly ? playingBar?.index ?? 0 : map ? barAtSec(map, time) : 0;
@@ -1126,7 +1280,10 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     restoreReview.current = null;
   }, [map, playbackBars, playerReady, scoreReady, seekSec, sheetOnly, source]);
 
-  useEffect(() => onUnsavedChange(corrDirty > 0 || dirty), [corrDirty, dirty, onUnsavedChange]);
+  // Every edit is stored as a revision at once; 儲存 marks the current revision as the saved one.
+  const unsavedRevision = !!review && review.saved_revision != null && review.revision !== review.saved_revision;
+  const unsaved = corrDirty > 0 || dirty || unsavedRevision;
+  useEffect(() => onUnsavedChange(unsaved), [unsaved, onUnsavedChange]);
 
   const selectReviewVersion = (version: 'tx' | 'fixed') => {
     if (viewRef.current !== 'ref') {
@@ -1165,7 +1322,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       showEditedScore(path);
       return true;
     } catch (error) {
-      setReviewError(error instanceof Error ? error.message : '無法更新修訂譜。');
+      setReviewError(error instanceof Error ? error.message : t('review.reviewUpdateFailed'));
       return false;
     }
   };
@@ -1180,7 +1337,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       setNewTrackId(result.track_id);
       await refreshEditedScore(result);
     } catch (error) {
-      setReviewError(error instanceof Error ? error.message : '無法新增軌道。');
+      setReviewError(error instanceof Error ? error.message : t('review.addTrackFailed'));
       void loadReview().catch(() => undefined);
       throw error;
     } finally {
@@ -1196,7 +1353,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     if (isRef) { notify('參考譜不能修改', 'warn'); return true; }
     if (rerunning) { notify('重新轉譜中：完成後換成新的譜，現在只能看', 'warn'); return true; }
     if (!review || reviewBusy) return true;
-    if (corrDirty > 0) { notify('先儲存或還原改音草稿', 'warn'); return true; }
+    if (corrDirty > 0) { notify('改音正在套用到譜面，稍候再試', 'warn'); return true; }
     return false;
   };
   const copyBars = () => {
@@ -1230,14 +1387,14 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     // An unsaved note edit is undone in the note editor first, as one more step of the same history.
     if (correctionHistory.current?.[kind]()) return;
     if (editBlocked() || !review) return;
-    if (kind === 'undo' ? !review.can_undo : !review.can_redo) { notify(kind === 'undo' ? '沒有可以復原的修改' : '沒有可以重做的修改', 'warn'); return; }
+    if (kind === 'undo' ? !review.can_undo : !review.can_redo) { notify(kind === 'undo' ? t('review.nothingToUndo') : t('review.nothingToRedo'), 'warn'); return; }
     setReviewBusy(true);
     try {
       await reviewApi[kind](pid, review);
       await refreshEditedScore(undefined, true);
-      notify(kind === 'undo' ? '已復原' : '已重做');
+      notify(kind === 'undo' ? t('review.undone') : t('review.redone'));
     } catch (error) {
-      notify(error instanceof Error ? error.message : '無法復原', 'warn');
+      notify(error instanceof Error ? error.message : t('review.undoFailed'), 'warn');
     } finally {
       setReviewBusy(false);
     }
@@ -1246,6 +1403,34 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
     undo: () => void stepHistory('undo'), redo: () => void stepHistory('redo'),
     copy: copyBars, paste: () => void pasteBars(),
   };
+
+  // Write a waiting note draft into the score before saving or exporting it.
+  const applyDraft = async () => {
+    if (!correctionFlush.current || corrDirty === 0) return true;
+    if (await correctionFlush.current()) return true;
+    setPanel('edit');
+    notify(t('review.corrInvalid'), 'warn');
+    return false;
+  };
+  const saveAll = async () => {
+    if (savingAll || rerunning) return;
+    setSavingAll(true);
+    try {
+      if (!(await applyDraft())) return;
+      let ok = true;
+      if (dirty) ok = await saveAlignment();
+      if (review) {
+        const latest = await loadReview();
+        if (latest && latest.revision !== latest.saved_revision) setReview(await reviewApi.save(pid, latest));
+      }
+      notify(ok ? t('review.saved') : t('review.alignSaveFailed'), ok ? undefined : 'warn');
+    } catch (error) {
+      notify(t('review.saveFailed', { error: error instanceof Error ? error.message : String(error) }), 'warn');
+    } finally {
+      setSavingAll(false);
+    }
+  };
+  saveKey.current = isRef ? null : () => void saveAll();
 
   // Split a combined guitar into rhythm and lead by register, or merge the two back; both undo with Ctrl+Z.
   const splitTrack = async (trackId: string, partner?: string) => {
@@ -1256,9 +1441,9 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
         partner ? { track_id: trackId, other_track_id: partner } : { track_id: trackId });
       setVisible(null);
       await refreshEditedScore(undefined, true);
-      notify(partner ? '已合併吉他' : '已分成節奏與主奏兩軌');
+      notify(partner ? t('review.guitarsMerged') : t('review.guitarSplitDone'));
     } catch (error) {
-      notify(error instanceof Error ? error.message : '無法分開這一軌', 'warn');
+      notify(error instanceof Error ? error.message : t('review.splitFailed'), 'warn');
     } finally {
       setReviewBusy(false);
     }
@@ -1272,14 +1457,17 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   };
 
   if (!transcriptionFile) {
-    return <div className="ws-empty"><I.score size={28} /><p>這次執行沒有可預覽的樂譜檔。</p></div>;
+    return <div className="ws-empty"><I.score size={28} /><p>{t('review.noScoreFile')}</p></div>;
   }
 
-  const trackMeta = (t: { name: string; family: string; strings: number }) => {
-    if (isRef) return [familyLabel(t.family), t.strings && t.family !== 'drums' ? `${t.strings} 弦` : null].filter(Boolean).join(' · ');
-    const info = (view === 'fixed' ? reviewTracks : summary?.tracks)?.find((s) => s.name === t.name);
-    if (!info) return familyLabel(t.family);
-    const parts = [info.info?.tuning_name ? String(info.info.tuning_name) : familyLabel(info.family), `${info.notes} 音`];
+  const trackMeta = (track: { name: string; family: string; strings: number }) => {
+    if (isRef) {
+      return [familyLabel(track.family), track.strings && track.family !== 'drums' ? t('review.stringsN', { n: track.strings }) : null]
+        .filter(Boolean).join(' · ');
+    }
+    const info = (view === 'fixed' ? reviewTracks : summary?.tracks)?.find((s) => s.name === track.name);
+    if (!info) return familyLabel(track.family);
+    const parts = [info.info?.tuning_name ? String(info.info.tuning_name) : familyLabel(info.family), t('review.notesN', { count: info.notes })];
     return parts.join(' · ');
   };
   const trackLow = (name: string) => {
@@ -1306,7 +1494,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
 
   const part = partTrack == null ? null : tracks[partTrack];
   const availableVoices = new Set<number>();
-  if (panel === 'export' && part) {
+  if (panel === 'parts' && part) {
     for (const staff of atRef.current?.score?.tracks[part.index]?.staves ?? []) {
       for (const bar of staff.bars) for (const voice of bar.voices) {
         if (voice.beats.some((beat) => beat.notes.length > 0)) availableVoices.add(voice.index + 1);
@@ -1326,7 +1514,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       if (review?.revision && fixedStale) void refreshEditedScore();
       else if (review) void loadReview().catch((error: Error) => setReviewError(error.message));
       else setReviewAttempt((attempt) => attempt + 1);
-    }}>重試</button>
+    }}>{t('common.retry')}</button>
   </div>;
   const exportPart = async (format: PartFormat, full = false) => {
     const at = atRef.current;
@@ -1355,58 +1543,94 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
       } else return;
       if (!controller.signal.aborted) {
         const outputPart = !full && part ? {
-          index: part.index, name: exportVoice == null ? part.name : `${part.name} 第 ${exportVoice} 聲部`,
+          index: part.index, name: exportVoice == null ? part.name : t('review.partVoice', { name: part.name, n: exportVoice }),
         } : undefined;
         downloadScorePart(data, score.title || fullScoreFile?.replace(/\.[^.]+$/, '') || project.meta.name, format, outputPart);
       }
     } catch (error) {
-      if (!controller.signal.aborted) setExportError(error instanceof Error ? error.message : '分譜匯出失敗。');
+      if (!controller.signal.aborted) setExportError(error instanceof Error ? error.message : t('review.partExportFailed'));
     } finally {
       partRequest.current = null;
       setExporting(false);
     }
   };
 
+  // 匯出／另存為 always writes what the page shows: the current revision through the server when the
+  // page shows it, else the shown file itself (the first transcription or the reference score).
+  const showsLatest = !isRef && !!review && (view === 'fixed' || review.revision === 0);
+  const wholeTitle = (isRef ? reference?.filename?.replace(/\.[^.]+$/, '') : undefined) || project.meta.name;
+  const canExportWhole = (format: WholeFormat) => format === 'gp' ? showsLatest || !!scoreUrl
+    : format === 'gp5' ? showsLatest
+      : format === 'midi' ? showsLatest || scoreReady
+        : showsLatest || !!xmlVersion;
+  const exportWhole = async (format: WholeFormat) => {
+    setExportMenu(false);
+    if (exporting || !canExportWhole(format)) return;
+    setExporting(true);
+    try {
+      if (showsLatest) {
+        if (!(await applyDraft())) return;
+        const latest = await loadReview();
+        if (!latest) return;
+        const { path } = await reviewApi.exportScore(pid, latest, format);
+        const ext = path.slice(path.lastIndexOf('.'));
+        downloadLink(api.fileUrl(pid, encPath(path)), `${exportFilename(project.meta.name, 'input')}${latest.revision ? t('review.fixedSuffix') : ''}${ext}`);
+      } else if (format === 'gp' && scoreUrl && fullScoreFile) {
+        downloadLink(scoreUrl, isRef ? fullScoreFile : exportFilename(project.meta.name, fullScoreFile));
+      } else if (format === 'midi' && atRef.current?.score) {
+        downloadScorePart(exportMidi(atRef.current.score, alphaTab), wholeTitle, 'mid');
+      } else if (format === 'musicxml' && xmlVersion) {
+        downloadScorePart(await reviewApi.musicXml(pid, xmlVersion, new AbortController().signal), wholeTitle, 'musicxml');
+      } else return;
+      notify(t('review.exported', { format: WHOLE_FORMATS.find((item) => item.format === format)?.name ?? format }));
+    } catch (error) {
+      notify(t('review.exportFailed', { error: error instanceof Error ? error.message : String(error) }), 'warn');
+    } finally {
+      setExporting(false);
+    }
+  };
+  const openExport = (p: Panel) => { setExportMenu(false); setPanel(p); };
+
   return (
     <div className="ws">
-      <div className="transport" role="toolbar" aria-label="播放控制">
+      <div className="transport" role="toolbar" aria-label={t('review.transport')}>
         <div className="tgroup">
           <button className="tbtn" onClick={() => setRailOpen((v) => !v)} aria-pressed={railOpen}
-            aria-label={railOpen ? '收起軌道清單' : '展開軌道清單'} title={railOpen ? '收起軌道清單' : '展開軌道清單'}><I.sidebar /></button>
-          <button className="tbtn" onClick={() => stepBar(-1)} disabled={referencePlaybackBlocked} aria-label="上一小節" title="上一小節（←）"><I.skipBack /></button>
+            aria-label={railOpen ? t('review.railHide') : t('review.railShow')} title={railOpen ? t('review.railHide') : t('review.railShow')}><I.sidebar /></button>
+          <button className="tbtn" onClick={() => stepBar(-1)} disabled={referencePlaybackBlocked} aria-label={t('review.prevBar')} title={t('review.prevBarTip')}><I.skipBack /></button>
           <button className="tbtn play" onClick={toggle} disabled={!scoreReady || referencePlaybackBlocked || (source === 'synth' && !playerReady)}
-            aria-label={counting ? '取消預備拍' : playing ? '暫停' : '播放'}
-            title={counting ? '預備拍中，再按一次取消' : playing ? '暫停（空白鍵）' : countIn.on ? '播放，先數預備拍（空白鍵）' : '播放（空白鍵）'}>
+            aria-label={counting ? t('review.cancelCountIn') : playing ? t('review.pause') : t('review.play')}
+            title={counting ? t('review.countingTip') : playing ? t('review.pauseTip') : countIn.on ? t('review.playCountInTip') : t('review.playTip')}>
             {counting ? <I.metronome /> : playing ? <I.pause /> : <I.play />}
           </button>
-          <button className="tbtn" onClick={() => stepBar(1)} disabled={referencePlaybackBlocked} aria-label="下一小節" title="下一小節（→）"><I.skipFwd /></button>
+          <button className="tbtn" onClick={() => stepBar(1)} disabled={referencePlaybackBlocked} aria-label={t('review.nextBar')} title={t('review.nextBarTip')}><I.skipFwd /></button>
           <button className={`tbtn ${loop ? 'on' : ''}`} onClick={loopClick} aria-pressed={loop}
             disabled={!scoreReady || referencePlaybackBlocked || (source === 'synth' && !playerReady)}
-            aria-label="循環" title={range ? '循環這段範圍（L）' : '循環目前小節（L）'}><I.loop /></button>
+            aria-label={t('review.loop')} title={range ? t('review.loopRangeTip') : t('review.loopBarTip')}><I.loop /></button>
           <button className={`tbtn ${metronome ? 'on' : ''}`} onClick={() => setMetronome((on) => !on)} aria-pressed={metronome}
-            aria-label="節拍器" title="節拍器（M）"><I.metronome /></button>
+            aria-label={t('review.metronome')} title={t('review.metronomeTip')}><I.metronome /></button>
         </div>
 
         <div className="pos" aria-live="off">
-          <span className="pos-bar" title="小節">{barTotal ? barIdx + 1 : '–'}<small>/{barTotal || '–'}</small></span>
-          <span className="pos-time" title="時間">{fmtPrecise(time)}</span>
-          <span title="速度"><NoteGlyph value={1} size={12} />{tempo ? Math.round(tempo) : '–'}</span>
-          <span title="拍號">{meter ? `${meter[0]}/${meter[1]}` : '–'}</span>
-          {rerunning && <span className="pos-note rerun" title="重新轉譜中：完成後會換成新的譜，現在只能看"><I.refresh size={13} /></span>}
+          <span className="pos-bar" title={t('common.bar')}>{barTotal ? barIdx + 1 : '–'}<small>/{barTotal || '–'}</small></span>
+          <span className="pos-time" title={t('review.time')}>{fmtPrecise(time)}</span>
+          <span title={t('review.tempo')}><NoteGlyph value={1} size={12} />{tempo ? Math.round(tempo) : '–'}</span>
+          <span title={t('review.timeSig')}>{meter ? `${meter[0]}/${meter[1]}` : '–'}</span>
+          {rerunning && <span className="pos-note rerun" title={t('review.rerunTip')}><I.refresh size={13} /></span>}
           {isRef
-            ? <span className="pos-note" title={referencePlaybackBlocked ? '參考譜僅供預覽' : '參考譜唯讀，可用合成音試聽'}><I.lock size={12} /></span>
-            : <span title="調">{summary?.key?.name ?? '–'}</span>}
+            ? <span className="pos-note" title={referencePlaybackBlocked ? t('review.refPreviewOnly') : t('review.refSynthOnly')}><I.lock size={12} /></span>
+            : <span title={t('review.key')}>{summary?.key?.name ?? '–'}</span>}
           {range && firstRangeBar != null && lastRangeBar != null && (
-            <span className="pos-range" title="播放範圍">
+            <span className="pos-range" title={t('review.playRange')}>
               <I.loop size={12} />{!rangeFollowsScore ? `${firstRangeBar + 1} → ${lastRangeBar + 1}`
                 : firstRangeBar === lastRangeBar ? firstRangeBar + 1 : `${firstRangeBar + 1}–${lastRangeBar + 1}`}
-              <button className="pos-x" onClick={clearRange} aria-label="清除範圍" title="清除範圍"><I.close size={11} /></button>
+              <button className="pos-x" onClick={clearRange} aria-label={t('review.clearRange')} title={t('review.clearRange')}><I.close size={11} /></button>
             </span>
           )}
         </div>
 
         <div className="tgroup">
-          <select className="tselect bare" aria-label="播放速度" title="播放速度：[ 慢一級、] 快一級" value={speed} onChange={(e) => changeSpeed(Number(e.target.value))}>
+          <select className="tselect bare" aria-label={t('review.speed')} title={t('review.speedTip')} value={speed} onChange={(e) => changeSpeed(Number(e.target.value))}>
             {(SPEEDS.includes(speed) ? SPEEDS : [...SPEEDS, speed].sort((a, b) => a - b))
               .map((s) => <option key={s} value={s}>
                 {baseBpm ? `${Math.round(baseBpm * s)} BPM · ${Math.round(s * 100)}%` : `${Math.round(s * 100)}%`}</option>)}
@@ -1414,69 +1638,101 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
         </div>
 
         {!isRef && <div className="tgroup">
+          <button className="tbtn" onClick={() => void saveAll()} disabled={savingAll || !review || rerunning}
+            aria-label={t('common.save')} title={unsaved ? t('review.saveTipDirty') : t('review.saveTipClean')}>
+            <I.save />{unsaved && <span className="dot" />}</button>
           <button className="tbtn" onClick={() => void stepHistory('undo')} disabled={reviewBusy || !review}
-            aria-label="復原" title="復原（Ctrl+Z）"><I.undo /></button>
+            aria-label={t('common.undo')} title={t('review.undoTip')}><I.undo /></button>
           <button className="tbtn" onClick={() => void stepHistory('redo')} disabled={reviewBusy || !review}
-            aria-label="重做" title="重做（Ctrl+Y）"><I.redo /></button>
-          <button className="tbtn" onClick={copyBars} disabled={!review} aria-label="複製小節"
-            title="複製選取的小節（Ctrl+C）"><I.copy /></button>
-          <button className="tbtn" onClick={() => void pasteBars()} disabled={reviewBusy || !review || !clip} aria-label="貼上小節"
-            title={clip ? `貼上 ${clip.name} ${barsText(clip.first, clip.last)}（Ctrl+V）` : '貼上（Ctrl+V）'}><I.paste /></button>
+            aria-label={t('common.redo')} title={t('review.redoTip')}><I.redo /></button>
+          <button className="tbtn" onClick={copyBars} disabled={!review} aria-label={t('review.copyBars')}
+            title={t('review.copyBarsTip')}><I.copy /></button>
+          <button className="tbtn" onClick={() => void pasteBars()} disabled={reviewBusy || !review || !clip} aria-label={t('review.pasteBars')}
+            title={clip ? t('review.pasteBarsTip', { name: clip.name, bars: barsText(clip.first, clip.last) }) : t('review.pasteTip')}><I.paste /></button>
         </div>}
 
         <span className="spacer" />
 
         {!isRef && !scoreOnly && (
           <div className="tgroup lows">
-            <button className="tbtn" disabled={!shownLows.length} onClick={() => jumpLow(-1)} aria-label="上一個低信心音" title="上一個低信心音"><I.left /></button>
-            <span className={`lowcount ${shownLows.length ? '' : 'none'}`} title="低信心音（橘色），用左右箭頭逐一檢查"><I.warn />{shownLows.length}</span>
-            <button className="tbtn" disabled={!shownLows.length} onClick={() => jumpLow(1)} aria-label="下一個低信心音" title="下一個低信心音"><I.right /></button>
+            <button className="tbtn" disabled={!shownLows.length} onClick={() => jumpLow(-1)} aria-label={t('review.prevLow')} title={t('review.prevLowTip')}><I.left /></button>
+            <span className={`lowcount ${shownLows.length ? '' : 'none'}`} title={t('review.lowCountTip')}><I.warn />{shownLows.length}</span>
+            <button className="tbtn" disabled={!shownLows.length} onClick={() => jumpLow(1)} aria-label={t('review.nextLow')} title={t('review.nextLowTip')}><I.right /></button>
           </div>
         )}
+        {!isRef && !scoreOnly && <div className="tgroup">
+          <button className={`tbtn ${roll ? 'on' : ''}`} aria-pressed={roll} onClick={() => setShow('roll', !roll)} disabled={!map}
+            aria-label={t('review.pianoRoll')} title={t('review.pianoRollTip')}><I.roll /></button>
+        </div>}
         <div className="tgroup popwrap" onMouseLeave={() => setViewMenu(false)}>
           <button className={`tbtn ${viewMenu ? 'on' : ''}`} onClick={() => setViewMenu((v) => !v)} aria-expanded={viewMenu}
-            aria-label="顯示" title="顯示：譜表與縮放"><I.eye /></button>
+            aria-label={t('review.display')} title={t('review.displayTip')}><I.eye /></button>
           {viewMenu && (
-            <div className="pop" role="dialog" aria-label="顯示">
-              {loadedUrl === scoreUrl && staffOptions.length > 0 && <div className="pop-list" role="group" aria-label="譜表">
+            <div className="pop" role="dialog" aria-label={t('review.display')}>
+              {loadedUrl === scoreUrl && staffOptions.length > 0 && <div className="pop-list" role="group" aria-label={t('review.staves')}>
                 {staffOptions.map((mode) => (
                   <button key={mode} className={displayedStaff === mode ? 'on' : ''} aria-pressed={displayedStaff === mode}
-                    title={mode === 'numbered' ? '以數字顯示單旋律譜' : undefined}
-                    onClick={() => applyDisplay(mode, zoom)}>{displayedStaff === mode ? <I.check /> : <span className="pop-ic" />}{STAFF[mode].label}</button>
+                    title={mode === 'numbered' ? t('review.numberedTip') : undefined}
+                    onClick={() => applyDisplay(mode, zoom)}>{displayedStaff === mode ? <I.check /> : <span className="pop-ic" />}{t(STAFF[mode].label)}</button>
                 ))}
               </div>}
               <div className="zoom">
-                <button className="tbtn" onClick={() => zoomStep(-1)} disabled={zoom <= ZOOMS[0]} aria-label="縮小" title="縮小"><I.zoomOut /></button>
+                <button className="tbtn" onClick={() => zoomStep(-1)} disabled={zoom <= ZOOMS[0]} aria-label={t('review.zoomOut')} title={t('review.zoomOut')}><I.zoomOut /></button>
                 <span className="mono">{Math.round(zoom * 100)}%</span>
-                <button className="tbtn" onClick={() => zoomStep(1)} disabled={zoom >= ZOOMS[ZOOMS.length - 1]} aria-label="放大" title="放大"><I.zoomIn /></button>
+                <button className="tbtn" onClick={() => zoomStep(1)} disabled={zoom >= ZOOMS[ZOOMS.length - 1]} aria-label={t('review.zoomIn')} title={t('review.zoomIn')}><I.zoomIn /></button>
               </div>
+              <ShowSwitches only={isRef || scoreOnly ? ['practice', 'stemWaves'] : undefined} />
             </div>
           )}
         </div>
         <span className="tsep" />
         <div className="tgroup tools">
           <button className={`tbtn ${panel === 'edit' ? 'on' : ''}`} aria-pressed={panel === 'edit'} disabled={isRef}
-            onClick={() => togglePanel('edit')} title="改音：逐音編輯" aria-label="改音">
+            onClick={() => togglePanel('edit')} title={t('review.editTip')} aria-label={t('review.panelEdit')}>
             <I.edit />{corrDirty > 0 && <span className="count">{corrDirty}</span>}
           </button>
-          <button className={`tbtn ${panel === 'region' ? 'on' : ''}`} aria-pressed={panel === 'region'} disabled={isRef}
-            onClick={() => togglePanel('region')} title="選區：校正一段小節" aria-label="選區"><I.layers /></button>
-          {!scoreOnly && <button className={`tbtn ${panel === 'align' ? 'on' : ''}`} aria-pressed={panel === 'align'} disabled={isRef}
-            onClick={() => togglePanel('align')} title={isRef ? '參考譜不與錄音同步' : '對齊：樂譜與錄音'} aria-label="對齊">
+          {advanced && <button className={`tbtn ${panel === 'region' ? 'on' : ''}`} aria-pressed={panel === 'region'} disabled={isRef}
+            onClick={() => togglePanel('region')} title={t('review.regionTip')} aria-label={t('review.panelRegion')}><I.layers /></button>}
+          {advanced && !scoreOnly && <button className={`tbtn ${panel === 'align' ? 'on' : ''}`} aria-pressed={panel === 'align'} disabled={isRef}
+            onClick={() => togglePanel('align')} title={isRef ? t('review.refNoSync') : t('review.alignTip')} aria-label={t('review.panelAlign')}>
             <I.align />{(dirty || saved?.stale || alignError) && <span className={`dot ${alignError || saved?.stale ? 'bad' : ''}`} />}
           </button>}
           <button className={`tbtn ${panel === 'song' ? 'on' : ''}`} aria-pressed={panel === 'song'} disabled={isRef}
-            onClick={() => togglePanel('song')} title="樂曲：移調、調弦、和弦與歌詞" aria-label="樂曲"><I.song /></button>
+            onClick={() => togglePanel('song')} title={t('review.songTip')} aria-label={t('review.panelSong')}><I.song /></button>
           <button className={`tbtn ${panel === 'marks' ? 'on' : ''}`} aria-pressed={panel === 'marks'} disabled={isRef}
-            onClick={() => togglePanel('marks')} title="奏法與記號：推弦、滑音、力度、鼓的奏法" aria-label="奏法與記號"><I.note /></button>
-          <button className={`tbtn ${panel === 'practice' ? 'on' : ''}`} aria-pressed={panel === 'practice'}
-            onClick={() => togglePanel('practice')} title="練習：預備拍、速度訓練、調音器" aria-label="練習"><I.practice /></button>
-          <button className={`tbtn ${panel === 'export' ? 'on' : ''}`} aria-pressed={panel === 'export'}
-            onClick={() => togglePanel('export')} title="匯出與分譜" aria-label="匯出"><I.download /></button>
+            onClick={() => togglePanel('marks')} title={t('review.marksTip')} aria-label={t('review.panelMarks')}><I.note /></button>
+          {shown.practice && <button className={`tbtn ${panel === 'practice' ? 'on' : ''}`} aria-pressed={panel === 'practice'}
+            onClick={() => togglePanel('practice')} title={t('review.practiceTip')} aria-label={t('review.panelPractice')}><I.practice /></button>}
+        </div>
+        <div className="tgroup popwrap" onMouseLeave={() => setExportMenu(false)}>
+          <button className={`tbtn ${exportMenu || ['pdf', 'parts', 'backing', 'contrib'].includes(panel ?? '') ? 'on' : ''}`}
+            onClick={() => setExportMenu((open) => !open)} aria-expanded={exportMenu} aria-haspopup="menu"
+            aria-label={t('review.exportMenu')} title={t('review.exportMenuTip')}>
+            {exporting ? <ShapeLoader size={14} /> : <I.download />}</button>
+          {exportMenu && (
+            <div className="pop" role="menu" aria-label={t('review.exportMenu')}>
+              <div className="pop-list">
+                <button role="menuitem" disabled={!scoreReady} onClick={() => openExport('pdf')}><PdfIcons.pdf />PDF…</button>
+                {WHOLE_FORMATS.map(({ format, name }) => (
+                  <button key={format} role="menuitem" disabled={exporting || !canExportWhole(format)}
+                    title={canExportWhole(format) ? undefined : t('review.cantExportFormat')}
+                    onClick={() => void exportWhole(format)}>
+                    {format === 'midi' ? <I.piano /> : format === 'musicxml' ? <I.score /> : <I.guitar />}
+                    {format === 'gp' && isRef ? t('review.refOriginalFile') : name}</button>
+                ))}
+              </div>
+              <div className="pop-list">
+                <button role="menuitem" disabled={!scoreReady} onClick={() => openExport('parts')}><I.layers />{t('review.singleTrack')}</button>
+                {!isRef && !scoreOnly && <button role="menuitem" onClick={() => openExport('backing')}><I.headphones />{t('review.backingMenu')}</button>}
+                {!isRef && !scoreOnly && <button role="menuitem" disabled={!review?.revision} onClick={() => openExport('contrib')}
+                  title={review?.revision ? undefined : t('review.contribNeedsEdits')}><I.upload />{t('review.contribMenu')}</button>}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
-      {!isRef && project.waveform && (
+      {!isRef && project.waveform && shown.timeline && (
         <Timeline wave={project.waveform} duration={duration} barSecs={barSecs} lows={lowSecs} anchors={anchorSecs}
           range={rangeSecs} span={editSpan} time={time} onSeek={seekSec} onSelect={setRangeFromSeconds} />
       )}
@@ -1578,7 +1834,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
             return (
               <div key={t.index} className={`trk-row ${sel ? 'sel' : ''} ${silent ? 'quiet' : ''}`} style={{ ['--tc' as string]: trackColor(t.index) }}>
                 <button className={`rail-row ${sel ? 'sel' : ''} ${visible && visible.length > 1 && visible.includes(t.index) ? 'part' : ''}`}
-                  aria-pressed={sel} onClick={() => show([t.index])} title={`${t.name}・${trackMeta(t)}`}>
+                  aria-pressed={sel} onClick={() => show([t.index])} title={trackTip(t.name, trackMeta(t))}>
                   {familyIcon(t.family)}
                   <span className="rr-name">{name}</span>
                   {low != null && <span className="rr-low" title="低信心音比例">{low}%</span>}
@@ -1602,9 +1858,23 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           {referencePlaybackBlocked && <div className="msg stage-msg" role="status"><I.info />這份參考譜的反覆記號無法可靠地播放，仍可看譜及下載原檔。</div>}
           {!scoreReady && !loadError && (loadedUrl ? <div className="stage-busy" role="status"><ShapeLoader size={20} />繪製中</div>
             : <div className="stage-skeleton"><PageLoading text="正在繪製樂譜" /></div>)}
-          <div className="scorewrap" ref={wrap}><div className="page" ref={host} /></div>
+          <div className="stage-main">
+          <div className="scorewrap" ref={wrap} onWheel={onManualScroll}
+            onKeyDown={(e) => { if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown'].includes(e.key)) onManualScroll(); }}
+            onPointerDown={(e) => { if (e.clientX - e.currentTarget.getBoundingClientRect().left > e.currentTarget.clientWidth) onManualScroll(); }}>
+            <div className="page" ref={host} />
+          </div>
+          {followPaused && playing && (
+            <button className="follow-resume" onClick={resumeFollow} title="回到播放位置並繼續跟隨">
+              <I.play size={12} />回到播放位置
+            </button>
+          )}
           {flash && <div key={flash.seq} className={`flash ${flash.tone ?? ''}`} role="status">
             {flash.tone === 'warn' ? <I.warn /> : <I.check />}{flash.text}</div>}
+          </div>
+          {rollOpen && <PianoRoll notes={rollData} color={trackColor} barSecs={barSecs} duration={duration}
+            time={time} playing={playing} onSeek={seekSec} envelope={shown.rollWave ? rollEnvelope : null} envelopeLabel={sourceLabel(envelopeSource)}
+            beatSecs={beatSecs} tools={rollTools} viewKey={pid} />}
         </div>
 
         <aside className="insp" hidden={!panel} aria-label="審譜工具">
@@ -1619,12 +1889,12 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               trackId={editorTrack} setTrackId={setCorrTrack} bar={corrBar} setBar={setCorrBar}
               bars={bars} playheadBar={scoreReady ? barIdx : null} focus={focus}
               onListen={listenBar} onDirty={setCorrDirty} onSaved={() => void refreshEditedScore()}
-              onExported={showEditedScore} history={correctionHistory} />
+              history={correctionHistory} flush={correctionFlush} />
           </div>
           <div className="insp-body" hidden={panel !== 'region'}>
             <div className="al">
-              {corrDirty > 0 && <p className="al-state">先儲存或還原「改音」的草稿，再修改選區或軌道。</p>}
-              {!review && !reviewError && <p className="al-state" role="status">載入修訂譜…</p>}
+              {corrDirty > 0 && <p className="al-state">{t('review.corrApplyingState')}</p>}
+              {!review && !reviewError && <p className="al-state" role="status">{t('review.loadingReview')}</p>}
               {review && <>
                 <TempoMapEditor projectId={pid} version={review} bars={review.bars}
                   trackId={editorTrack ?? undefined}
@@ -1637,7 +1907,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
                   boundaries={regionBoundaries} onSelect={setBarRange} onBusy={setReviewBusy}
                   onChange={() => refreshEditedScore(undefined, true)} />
                 <details>
-                  <summary>新增樂器軌</summary>
+                  <summary>{t('review.addInstrumentTrack')}</summary>
                   <ReviewTrackForm review={review} disabled={reviewBusy || corrDirty > 0} submit={addTrack} />
                 </details>
               </>}
@@ -1647,35 +1917,35 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
             <div className="al">
               <div className="al-state">
                 {anchors.length === 0
-                  ? <>依節拍偵測推估{offset ? `，整體位移 ${fmtDelta(offset)}` : ''}</>
-                  : <>{anchors.length} 個錨點，其餘位置依節奏推估</>}
+                  ? <>{offset ? t('review.alignFromBeatsOffset', { delta: fmtDelta(offset) }) : t('review.alignFromBeats')}</>
+                  : <>{t('review.anchorsCount', { count: anchors.length })}</>}
               </div>
-              <Hint text="先點選譜上的拍，再把錄音移到同一拍，最後設為錨點（A 鍵）。" />
-              {saved?.stale && <div className="msg warn"><I.warn />樂譜重新產生過，舊對齊已失效。</div>}
+              <Hint text={t('review.alignHint')} />
+              {saved?.stale && <div className="msg warn"><I.warn />{t('review.alignStale')}</div>}
               {alignError && (
                 <div className="msg bad" role="alert"><I.error />{alignError}
-                  <button className="btn link" onClick={loadAlignment}>重新載入</button></div>
+                  <button className="btn link" onClick={loadAlignment}>{t('review.reload')}</button></div>
               )}
               {alignNote && <div className="msg warn" role="status"><I.warn />{alignNote}</div>}
 
               <div className="kv">
-                <span className="kv-k">選取的拍</span>
+                <span className="kv-k">{t('review.selectedBeat')}</span>
                 {selTick != null && map ? (
                   <span className="kv-v">{describeTick(map, selTick)}
-                    <small>{selAnchor ? `錨點 ${fmtPrecise(selAnchor.seconds)}` : `推估 ${fmtPrecise(selPredicted!)}`}</small></span>
-                ) : <span className="kv-v dim">在樂譜上點選</span>}
+                    <small>{selAnchor ? t('review.anchorAt', { time: fmtPrecise(selAnchor.seconds) }) : t('review.estimateAt', { time: fmtPrecise(selPredicted!) })}</small></span>
+                ) : <span className="kv-v dim">{t('review.clickInScore')}</span>}
               </div>
               <div className="kv">
-                <span className="kv-k">錄音位置</span>
-                {source === 'synth' ? <span className="kv-v dim">請把播放來源改為原曲或分軌</span> : (
+                <span className="kv-k">{t('review.recPosition')}</span>
+                {source === 'synth' ? <span className="kv-v dim">{t('review.needRecordingSource')}</span> : (
                   <span className="kv-v mono">{fmtPrecise(time)}
                     {selPredicted != null && !selAnchor && <small>{fmtDelta(time - selPredicted)}</small>}</span>
                 )}
               </div>
               {source !== 'synth' && (
-                <div className="seg nudges" role="group" aria-label="微調錄音位置">
+                <div className="seg nudges" role="group" aria-label={t('review.nudge')}>
                   {NUDGES.map((d) => (
-                    <button key={d} onClick={() => seekSec(time + d, false)} title="只移動錄音，不移動樂譜游標">
+                    <button key={d} onClick={() => seekSec(time + d, false)} title={t('review.nudgeTip')}>
                       {d > 0 ? '+' : '−'}{Math.abs(d)}
                     </button>
                   ))}
@@ -1683,24 +1953,24 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               )}
               {selPredicted != null && source !== 'synth' && (
                 <button className="btn" onClick={() => seekSec(selPredicted, false)}>
-                  <I.target />跳到推估位置
+                  <I.target />{t('review.jumpEstimate')}
                 </button>
               )}
-              <button className="btn primary block" disabled={!canAnchor} onClick={addAnchor} title="A 鍵">
-                <I.anchor />{selAnchor ? '更新錨點' : '設為錨點'}<kbd>A</kbd>
+              <button className="btn primary block" disabled={!canAnchor} onClick={addAnchor} title={t('review.anchorKeyTip')}>
+                <I.anchor />{selAnchor ? t('review.updateAnchor') : t('review.setAnchor')}<kbd>A</kbd>
               </button>
               <div className="kv">
-                <span className="kv-k">整體位移</span>
+                <span className="kv-k">{t('review.globalOffset')}</span>
                 <span className="kv-v">
-                  <input type="number" step={0.01} value={offset} disabled={anchors.length > 0 || !saved} aria-label="整體位移（秒）"
-                    title={anchors.length > 0 ? '有錨點時以錨點為準' : undefined}
-                    onChange={(e) => changeOffset(Number(e.target.value))} /> 秒
+                  <input type="number" step={0.01} value={offset} disabled={anchors.length > 0 || !saved} aria-label={t('review.globalOffsetSec')}
+                    title={anchors.length > 0 ? t('review.anchorsOverride') : undefined}
+                    onChange={(e) => changeOffset(Number(e.target.value))} /> {t('review.seconds')}
                 </span>
               </div>
 
               {anchors.length > 0 && map && plainMap && (
                 <table className="al-list">
-                  <thead><tr><th>位置</th><th>錄音</th><th title="錨點和節奏推估的差">修正</th><th /></tr></thead>
+                  <thead><tr><th>{t('review.thPosition')}</th><th>{t('review.recording')}</th><th title={t('review.thFixTip')}>{t('review.thFix')}</th><th /></tr></thead>
                   <tbody>
                     {anchors.map((a) => (
                       <tr key={a.beat}>
@@ -1708,8 +1978,8 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
                         <td className="mono">{fmtPrecise(a.seconds)}</td>
                         <td className="mono dim">{fmtDelta(a.seconds - tickToSec(plainMap, a.beat * TICKS_PER_BEAT))}</td>
                         <td className="acts">
-                          <button className="tbtn sm" onClick={() => jumpAnchor(a)} aria-label="跳到錨點" title="跳到"><I.target size={14} /></button>
-                          <button className="tbtn sm" onClick={() => removeAnchor(a.beat)} aria-label="刪除錨點" title="刪除"><I.trash size={14} /></button>
+                          <button className="tbtn sm" onClick={() => jumpAnchor(a)} aria-label={t('review.jumpAnchor')} title={t('review.jumpTo')}><I.target size={14} /></button>
+                          <button className="tbtn sm" onClick={() => removeAnchor(a.beat)} aria-label={t('review.deleteAnchor')} title={t('common.delete')}><I.trash size={14} /></button>
                         </td>
                       </tr>
                     ))}
@@ -1719,10 +1989,9 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
 
               <div className="ne-foot">
                 <span className={`ne-status ${dirty ? 'dirty' : ''}`} role="status">
-                  {saving ? '儲存中…' : dirty ? '未儲存' : saved ? '已同步' : ''}
+                  {saving ? t('review.saving') : dirty ? t('review.unsaved') : saved ? t('review.synced') : ''}
                 </span>
-                <button className="btn" disabled={!dirty || saving} onClick={revertAlignment}><I.undo />還原</button>
-                <button className="btn primary" disabled={(!dirty && !saved?.stale) || saving || !saved} onClick={saveAlignment}><I.save />儲存</button>
+                <button className="btn" disabled={!dirty || saving} onClick={revertAlignment}><I.undo />{t('review.revert')}</button>
               </div>
             </div>
           </div>
@@ -1757,64 +2026,70 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
                 selection={rangeBars ? { first: rangeBars[0], last: rangeBars[1] } : undefined}
                 disabled={corrDirty > 0 || reviewBusy} onBusy={setReviewBusy}
                 onSaved={() => { void refreshEditedScore(undefined, true); }} />
-            </div> : <p className="al-state" role="status">{reviewError ?? (review ? '先在左側選一條軌道。' : '載入修訂譜…')}</p>}
+            </div> : <p className="al-state" role="status">{reviewError ?? (review ? t('review.pickTrackFirst') : t('review.loadingReview'))}</p>}
           </div>
           <div className="insp-body" hidden={panel !== 'practice'}>
             <SoundFontSetup onReady={() => atRef.current?.loadSoundFont('/api/soundfont/file', false)} />
             <PracticePanel countIn={countIn} onCountIn={setCountIn} playing={playing} hasRange={!!range} loop={loop}
-              time={time} speed={speed} onSpeed={changeSpeed} onLoop={setLoop} />
+              time={time} speed={speed} onSpeed={changeSpeed} onLoop={setLoop}
+              playAlong={advanced ? {
+                tracks: tracks.map(({ index, name }) => ({ index, name })),
+                defaultTrack: visible?.length === 1 ? visible[0] : tracks.find((x) => x.family === 'guitar')?.index ?? null,
+                notes: playAlongNotes,
+                clock: () => (source !== 'synth' && audio.current ? audio.current.currentTime : timeRef.current),
+                playing, speed,
+                range: range && map ? { start: tickToSec(map, range.startTick), end: tickToSec(map, range.endTick) } : null,
+              } : undefined} />
           </div>
-          <div className="insp-body" hidden={panel !== 'export'}>
+          <div className="insp-body" hidden={panel !== 'parts'}>
             <div className="al">
               <label className="al">
-                分譜軌道
+                {t('common.track')}
                 <select value={partTrack ?? ''} disabled={!scoreReady || exporting}
                   onChange={(event) => {
                     setPartTrack(event.target.value === '' ? null : Number(event.target.value));
                     setPartVoice(0);
                   }}>
-                  <option value="">選擇軌道</option>
-                  {tracks.map((track) => <option key={track.index} value={track.index}>{track.name || `軌道 ${track.index + 1}`}</option>)}
+                  <option value="">{t('review.chooseTrack')}</option>
+                  {tracks.map((track) => <option key={track.index} value={track.index}>{track.name || t('review.trackN', { n: track.index + 1 })}</option>)}
                 </select>
               </label>
               {availableVoices.size > 1 && <label className="al">
-                匯出聲部
+                {t('review.voice')}
                 <select value={exportVoice ?? 0} disabled={!scoreReady || exporting}
                   onChange={(event) => setPartVoice(Number(event.target.value))}>
-                  <option value={0}>整條軌道</option>
+                  <option value={0}>{t('review.wholeTrack')}</option>
                   {[...availableVoices].sort((left, right) => left - right).map((voice) =>
-                    <option key={voice} value={voice}>第 {voice} 聲部</option>)}
+                    <option key={voice} value={voice}>{t('common.voiceN', { n: voice })}</option>)}
                 </select>
               </label>}
-              <button className="btn primary block" disabled={!scoreReady || !part || exporting} onClick={() => void exportPart('gp')}>
-                <I.download />下載分譜 Guitar Pro
+              {corrDirty > 0 && <span className="al-state" role="status">{t('review.corrApplyingState')}</span>}
+              <button className="btn primary block" disabled={!scoreReady || !part || exporting || corrDirty > 0} onClick={() => void exportPart('gp')}>
+                <I.guitar />Guitar Pro
               </button>
-              <button className="btn block" disabled={!scoreReady || !part || exporting} onClick={() => void exportPart('mid')}>
-                <I.download />下載分譜 MIDI
+              <button className="btn block" disabled={!scoreReady || !part || exporting || corrDirty > 0} onClick={() => void exportPart('mid')}>
+                <I.piano />MIDI
               </button>
               {!isRef && (
-                <button className="btn block" disabled={!scoreReady || !canExportPartXml || exporting} onClick={() => void exportPart('musicxml')}>
-                  <I.download />下載分譜 MusicXML
+                <button className="btn block" disabled={!scoreReady || !canExportPartXml || exporting || corrDirty > 0} onClick={() => void exportPart('musicxml')}>
+                  <I.score />MusicXML
                 </button>
               )}
-              {exporting && <span className="al-state" role="status">正在產生分譜…</span>}
+              {exporting && <span className="al-state" role="status">{t('review.makingPart')}</span>}
               {exportError && <div className="msg bad" role="alert"><I.error />{exportError}</div>}
-              {!isRef && (corrDirty > 0 || fixedStale) && (
-                <div className="al-state" role="status">有改音尚未寫入修正版。請在「改音」儲存並匯出，再選擇修正版下載分譜。</div>
-              )}
-              {scoreUrl && fullScoreFile && <a className="btn block" href={scoreUrl} download={isRef ? fullScoreFile : exportFilename(project.meta.name, fullScoreFile)}><I.download />下載整份樂譜</a>}
-              {xmlVersion && <button className="btn block" disabled={!scoreReady || exporting} onClick={() => void exportPart('musicxml', true)}>
-                <I.download />下載整份 MusicXML
-              </button>}
-              <PdfExport score={scoreReady ? atRef.current?.score ?? null : null}
-                tracks={tracks.map((track) => ({ index: track.index, name: track.name }))}
-                defaultTrack={partTrack} title={project.meta.name} disabled={exporting} />
-              {!isRef && !scoreOnly && <BackingTrackExport projectId={pid} disabled={exporting} />}
-              {!isRef && review && <RevisionExports projectId={pid} version={review}
-                disabled={reviewBusy || corrDirty > 0 || exporting} />}
-              {!isRef && !scoreOnly && <ContributionExport key={`${pid}:${review?.score_hash}:${review?.revision}`}
-                projectId={pid} version={review} disabled={corrDirty > 0 || !review?.revision} />}
             </div>
+          </div>
+          <div className="insp-body" hidden={panel !== 'pdf'}>
+            {panel === 'pdf' && <PdfExport score={scoreReady && corrDirty === 0 ? atRef.current?.score ?? null : null}
+              tracks={tracks.map((track) => ({ index: track.index, name: track.name }))}
+              defaultTrack={partTrack} title={project.meta.name} disabled={exporting} />}
+          </div>
+          <div className="insp-body" hidden={panel !== 'backing'}>
+            {panel === 'backing' && !isRef && !scoreOnly && <BackingTrackExport projectId={pid} disabled={exporting} />}
+          </div>
+          <div className="insp-body" hidden={panel !== 'contrib'}>
+            {panel === 'contrib' && !isRef && !scoreOnly && <SongContribution key={pid}
+              projectId={pid} revision={review?.revision ?? 0} disabled={corrDirty > 0} />}
           </div>
           {panel && reviewNotice}
         </aside>
@@ -1825,14 +2100,19 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
           <span>{reference?.filename}</span>
         ) : (
           <>
-            {project.analysis?.global_bpm != null && <span>平均 {Math.round(project.analysis.global_bpm * 10) / 10} BPM</span>}
-            <span>{bars.length} 小節</span>
+            <span className={`save-state ${unsaved ? 'dirty' : ''}`} role="status">
+              {savingAll ? <ShapeLoader size={11} /> : unsaved ? <span className="dot" /> : <I.check size={12} />}
+              {savingAll ? t('review.saving') : unsaved ? t('review.unsaved') : t('review.saved')}</span>
+            {project.analysis?.global_bpm != null && <span>{t('review.avgBpm', { bpm: Math.round(project.analysis.global_bpm * 10) / 10 })}</span>}
+            <span>{t('review.barsCount', { count: bars.length })}</span>
             {summary?.key && <span>{summary.key.name}</span>}
-            {shownLows.length > 0 && <span className="low"><i />低信心</span>}
+            {shownLows.length > 0 && <span className="low"><i />{t('review.lowConf')}</span>}
           </>
         )}
         <span className="spacer" />
-        <Hint icon={<I.keyboard size={15} />} text={`快捷鍵　Space 播放／暫停　← → 上下小節　Home 回到開頭　[ ] 速度　M 節拍器　L 循環${isRef ? '' : '　Ctrl+C／Ctrl+V 複製貼上小節　Ctrl+Z／Ctrl+Y 復原重做'}${panel === 'align' ? '　A 設錨點' : ''}`} />
+        <Hint icon={<I.keyboard size={15} />} text={t('review.shortcuts', {
+          edit: isRef ? '' : t('review.shortcutsEdit'), align: panel === 'align' ? t('review.shortcutsAlign') : '',
+        })} />
       </div>
     </div>
   );
@@ -1911,7 +2191,7 @@ function Timeline({ wave, duration, barSecs, lows, anchors, range, span, time, o
   const pct = (t: number) => `${(t / Math.max(duration, 1e-6)) * 100}%`;
 
   return (
-    <div className="timeline" ref={box} role="slider" aria-label="播放位置" tabIndex={0}
+    <div className="timeline" ref={box} role="slider" aria-label={t('review.timeline')} tabIndex={0}
       aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)} aria-valuetext={fmtTime(time)}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight') { e.preventDefault(); onSeek(time + 5); }
@@ -1953,13 +2233,13 @@ function MixButtons({ mix, solo, name, onMute, onSolo, onVolume }: {
   mix: TrackMix; solo?: boolean; name: string; onMute: () => void; onSolo?: () => void; onVolume: (volume: number) => void;
 }) {
   const volume = mix.muted ? 0 : mix.volume ?? 100;
-  return <div className="mix-ctl" role="group" aria-label={`${name}混音`}>
+  return <div className="mix-ctl" role="group" aria-label={t('review.mixGroup', { name })}>
     <button type="button" className={`tbtn sm mute ${mix.muted ? 'on' : ''}`} aria-pressed={!!mix.muted} onClick={onMute}
-      title={mix.muted ? `取消靜音：${name}` : `靜音：${name}`} aria-label={`靜音 ${name}`}>{mix.muted ? <I.mute size={14} /> : <I.speaker size={14} />}</button>
+      title={mix.muted ? t('review.unmuteTip', { name }) : t('review.muteTip', { name })} aria-label={t('review.muteLabel', { name })}>{mix.muted ? <I.mute size={14} /> : <I.speaker size={14} />}</button>
     {onSolo && <button type="button" className={`tbtn sm solo ${solo ? 'on' : ''}`} aria-pressed={!!solo} onClick={onSolo}
-      title={`獨奏：${name}`} aria-label={`獨奏 ${name}`}><I.headphones size={14} /></button>}
-    <input type="range" className="mix-vol" min={0} max={100} value={volume} aria-label={`${name}音量`}
-      title={`${name}音量 ${volume}%`} style={{ ['--v' as string]: `${volume}%` }}
+      title={t('review.soloTip', { name })} aria-label={t('review.soloLabel', { name })}><I.headphones size={14} /></button>}
+    <input type="range" className="mix-vol" min={0} max={100} value={volume} aria-label={t('review.volumeLabel', { name })}
+      title={t('review.volumeTip', { name, volume })} style={{ ['--v' as string]: `${volume}%` }}
       onChange={(event) => onVolume(Number(event.target.value))} />
   </div>;
 }

@@ -6,10 +6,11 @@ import type { WorkQueueState } from './useWorkQueue';
 import './WorkQueue.css';
 import { Hint } from '../shared/Hint';
 import { WavyProgress } from '../shared/Loader';
+import { Key, t } from '../shared/i18n';
 
-const STATUS_LABEL = {
-  waiting: '等待處理', uploading: '匯入音檔中', checking: '檢查既有結果中', starting: '送出轉譜工作中',
-  queued: '等待轉譜', running: '轉譜中', done: '已完成', failed: '失敗', cancelled: '已取消',
+const STATUS_KEYS: Record<WorkQueueState['items'][number]['status'], Key> = {
+  waiting: 'app.queueWaiting', uploading: 'app.queueUploading', checking: 'app.queueChecking', starting: 'app.queueStarting',
+  queued: 'app.queueQueued', running: 'app.queueRunning', done: 'app.queueDone', failed: 'app.statusFailed', cancelled: 'app.statusCancelled',
 };
 
 type Props = {
@@ -41,30 +42,30 @@ export function WorkQueue({ queue, config, onOpenProject }: Props) {
     <section className="work-queue" aria-labelledby="work-queue-title">
       <div className="view-h work-queue-header">
         <div>
-          <h1 id="work-queue-title">批次轉譜 <Hint text="可選取多個 MP3、WAV 或 FLAC，切換頁面後會繼續依序轉譜。同一音檔已有可用樂譜時，會沿用樂譜與修訂；即使後來的重跑取消或失敗，仍可直接開啟審譜。" /></h1>
+          <h1 id="work-queue-title">{t('app.pageQueue')} <Hint text={t('app.queueTip')} /></h1>
         </div>
-        <input ref={input} type="file" accept=".mp3,.wav,.flac" multiple hidden aria-label="選取音檔"
+        <input ref={input} type="file" accept=".mp3,.wav,.flac" multiple hidden aria-label={t('app.chooseAudio')}
           onChange={(event) => {
             if (event.currentTarget.files) queue.enqueue(event.currentTarget.files, config);
             event.currentTarget.value = '';
           }} />
         <button type="button" className="btn primary" onClick={() => input.current?.click()}>
-          <I.plus />加入音檔
+          <I.plus />{t('app.addAudio')}
         </button>
       </div>
-      {openError && <p className="msg bad" role="alert">無法開啟專案：{openError}</p>}
+      {openError && <p className="msg bad" role="alert">{t('app.openProjectFailed', { error: openError })}</p>}
       {queue.items.length === 0 ? (
-        <p className="work-queue-empty muted">還沒有音檔。加入後會自動開始處理。</p>
+        <p className="work-queue-empty muted">{t('app.queueEmpty')}</p>
       ) : (
         <>
           <p className="work-queue-summary muted" role="status">
-            待處理中 {queue.pendingCount} · 完成 {completed}{unfinished > 0 && ` · 未完成 ${unfinished}`}
+            {t(unfinished > 0 ? 'app.queueSummaryUnfinished' : 'app.queueSummary', { pending: queue.pendingCount, done: completed, unfinished })}
           </p>
           <ol className="work-queue-list">
             {queue.items.map((item) => {
               const finished = isWorkFinished(item.status);
               const progress = item.job ? Math.round(item.job.overall * 100) : null;
-              const status = item.cancelling ? '取消中…' : item.reused ? '沿用既有結果' : STATUS_LABEL[item.status];
+              const status = item.cancelling ? t('app.cancelling') : item.reused ? t('app.reused') : t(STATUS_KEYS[item.status]);
               return (
                 <li className="work-queue-row" key={item.id}>
                   <I.song className="muted" />
@@ -75,32 +76,32 @@ export function WorkQueue({ queue, config, onOpenProject }: Props) {
                         aria-live="polite">{status}</span>
                       {progress !== null && (
                         <>
-                          <span className="work-queue-wave"><WavyProgress value={progress / 100} label={`${item.name} 的轉譜進度`} /></span>
+                          <span className="work-queue-wave"><WavyProgress value={progress / 100} label={t('app.itemProgress', { name: item.name })} /></span>
                           <span className="mono muted">{progress}%</span>
                         </>
                       )}
                     </div>
                     {!finished && !item.cancelling && item.job?.message &&
                       <p className="small muted">{item.job.message}</p>}
-                    {item.connectionLost && <p className="msg warn" role="status">暫時無法取得進度，正在重新連線。</p>}
+                    {item.connectionLost && <p className="msg warn" role="status">{t('app.reconnecting')}</p>}
                     {item.error && <p className="msg bad pre" role="alert">{item.error}</p>}
                   </div>
                   <div className="work-queue-actions">
                     {!finished && (
                       <button type="button" className="btn danger" disabled={item.cancelling}
-                        aria-label={`取消 ${item.name}`} onClick={() => queue.cancel(item.id)}>
-                        <I.stop />取消
+                        aria-label={t('app.cancelItem', { name: item.name })} onClick={() => queue.cancel(item.id)}>
+                        <I.stop />{t('common.cancel')}
                       </button>
                     )}
                     {(item.status === 'failed' || item.status === 'cancelled') && (
-                      <button type="button" className="btn" aria-label={`重試 ${item.name}`} onClick={() => queue.retry(item.id)}>
-                        <I.refresh />重試
+                      <button type="button" className="btn" aria-label={t('app.retryItem', { name: item.name })} onClick={() => queue.retry(item.id)}>
+                        <I.refresh />{t('common.retry')}
                       </button>
                     )}
                     {item.status === 'done' && item.projectId && (
-                      <button type="button" className="btn" disabled={opening} aria-label={`審譜 ${item.name}`}
+                      <button type="button" className="btn" disabled={opening} aria-label={t('app.reviewItem', { name: item.name })}
                         onClick={() => void open(item.projectId!)}>
-                        <I.score />審譜
+                        <I.score />{t('app.pageScore')}
                       </button>
                     )}
                   </div>

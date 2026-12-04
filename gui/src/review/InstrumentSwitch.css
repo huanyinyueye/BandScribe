@@ -1,0 +1,16 @@
+/* 換成… dialog (InstrumentSwitch.tsx): instrument families as compact radio lists. */
+.dlg.isw { width: min(640px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; }
+.isw-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px 16px; margin-bottom: 16px; }
+.isw-group h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--on-var); }
+.isw-list { display: flex; flex-direction: column; }
+.isw-item { font: inherit; font-size: 13px; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--on-surface); text-align: left; cursor: pointer; }
+.isw-item:hover:not(:disabled) { background: var(--hover); }
+.isw-item.on { color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.isw-item:disabled { opacity: .45; cursor: default; }
+.isw-dot { width: 14px; height: 14px; flex-shrink: 0; }
+.isw-advanced { display: grid; gap: 8px; padding-top: 12px; margin-bottom: 16px; border-top: 1px solid var(--line); }
+.isw-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.trk-row .trk-switch { position: absolute; right: 8px; top: 4px; color: var(--faint); opacity: 0; transition: opacity .15s; }
+.trk-row:hover .trk-switch, .trk-row .trk-switch:focus-visible { opacity: 1; }
+.trk-row .trk-switch.beside { right: 36px; }

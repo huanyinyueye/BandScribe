@@ -1,0 +1,19 @@
+.proll-wrap { position: relative; flex-shrink: 0; display: flex; flex-direction: column; min-height: 120px; border-top: 1px solid var(--line-2); background: var(--bg); }
+.proll-grip { position: absolute; top: -4px; left: 0; right: 0; height: 8px; z-index: 2; cursor: ns-resize; touch-action: none; }
+.proll-grip::after { content: ''; position: absolute; left: 50%; top: 2px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line-2); opacity: 0; transition: opacity .15s; }
+.proll-wrap:hover .proll-grip::after, .proll-grip:active::after { opacity: 1; }
+.proll { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: crosshair; touch-action: none; user-select: none; outline: none; }
+.proll:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.proll.panning { cursor: grabbing; }
+.proll canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.proll-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: 13px; pointer-events: none; }
+.proll-tools { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12px; min-height: 30px; flex-wrap: wrap; }
+.proll-tools .tbtn.sm { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; }
+.proll-tools .tbtn.sm.on { color: var(--accent); }
+.proll-tools select { font: inherit; font-size: 12px; }
+.proll-field { display: inline-flex; align-items: center; gap: 4px; color: var(--faint); }
+.proll-sep { width: 1px; height: 16px; background: var(--line); }
+.proll-contrast { width: 84px; }
+.proll-note { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.proll-note.bad { color: var(--bad, #c0392b); }
+.proll-tools .spacer { flex: 1; }

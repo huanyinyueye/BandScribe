@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { I } from './icons';
+import { t } from './i18n';
 
 // Our own dialog and notice, in place of window.confirm and the red error bars: a card over a dimmed page,
 // and a dismissible card that floats at the bottom of the page.
@@ -29,7 +30,7 @@ export function askConfirm(options: ConfirmOptions): Promise<boolean> {
   });
 }
 
-function ConfirmDialog({ title, body, confirm, cancel = '取消', danger, icon, onDone }: ConfirmOptions & { onDone: (value: boolean) => void }) {
+function ConfirmDialog({ title, body, confirm, cancel = t('common.cancel'), danger, icon, onDone }: ConfirmOptions & { onDone: (value: boolean) => void }) {
   const primary = useRef<HTMLButtonElement>(null);
   const settled = useRef(false);
   const finish = (value: boolean) => { if (!settled.current) { settled.current = true; onDone(value); } };
@@ -63,7 +64,7 @@ export function Notice({ text, kind = 'error', action, onClose }: {
       <span className="notice-ic">{kind === 'error' ? <I.warn size={20} /> : <I.info size={20} />}</span>
       <span className="notice-text">{text}</span>
       {action && <button type="button" className="btn" onClick={action.run}>{action.icon}{action.label}</button>}
-      {onClose && <button type="button" className="tbtn" onClick={onClose} aria-label="關閉" title="關閉"><I.close size={18} /></button>}
+      {onClose && <button type="button" className="tbtn" onClick={onClose} aria-label={t('common.close')} title={t('common.close')}><I.close size={18} /></button>}
     </div>
   );
 }

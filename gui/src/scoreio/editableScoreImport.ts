@@ -1,5 +1,6 @@
 import type { model } from '@coderline/alphatab';
 import type { BarInfo } from '../shared/api';
+import { t } from '../shared/i18n';
 
 const quarter = 960;
 const quarterFraction = (ticks: number) => `${ticks}/${quarter}`;
@@ -26,7 +27,7 @@ type ImportNote = {
 type ImportTrack = {
   id: string; name: string; kind: 'tab' | 'staff' | 'drums'; family: string; midi_program: number;
   tuning: number[]; grid: [number, number, number][]; notes: ImportNote[];
-  info?: { staff_clef: 'F4' };
+  info?: { staff_clef?: 'F4' | 'C3' | 'C4'; transposition?: number };
 };
 type Candidate =
   | { name: string; track: ImportTrack; remappedBars?: number[]; companionOf?: string }
@@ -83,9 +84,9 @@ function recoverVoiceAssignment(voicesByBar: model.Voice[][]):
     for (const span of spans) {
       active = active.filter((earlier) => earlier.end > span.start);
       if (active.some((earlier) => earlier.voice === span.voice)) {
-        return { reason: `第 ${index + 1} 小節有同一聲部自相重疊的音符` };
+        return { reason: t('scoreio.reasonSelfOverlap', { bar: index + 1 }) };
       }
-      if (active.length === 2) return { reason: `第 ${index + 1} 小節有三個聲部同時發音`, canSplitVoices: true };
+      if (active.length === 2) return { reason: t('scoreio.reasonThreeVoices', { bar: index + 1 }), canSplitVoices: true };
       for (const earlier of active) {
         overlaps.get(span.voice)!.add(earlier.voice);
         overlaps.get(earlier.voice)!.add(span.voice);
@@ -94,7 +95,7 @@ function recoverVoiceAssignment(voicesByBar: model.Voice[][]):
     }
   }
   const assignment = assignTwoVoices(overlaps);
-  if (!assignment) return { reason: '此譜表的聲部無法固定對應到兩個可編輯聲部', canSplitVoices: true };
+  if (!assignment) return { reason: t('scoreio.reasonVoiceMapping'), canSplitVoices: true };
   return {
     assignment,
     remappedBars: voicesByBar.flatMap((voices, index) =>
@@ -114,8 +115,8 @@ function importStaff(
   let remappedBars: number[] | undefined;
   if (unsupportedBar !== -1 || (split && !voiceNumbers)) {
     if (!recover) return [{ name, reason: unsupportedBar !== -1
-      ? `第 ${unsupportedBar + 1} 小節有第 3 或更後面的聲部`
-      : '此譜表的聲部無法固定對應到兩個可編輯聲部' }];
+      ? t('scoreio.reasonThirdVoice', { bar: unsupportedBar + 1 })
+      : t('scoreio.reasonVoiceMapping') }];
     const recovered = recoverVoiceAssignment(voicesByBar);
     if ('reason' in recovered) {
       return splitVoices && recovered.canSplitVoices
@@ -127,6 +128,7 @@ function importStaff(
   }
   return [importVoiceTrack(staff, id, name, bars, voicesByBar, {
     bass: staff.bars[0]?.clef === clef.F4, voiceNumbers, remappedBars,
+    cClef: staff.bars[0]?.clef === clef.C3 ? 'C3' : staff.bars[0]?.clef === clef.C4 ? 'C4' : undefined,
   })];
 }
 
@@ -134,7 +136,7 @@ function importCompanionTracks(
   staff: model.Staff, id: string, name: string, bars: ImportBar[], clef: typeof model.Clef,
   uniqueName: (base: string) => string, voicesByBar: model.Voice[][],
 ): Candidate[] {
-  const labelForClef = new Map([[clef.G2, '高音譜號'], [clef.F4, '低音譜號'], [clef.Neutral, '打擊樂譜號']]);
+  const labelForClef = new Map([[clef.G2, t('scoreio.clefTreble')], [clef.F4, t('scoreio.clefBass')], [clef.Neutral, t('scoreio.clefPercussion')]]);
   const groups = new Map<string, { voice: number; clef: model.Clef; bars: Map<number, model.Voice[]> }>();
   for (const [index, voices] of voicesByBar.entries()) {
     for (const voice of voices) {
@@ -142,13 +144,13 @@ function importCompanionTracks(
       const supported = staff.isPercussion ? bar.clef === clef.Neutral
         : bar.clef === clef.G2 || (staff.tuning.length === 0 && bar.clef === clef.F4);
       if (!supported || bar.clefOttava !== regularOttava) {
-        return [{ name, reason: `第 ${index + 1} 小節的譜號無法在拆軌後完整保留` }];
+        return [{ name, reason: t('scoreio.reasonClefSplit', { bar: index + 1 }) }];
       }
       const crossesTracks = voice.beats.some((beat) => beat.notes.some((note) => {
         const next = note.tieDestination?.beat.voice;
         return next && (next.index !== voice.index || next.bar.staff !== staff || next.bar.clef !== bar.clef);
       }));
-      if (crossesTracks) return [{ name, reason: `第 ${index + 1} 小節的延音線會跨越拆分後的軌道` }];
+      if (crossesTracks) return [{ name, reason: t('scoreio.reasonTieAcross', { bar: index + 1 }) }];
       const key = `${voice.index}-${bar.clef}`;
       let group = groups.get(key);
       if (!group) {
@@ -159,15 +161,15 @@ function importCompanionTracks(
     }
   }
   if (groups.size > maxEditableTracks) {
-    return [{ name, reason: `此譜表需拆成 ${groups.size} 軌，超過專案上限 ${maxEditableTracks} 軌` }];
+    return [{ name, reason: t('scoreio.reasonTooManySplit', { n: groups.size, max: maxEditableTracks }) }];
   }
   const companions: Candidate[] = [];
   for (const [key, group] of [...groups].sort(([, left], [, right]) => left.voice - right.voice)) {
-    const label = uniqueName(`${name}・聲部 ${group.voice + 1}（${labelForClef.get(group.clef)}）`);
+    const label = uniqueName(t('scoreio.voiceTrackName', { name, voice: group.voice + 1, clef: labelForClef.get(group.clef) ?? '' }));
     const track = importVoiceTrack(staff, `${id}-voice-${key}`, label, bars,
       bars.map((_, index) => group.bars.get(index) ?? []),
       { bass: group.clef === clef.F4, voiceNumbers: new Map([[group.voice, 1]]) });
-    if ('reason' in track) return [{ name, reason: `${label}：${track.reason}` }];
+    if ('reason' in track) return [{ name, reason: t('scoreio.trackReason', { name: label, reason: track.reason }) }];
     companions.push({ ...track, companionOf: name });
   }
   return companions;
@@ -175,20 +177,28 @@ function importCompanionTracks(
 
 function importVoiceTrack(
   staff: model.Staff, id: string, name: string, bars: ImportBar[], voicesByBar: model.Voice[][],
-  { bass, voiceNumbers, remappedBars }: { bass: boolean; voiceNumbers?: Map<number, number>; remappedBars?: number[] },
+  { bass, voiceNumbers, remappedBars, cClef }: {
+    bass: boolean; voiceNumbers?: Map<number, number>; remappedBars?: number[]; cClef?: 'C3' | 'C4';
+  },
 ): Candidate {
   const track = staff.track;
   const drums = staff.isPercussion;
   const tuning = drums ? [] : staff.tuning.map((pitch) => pitch + staff.capo - staff.transpositionPitch);
   const tab = tuning.length > 0;
-  if (tuning.length > 12 || !tuning.every(midi)) return { name, reason: '調弦超出編輯器可用範圍' };
+  if (tuning.length > 12 || !tuning.every(midi)) return { name, reason: t('scoreio.reasonTuning') };
   const result: ImportTrack = {
     id, name, kind: drums ? 'drums' : tab ? 'tab' : 'staff',
     family: drums ? 'drums' : tab ? (track.playbackInfo.program >= 32 && track.playbackInfo.program <= 39 ? 'bass' : 'guitar')
       : track.playbackInfo.program < 8 ? 'piano' : track.playbackInfo.program >= 52 && track.playbackInfo.program <= 54 ? 'vocals' : 'other',
     midi_program: drums ? 0 : track.playbackInfo.program, tuning, grid: [], notes: [],
   };
-  if (!drums && !tab && bass) result.info = { staff_clef: 'F4' };
+  if (!drums && !tab && (bass || cClef)) result.info = { staff_clef: bass ? 'F4' : cClef };
+  // A transposing instrument (B♭ clarinet −2, horn −7, contrabass −12) keeps its written pitch on export.
+  // Guitar and bass already read an octave lower by their clef, so their display octave is not kept.
+  const shift = staff.displayTranspositionPitch;
+  if (!drums && !tab && shift && Number.isInteger(shift) && Math.abs(shift) <= 36 && result.family !== 'guitar' && result.family !== 'bass') {
+    result.info = { ...result.info, transposition: shift };
+  }
   const ties = new Map<model.Note, { note: ImportNote; duration: number; end: number }>();
   let barStart = 0;
   for (const [index, bar] of bars.entries()) {
@@ -205,7 +215,7 @@ function importVoiceTrack(
       const voiceNumber = voiceNumbers?.get(voice.index) ?? voice.index + 1;
       let endOfPrevious = 0;
       let grace: model.Beat | undefined;
-      const graceError = { name, reason: `第 ${index + 1} 小節的裝飾音無法完整轉入` };
+      const graceError = { name, reason: t('scoreio.reasonGrace', { bar: index + 1 }) };
       for (const beat of voice.beats) {
         if (!beat.notes.length) {
           if (grace) return graceError;
@@ -219,7 +229,7 @@ function importVoiceTrack(
         const fresh: ImportNote[] = [];
         const start = beat.displayStart, duration = beat.displayDuration, end = start + duration;
         if (!Number.isInteger(start) || !Number.isInteger(duration) || duration <= 0 || start < endOfPrevious || end > barLength) {
-          return { name, reason: `第 ${index + 1} 小節的音符時值無法完整轉入` };
+          return { name, reason: t('scoreio.reasonDuration', { bar: index + 1 }) };
         }
         endOfPrevious = end;
         remember(start);
@@ -230,16 +240,16 @@ function importVoiceTrack(
           const fret = tab ? note.fret : undefined;
           const pitch = note.realValueWithoutHarmonic;
           if (drums && (!note.isPercussion || !midi(pitch))) {
-            return { name, reason: `第 ${index + 1} 小節有無法識別的鼓件` };
+            return { name, reason: t('scoreio.reasonDrum', { bar: index + 1 }) };
           }
           if (!midi(pitch) || (string != null && (!Number.isInteger(string) || !Number.isInteger(fret) || fret! < 0 || fret! > 36))) {
-            return { name, reason: `第 ${index + 1} 小節有無法轉入的音高或指法` };
+            return { name, reason: t('scoreio.reasonPitch', { bar: index + 1 }) };
           }
           if (string != null && tuning[string - 1] + fret! !== pitch) {
-            return { name, reason: `第 ${index + 1} 小節的弦位與音高不符` };
+            return { name, reason: t('scoreio.reasonStringPitch', { bar: index + 1 }) };
           }
           const position = string ?? pitch;
-          if (positions.has(position)) return { name, reason: `第 ${index + 1} 小節同聲部有重疊的音高或弦位` };
+          if (positions.has(position)) return { name, reason: t('scoreio.reasonOverlapPitch', { bar: index + 1 }) };
           positions.add(position);
           const secondsPerTick = 60 / (bar.bpm * quarter);
           const offset = bar.start_time + end * secondsPerTick;
@@ -249,12 +259,12 @@ function importVoiceTrack(
           if (note.accentuated === heavyAccent) flags.push('marcato');
           if (note.isTieDestination) {
             if (flags.length) {
-              return { name, reason: `第 ${index + 1} 小節的延音續接音符上有斷音或重音，無法完整轉入` };
+              return { name, reason: t('scoreio.reasonTieArticulation', { bar: index + 1 }) };
             }
             const tie = note.tieOrigin && ties.get(note.tieOrigin);
             if (!tie || tie.end !== barStart + start || tie.note.pitch !== pitch ||
                 tie.note.voice !== voiceNumber || tie.note.string !== string) {
-              return { name, reason: `第 ${index + 1} 小節有無法接續的延音線` };
+              return { name, reason: t('scoreio.reasonTieBroken', { bar: index + 1 }) };
             }
             tie.duration += duration;
             tie.end = barStart + end;
@@ -301,18 +311,18 @@ function importVoiceTrack(
       }
       // Mixed straight and triplet values in one beat are written exactly instead of on a grid.
       if (![...ticks].every((tick) => tick % exactRhythmTicks === 0)) {
-        return { name, reason: `第 ${index + 1} 小節的節奏超出可編輯格線` };
+        return { name, reason: t('scoreio.reasonRhythm', { bar: index + 1 }) };
       }
     }
     barStart += barLength;
   }
-  return result.notes.length ? { name, track: result, remappedBars } : { name, reason: '沒有可編輯的音符' };
+  return result.notes.length ? { name, track: result, remappedBars } : { name, reason: t('scoreio.reasonNoNotes') };
 }
 
 export function prepareEditableScore(
   score: model.Score, title: string, clef: typeof model.Clef, { recover = false, splitVoices = false } = {},
 ) {
-  if (score.masterBars.length > 2000) return { error: '每個匯入專案最多 2000 小節。' } as const;
+  if (score.masterBars.length > 2000) return { error: t('scoreio.errTooManyBars', { max: 2000 }) } as const;
   let startBeat = 0, startTime = 0, startTick = 0;
   let bpm = score.tempo > 0 && Number.isFinite(score.tempo) ? score.tempo : 120;
   let pickup = false;
@@ -324,7 +334,7 @@ export function prepareEditableScore(
   const meterChanges: MeterChange[] = [];
   for (const master of score.masterBars) {
     if (master.directions?.size) {
-      return { error: `第 ${master.index + 1} 小節有跳轉或結尾記號，無法保留在可編輯專案中。可以繼續預覽原譜，或轉出 Guitar Pro、MIDI。` } as const;
+      return { error: t('scoreio.errJump', { bar: master.index + 1 }) } as const;
     }
     let denominator = master.timeSignatureDenominator;
     let length = master.calculateDuration();
@@ -334,7 +344,7 @@ export function prepareEditableScore(
     }
     let numerator = length * denominator / (quarter * 4);
     if (!meters.includes(denominator) || !Number.isInteger(numerator) || numerator < 1 || numerator > 32) {
-      return { error: `第 ${master.index + 1} 小節的拍號或弱起長度無法轉成可編輯樂譜。` } as const;
+      return { error: t('scoreio.errMeter', { bar: master.index + 1 }) } as const;
     }
     if (recover && !master.isAnacrusis) {
       let requiredLength = length;
@@ -354,7 +364,7 @@ export function prepareEditableScore(
           return meter >= denominator && Number.isInteger(beats) && beats <= 32;
         });
         if (!fittingDenominator) {
-          return { error: `第 ${master.index + 1} 小節超出的時值無法用支援的拍號完整保留。` } as const;
+          return { error: t('scoreio.errOverflow', { bar: master.index + 1 }) } as const;
         }
         length = requiredLength;
         denominator = fittingDenominator;
@@ -371,12 +381,12 @@ export function prepareEditableScore(
       ? { fifths: sourceBar.keySignature, mode: sourceBar.keySignatureType === 1 ? 'minor' : 'major' }
       : lastKey ?? { fifths: 0, mode: 'major' };
     if (!Number.isInteger(barKey.fifths) || Math.abs(barKey.fifths) > 7) {
-      return { error: `第 ${master.index + 1} 小節的調號無法轉成可編輯樂譜。` } as const;
+      return { error: t('scoreio.errKey', { bar: master.index + 1 }) } as const;
     }
     const { isRepeatStart, repeatCount, alternateEndings } = master;
     if (!Number.isSafeInteger(repeatCount) || repeatCount < 0 ||
         !Number.isInteger(alternateEndings) || alternateEndings < 0 || alternateEndings > 0xff) {
-      return { error: `第 ${master.index + 1} 小節的反覆記號或分房無法轉成可編輯樂譜。` } as const;
+      return { error: t('scoreio.errRepeat', { bar: master.index + 1 }) } as const;
     }
     key ??= barKey;
     const keyChanged = lastKey && (lastKey.fifths !== barKey.fifths || lastKey.mode !== barKey.mode);
@@ -401,7 +411,7 @@ export function prepareEditableScore(
   };
   let splitStaves = false;
   const tracks = score.tracks.flatMap((track, index): Candidate[] => {
-    const base = track.name.trim() || `軌道 ${index + 1}`;
+    const base = track.name.trim() || t('scoreio.defaultTrackName', { n: index + 1 });
     const id = `import-${track.index + 1}`;
     if (track.staves.length === 1) {
       return importStaff(track.staves[0], id, uniqueName(base), bars, clef, uniqueName, { recover, splitVoices });
@@ -409,11 +419,11 @@ export function prepareEditableScore(
     if (track.staves.length === 2 && track.staves.every((staff) => !staff.isPercussion && staff.tuning.length === 0)) {
       splitStaves = true;
       return track.staves.flatMap((staff, staffIndex) => importStaff(
-        staff, `${id}-staff-${staffIndex + 1}`, uniqueName(`${base}（${staffIndex === 0 ? '上' : '下'}譜表）`),
+        staff, `${id}-staff-${staffIndex + 1}`, uniqueName(t(staffIndex === 0 ? 'scoreio.upperStaff' : 'scoreio.lowerStaff', { name: base })),
         bars, clef, uniqueName, { split: true, recover, splitVoices },
       ));
     }
-    return [{ name: uniqueName(base), reason: '這種多譜表配置尚無法轉入' }];
+    return [{ name: uniqueName(base), reason: t('scoreio.reasonMultiStaff') }];
   });
   return {
     tracks, bars, pickup, splitStaves, meterChanges,

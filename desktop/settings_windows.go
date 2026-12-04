@@ -11,17 +11,21 @@ import (
 
 type selectOption struct{ value, label string }
 
-var profileOptions = []selectOption{
-	{"lightweight", "輕量（適合 CPU）"},
-	{"balanced", "標準（單一高精度分離模型）"},
-	{"quality", "高精度（雙模型交叉驗證）"},
+func profileOptions() []selectOption {
+	return []selectOption{
+		{"lightweight", tr("desktop.profileLightweight")},
+		{"balanced", tr("desktop.profileBalanced")},
+		{"quality", tr("desktop.profileQuality")},
+	}
 }
 
 // profileChoices are the transcription modes as icons.
-var profileChoices = []iconOption{
-	{"lightweight", "p-light", "輕量：適合 CPU，最快"},
-	{"balanced", "p-balanced", "標準：單一高精度分離模型"},
-	{"quality", "p-quality", "高精度：雙模型交叉驗證，最慢"},
+func profileChoices() []iconOption {
+	return []iconOption{
+		{"lightweight", "p-light", tr("desktop.profileLightweightTip")},
+		{"balanced", "p-balanced", tr("desktop.profileBalancedTip")},
+		{"quality", "p-quality", tr("desktop.profileQualityTip")},
+	}
 }
 
 func init() {
@@ -54,7 +58,7 @@ func choice(c *ui.Context, label, value string, options []selectOption, disabled
 }
 
 func profileSelect(c *ui.Context, value *string, disabled bool, change func()) {
-	choice(c, "轉譜模式", *value, profileOptions, disabled, func(profile string) {
+	choice(c, tr("desktop.mode"), *value, profileOptions(), disabled, func(profile string) {
 		*value = profile
 		change()
 	}).MaxWidth(390)
@@ -70,23 +74,23 @@ func (app *desktopApp) projectSettings(c *ui.Context, disabled bool) {
 	theme := c.Theme()
 	ui.Column(c).Gap(10).Padding(0, 0, 0, 24).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "轉譜模式").TextColor(theme.TextMuted)
-			iconChoice(c, "profile", profileChoices, cfg.Profile, disabled, func(profile string) {
+			ui.Text(c, tr("desktop.mode")).TextColor(theme.TextMuted)
+			iconChoice(c, "profile", profileChoices(), cfg.Profile, disabled, func(profile string) {
 				next := app.info.defaults(profile)
 				next.Title, next.StemOverrides, next.Instruments = cfg.Title, cfg.StemOverrides, cfg.Instruments
 				next.SplitGuitars = cfg.SplitGuitars
 				app.config = next
-			}).Label("轉譜模式")
+			}).Label(tr("desktop.mode"))
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "標題").TextColor(theme.TextMuted)
-			ui.TextInput(c, &cfg.Title).Label("標題").Placeholder("預設為檔名").Width(360).Disabled(disabled)
+			ui.Text(c, tr("desktop.title")).TextColor(theme.TextMuted)
+			ui.TextInput(c, &cfg.Title).Label(tr("desktop.title")).Placeholder(tr("desktop.titlePlaceholder")).Width(360).Disabled(disabled)
 		})
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, fmt.Sprintf("低信心門檻 %.2f", cfg.LowConfidence)).TextColor(theme.TextMuted)
-			ui.Slider(c, &cfg.LowConfidence, 0, 1).Step(.05).Label("低信心門檻").Width(220).Disabled(disabled)
-			hint(c, "低於門檻的音會以「?」與橘色標示。")
-			ui.Checkbox(c, &cfg.Strict, "直接移除低信心音").Disabled(disabled)
+			ui.Text(c, tr("desktop.lowConfidenceValue", "value", fmt.Sprintf("%.2f", cfg.LowConfidence))).TextColor(theme.TextMuted)
+			ui.Slider(c, &cfg.LowConfidence, 0, 1).Step(.05).Label(tr("desktop.lowConfidence")).Width(220).Disabled(disabled)
+			hint(c, tr("desktop.lowConfidenceHint"))
+			ui.Checkbox(c, &cfg.Strict, tr("desktop.strict")).Disabled(disabled)
 		})
 		app.advancedSettings(c, cfg, disabled)
 	})
@@ -103,7 +107,7 @@ func (app *desktopApp) modelName(id string) string {
 	for _, model := range app.info.Models {
 		if model.ID == id {
 			if model.Status == "disabled" {
-				return model.Name + "（實驗性，可能耗時或失敗）"
+				return tr("desktop.experimentalModel", "name", model.Name)
 			}
 			return model.Name
 		}
@@ -113,7 +117,7 @@ func (app *desktopApp) modelName(id string) string {
 
 func (app *desktopApp) advancedSettings(c *ui.Context, cfg *pipeline.Config, disabled bool) {
 	var primary []selectOption
-	secondary := []selectOption{{"", "不使用"}}
+	secondary := []selectOption{{"", tr("desktop.none")}}
 	for _, model := range app.info.Models {
 		if model.Task != "separation" {
 			continue
@@ -124,8 +128,8 @@ func (app *desktopApp) advancedSettings(c *ui.Context, cfg *pipeline.Config, dis
 			secondary = append(secondary, option)
 		}
 	}
-	ui.Text(c, "主分離模型")
-	choice(c, "主分離模型", cfg.Primary, primary, disabled, func(value string) {
+	ui.Text(c, tr("desktop.primaryModel"))
+	choice(c, tr("desktop.primaryModel"), cfg.Primary, primary, disabled, func(value string) {
 		cfg.Primary = value
 		if cfg.Secondary != nil && *cfg.Secondary == value {
 			cfg.Secondary = nil
@@ -135,23 +139,23 @@ func (app *desktopApp) advancedSettings(c *ui.Context, cfg *pipeline.Config, dis
 	if cfg.Secondary != nil {
 		secondaryID = *cfg.Secondary
 	}
-	ui.Text(c, "交叉驗證分離模型（鼓、貝斯、人聲）")
-	choice(c, "交叉驗證分離模型", secondaryID, secondary, disabled, func(value string) {
+	ui.Text(c, tr("desktop.secondaryModelFull"))
+	choice(c, tr("desktop.secondaryModel"), secondaryID, secondary, disabled, func(value string) {
 		cfg.Secondary = nil
 		if value != "" {
 			cfg.Secondary = &value
 		}
 	}).MaxWidth(520)
-	ui.Text(c, "音高轉譜引擎")
+	ui.Text(c, tr("desktop.pitchedEngine"))
 	engines := []selectOption{
-		{"muscriptor_medium,basic_pitch", "MuScriptor ＋ Basic Pitch（交叉驗證）"},
-		{"muscriptor_medium", "只用 MuScriptor"},
-		{"basic_pitch", "只用 Basic Pitch"},
+		{"muscriptor_medium,basic_pitch", tr("desktop.engineBoth")},
+		{"muscriptor_medium", tr("desktop.engineMuScriptor")},
+		{"basic_pitch", tr("desktop.engineBasicPitch")},
 	}
-	choice(c, "音高轉譜引擎", strings.Join(cfg.PitchedBackends, ","), engines, disabled, func(value string) {
+	choice(c, tr("desktop.pitchedEngine"), strings.Join(cfg.PitchedBackends, ","), engines, disabled, func(value string) {
 		cfg.PitchedBackends = strings.Split(value, ",")
 	}).MaxWidth(520)
-	ui.Text(c, "鼓轉譜引擎")
+	ui.Text(c, tr("desktop.drumEngine"))
 	ui.Row(c).Gap(14).Wrap().Children(func() {
 		for _, engine := range []string{"muscriptor_medium", "adtof"} {
 			on := slices.Contains(cfg.DrumBackends, engine)
@@ -162,7 +166,7 @@ func (app *desktopApp) advancedSettings(c *ui.Context, cfg *pipeline.Config, dis
 		}
 	})
 	mix := cfg.MixVote != nil
-	ui.Checkbox(c, &mix, "以原始混音轉譜投票（MuScriptor）").Disabled(disabled).OnChange(func() {
+	ui.Checkbox(c, &mix, tr("desktop.mixVote")).Disabled(disabled).OnChange(func() {
 		cfg.MixVote = nil
 		if mix {
 			model := "muscriptor_medium"
@@ -170,6 +174,6 @@ func (app *desktopApp) advancedSettings(c *ui.Context, cfg *pipeline.Config, dis
 		}
 	})
 	if mix || slices.Contains(cfg.PitchedBackends, "muscriptor_medium") || slices.Contains(cfg.DrumBackends, "muscriptor_medium") {
-		hint(c, "MuScriptor 需要 Hugging Face 模型授權。取不到權重時，轉譜會略過並在結果中註明。")
+		hint(c, tr("desktop.muscriptorSkipHint"))
 	}
 }

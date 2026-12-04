@@ -97,17 +97,12 @@ export const I = {
     </S>
   ),
   drums: (p: P) => <S {...p}><ellipse cx="8" cy="6.5" rx="5.5" ry="2.25" /><path d="M2.5 6.5v4.5c0 1.25 2.46 2.25 5.5 2.25s5.5-1 5.5-2.25V6.5M6 1.75l2 3M12.5 1.5 10 4.5" /></S>,
+  roll: (p: P) => <S {...p}><path d="M2.5 2.75v10.5M2.5 13.25h11" /><rect x="4.5" y="3.5" width="3.5" height="2" rx=".6" /><rect x="7" y="7" width="4" height="2" rx=".6" /><rect x="10" y="10" width="3" height="2" rx=".6" /></S>,
   piano: (p: P) => <S {...p}><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M5.5 3v6M8 3v6M10.5 3v6M5.5 9v4M10.5 9v4" /></S>,
   vocals: (p: P) => <S {...p}><rect x="6" y="2" width="4" height="7.5" rx="2" /><path d="M3.75 8a4.25 4.25 0 0 0 8.5 0M8 12.25V14" /></S>,
   note: (p: P) => <S {...p}><path d="M6.5 12V3.5l6-1.5v8.5" /><ellipse cx="5" cy="12" rx="1.6" ry="1.25" fill="currentColor" stroke="none" /><ellipse cx="11" cy="10.5" rx="1.6" ry="1.25" fill="currentColor" stroke="none" /></S>,
-  logo: (p: P) => (
-    <S {...p}>
-      <path d="M2 4h12M2 8h12M2 12h12" strokeWidth={1.2} />
-      <rect x="4" y="2.25" width="3.5" height="3.5" rx=".6" fill="currentColor" stroke="none" />
-      <rect x="9" y="6.25" width="3.5" height="3.5" rx=".6" fill="currentColor" stroke="none" />
-      <rect x="5.5" y="10.25" width="3.5" height="3.5" rx=".6" fill="currentColor" stroke="none" />
-    </S>
-  ),
+  queue: (p: P) => <S {...p}><path d="M2.5 4h8M2.5 8h8M2.5 12h5M11 10l2.5 2-2.5 2" /></S>,
+  stems: (p: P) => <S {...p}><path d="M2 4.5h12M2 8h12M2 11.5h12" /><path d="M5 3v3M10 6.5v3M7 10v3" /></S>,
 };
 
 // Note-value glyphs for the duration picker: 4 = whole ... 1/8 = thirty-second (quarter notes).

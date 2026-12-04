@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { json, request } from '../shared/api';
 import { I } from '../shared/icons';
+import { t } from '../shared/i18n';
 import { D, PieceGlyph } from './drumIcons';
 import type { ReviewVersion } from './reviewApi';
 import './DrumNoteEditor.css';
@@ -76,8 +77,8 @@ export default function DrumNoteEditor({ projectId, version, trackId, note, sele
 
   useEffect(() => setFrom(undefined), [selection?.first, selection?.last, note?.index]);
 
-  if (loadError) return <div className="drum-editor msg bad" role="alert"><I.error />無法讀取鼓組資料</div>;
-  if (!summary) return <div className="drum-editor dim small" aria-busy="true">讀取鼓組…</div>;
+  if (loadError) return <div className="drum-editor msg bad" role="alert"><I.error />{t('corrections.drumLoadFailed')}</div>;
+  if (!summary) return <div className="drum-editor dim small" aria-busy="true">{t('corrections.drumLoading')}</div>;
 
   const counts = new Map(summary.tracks[0]?.pieces.map((piece) => [piece.id, piece]) ?? []);
   const current = note ? summary.kit.find((piece) => piece.pitch === (aliases[note.pitch] ?? note.pitch)) : undefined;
@@ -94,7 +95,7 @@ export default function DrumNoteEditor({ projectId, version, trackId, note, sele
       onSaved();
     } catch (err) {
       console.error(err);
-      setError(note ? '這個鼓擊無法這樣改，請換一個鼓件或奏法' : '這段小節沒有可替換的鼓擊');
+      setError(t(note ? 'corrections.drumHitFailed' : 'corrections.drumRangeEmpty'));
     } finally {
       setBusy(false);
       onBusy?.(false);
@@ -113,19 +114,23 @@ export default function DrumNoteEditor({ projectId, version, trackId, note, sele
 
   const chokeable = !!current?.choke_id;
   const off = disabled || busy || (!note && !range);
-  const rangeHint = range ? (from ? `把「${summary.kit.find((p) => p.id === from)?.name}」換成…` : '先選要替換的鼓件') : '';
+  const rangeHint = range ? (from ? t('corrections.replaceWith', { name: summary.kit.find((p) => p.id === from)?.name ?? from })
+    : t('corrections.pickDrumToReplace')) : '';
 
   return (
     <div className="drum-editor" aria-busy={busy}>
-      <div className="drum-kit" role="group" aria-label={range ? `第 ${selection!.first + 1}–${selection!.last + 1} 小節替換鼓件` : '鼓件'}>
+      <div className="drum-kit" role="group" aria-label={range ? t('corrections.replaceInBars', { first: selection!.first + 1, last: selection!.last + 1 }) : t('corrections.drumPiece')}>
         {summary.kit.map((piece) => {
           const count = counts.get(piece.id);
-          const usage = count?.hits ? `：全曲 ${count.hits} 下${count.low_confidence ? `，其中 ${count.low_confidence} 下低信心` : ''}` : '';
+          const who = { name: piece.name, limb: t(piece.limb === 'foot' ? 'corrections.foot' : 'corrections.hand') };
+          const title = !count?.hits ? t('corrections.pieceTitle', who)
+            : count.low_confidence ? t('corrections.pieceUsageLow', { ...who, count: count.hits, low: count.low_confidence })
+              : t('corrections.pieceUsage', { ...who, count: count.hits });
           const on = note ? piece.id === current?.id : piece.id === from;
           return (
             <button key={piece.id} type="button" className={`tbtn drum-piece ${on ? 'on' : ''}`} aria-pressed={on}
               disabled={off} onClick={() => pick(piece)}
-              title={`${piece.name}（${piece.limb === 'foot' ? '腳' : '手'}）${usage}`} aria-label={piece.name}>
+              title={title} aria-label={piece.name}>
               <PieceGlyph staffLine={piece.staff_line} notehead={piece.notehead} foot={piece.limb === 'foot'} />
             </button>
           );
@@ -133,16 +138,16 @@ export default function DrumNoteEditor({ projectId, version, trackId, note, sele
       </div>
       {range && <p className="dim small drum-hint"><D.swap />{rangeHint}</p>}
       {note && marks && (
-        <div className="drum-marks" role="group" aria-label="鼓的奏法">
-          <Toggle on={marks.ghost} disabled={off} title="鬼音（輕擊，加括號）" icon={<D.ghost />}
+        <div className="drum-marks" role="group" aria-label={t('corrections.drumArticulations')}>
+          <Toggle on={marks.ghost} disabled={off} title={t('corrections.ghostTip')} icon={<D.ghost />}
             onClick={() => void save(marks.ghost ? { ghost: false } : { ghost: true, accent: '' })} />
-          <Toggle on={marks.accent === 'accent'} disabled={off} title="重音" icon={<D.accent />}
+          <Toggle on={marks.accent === 'accent'} disabled={off} title={t('corrections.accent')} icon={<D.accent />}
             onClick={() => void save(marks.accent === 'accent' ? { accent: '' } : { accent: 'accent', ghost: false })} />
-          <Toggle on={marks.accent === 'marcato'} disabled={off} title="強重音" icon={<D.marcato />}
+          <Toggle on={marks.accent === 'marcato'} disabled={off} title={t('corrections.marcato')} icon={<D.marcato />}
             onClick={() => void save(marks.accent === 'marcato' ? { accent: '' } : { accent: 'marcato', ghost: false })} />
-          <Toggle on={marks.flam} disabled={off} title="Flam（前面加一個裝飾音）" icon={<D.flam />}
+          <Toggle on={marks.flam} disabled={off} title={t('corrections.flamTip')} icon={<D.flam />}
             onClick={() => void save({ flam: !marks.flam })} />
-          <Toggle on={marks.choke} disabled={off || !chokeable} title={chokeable ? '止音（打完立刻抓住鈸）' : '只有碎音鈸、疊音鈸、中國鈸和水鈸可以止音'}
+          <Toggle on={marks.choke} disabled={off || !chokeable} title={t(chokeable ? 'corrections.chokeTip' : 'corrections.chokeUnavailable')}
             icon={<D.choke />} onClick={() => void save({ choke: !marks.choke })} />
         </div>
       )}

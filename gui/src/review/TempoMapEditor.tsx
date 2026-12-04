@@ -6,6 +6,8 @@ import { tempoMapApi } from './tempoMapApi';
 import type { BarRange, SectionSuggestion, TempoMapEdit, TempoMapOperation, TempoMapResult } from './tempoMapApi';
 import './TempoMapEditor.css';
 import { Hint } from '../shared/Hint';
+import { t } from '../shared/i18n';
+import type { Key } from '../shared/i18n';
 
 type Props = {
   projectId: string;
@@ -31,18 +33,18 @@ type Draft = Partial<{
   subdivisions: string;
 }>;
 
-const operationLabels: Record<TempoMapOperation, string> = {
-  'set-tempo': '設定固定速度',
-  'set-meter': '設定拍號',
-  'merge-bars': '合併小節',
-  'split-bar': '拆分小節',
-  'insert-bars': '插入小節',
-  'delete-bars': '刪除小節',
-  'set-section': '標記段落',
-  'set-repeat': '設定反覆與房次',
-  'paste-bars': '貼上小節',
-  'clear-bars': '清空小節',
-  'set-tuplet': '設定連音',
+const operationLabels: Record<TempoMapOperation, Key> = {
+  'set-tempo': 'editors.tempoOpSetTempo',
+  'set-meter': 'editors.tempoOpSetMeter',
+  'merge-bars': 'editors.tempoOpMerge',
+  'split-bar': 'editors.tempoOpSplit',
+  'insert-bars': 'editors.tempoOpInsert',
+  'delete-bars': 'editors.tempoOpDelete',
+  'set-section': 'editors.tempoOpSection',
+  'set-repeat': 'editors.tempoOpRepeat',
+  'paste-bars': 'editors.tempoOpPaste',
+  'clear-bars': 'editors.tempoOpClear',
+  'set-tuplet': 'editors.tempoOpTuplet',
 };
 
 const meterDenominators = [1, 2, 4, 8, 16, 32];
@@ -61,7 +63,7 @@ export default function TempoMapEditor({ projectId, version, bars, trackId, sele
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const taps = useRef<number[]>([]);
-  const sectionRequest = useRef<AbortController>();
+  const sectionRequest = useRef<AbortController | undefined>(undefined);
 
   const versionKey = `${projectId}/${version.score_hash}/${version.revision}`;
   const selectionFirst = selection?.first;
@@ -198,7 +200,7 @@ export default function TempoMapEditor({ projectId, version, bars, trackId, sele
       const tempo = 60_000 * (length - 1) / (now - taps.current[0]);
       changeDraft({ bpm: String(Math.round(tempo * 10) / 10) });
     } else {
-      setMessage('再按一下以計算速度。');
+      setMessage(t('editors.tempoTapAgain'));
     }
   }
 
@@ -217,7 +219,7 @@ export default function TempoMapEditor({ projectId, version, bars, trackId, sele
       const result = await tempoMapApi.sections(projectId, controller.signal);
       if (!controller.signal.aborted) setSuggestions({ key: versionKey, entries: result.suggestions ?? [] });
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : '無法取得段落建議。');
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : t('editors.tempoSectionsFailed'));
     } finally {
       setBusy(undefined);
     }
@@ -240,7 +242,7 @@ export default function TempoMapEditor({ projectId, version, bars, trackId, sele
         await tempoMapApi.edit(projectId, version, edit, false);
       }
       setPreview(undefined);
-      setMessage(kind === 'undo' ? '已撤銷上次修訂。' : '已套用到修訂譜。');
+      setMessage(t(kind === 'undo' ? 'editors.tempoUndone' : 'editors.appliedToRevision'));
       await onChanged();
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 409) {
@@ -248,11 +250,11 @@ export default function TempoMapEditor({ projectId, version, bars, trackId, sele
         try {
           await onChanged();
         } catch (refreshFailure) {
-          setError(refreshFailure instanceof Error ? refreshFailure.message : '無法重新載入修訂譜。');
+          setError(refreshFailure instanceof Error ? refreshFailure.message : t('editors.tempoReloadFailed'));
           return;
         }
       }
-      setError(failure instanceof Error ? failure.message : '無法更新小節。');
+      setError(failure instanceof Error ? failure.message : t('editors.tempoUpdateFailed'));
     } finally {
       setBusy(undefined);
       onBusy?.(false);
@@ -260,87 +262,87 @@ export default function TempoMapEditor({ projectId, version, bars, trackId, sele
   }
 
   const sectionOptions = suggestions?.key === versionKey ? suggestions.entries : undefined;
-  const operationHint = operation === 'split-bar' && first !== last ? '選取一個小節後再拆分。'
-    : operation === 'merge-bars' && first === last ? '至少選取兩個相鄰小節。'
-    : operation === 'delete-bars' && validRange && !edit ? '譜面須保留至少一個小節。'
-    : operation === 'paste-bars' && !source ? '先複製要貼上的小節。'
-    : operation === 'paste-bars' && validRange && !edit ? '從目的小節起算，剩餘的小節數不足。'
-    : operation === 'set-tuplet' && !trackId ? '先在譜面選擇軌道。' : '';
+  const operationHint: Key | '' = operation === 'split-bar' && first !== last ? 'editors.tempoSplitOne'
+    : operation === 'merge-bars' && first === last ? 'editors.tempoMergeTwo'
+    : operation === 'delete-bars' && validRange && !edit ? 'editors.tempoKeepOne'
+    : operation === 'paste-bars' && !source ? 'editors.tempoCopyFirst'
+    : operation === 'paste-bars' && validRange && !edit ? 'editors.tempoPasteNoRoom'
+    : operation === 'set-tuplet' && !trackId ? 'editors.tempoPickTrack' : '';
 
   return (
     <details className="tempo-map-editor">
-      <summary>小節與速度</summary>
-      <section className="al tempo-map-fields" aria-label="小節與速度">
-        <label className="review-field">小節編輯方式
+      <summary>{t('editors.tempoTitle')}</summary>
+      <section className="al tempo-map-fields" aria-label={t('editors.tempoTitle')}>
+        <label className="review-field">{t('editors.tempoOperation')}
           <select value={operation} disabled={locked} onChange={(event) => {
             setOperation(event.target.value as TempoMapOperation);
             resetFeedback();
           }}>
             {(Object.keys(operationLabels) as TempoMapOperation[]).map((name) => (
-              <option key={name} value={name}>{operationLabels[name]}</option>
+              <option key={name} value={name}>{t(operationLabels[name])}</option>
             ))}
           </select>
         </label>
         <div className="review-range">
           <label className="review-field">
-            {insertion ? '插入於第幾小節前' : pasting ? '目的小節' : '起始小節'}
+            {t(insertion ? 'editors.tempoInsertBefore' : pasting ? 'editors.tempoTargetBar' : 'editors.firstBar')}
             <input type="number" min={1} max={barCount + Number(insertion)} value={firstText} disabled={locked}
               onChange={(event) => changeRange({ first: event.target.value, last: insertion || pasting
                 || firstText === lastText ? event.target.value : lastText })} />
           </label>
-          {!insertion && !pasting && <label className="review-field">結束小節
+          {!insertion && !pasting && <label className="review-field">{t('editors.lastBar')}
             <input type="number" min={1} max={barCount} value={lastText} disabled={locked}
               onChange={(event) => changeRange({ first: firstText, last: event.target.value })} />
           </label>}
         </div>
-        {insertion && <Hint text={`輸入 ${barCount + 1} 可追加到曲末。`} />}
+        {insertion && <Hint text={t('editors.tempoAppendHint', { n: barCount + 1 })} />}
         {!insertion && !pasting && <div className="review-actions">
-          <button type="button" className="btn" disabled={locked || !validRange} onClick={copyBars}>複製選取小節</button>
+          <button type="button" className="btn" disabled={locked || !validRange} onClick={copyBars}>{t('editors.tempoCopy')}</button>
         </div>}
         {operation === 'set-tempo' && <div className="review-range">
-          <label className="review-field">速度（BPM）
+          <label className="review-field">{t('editors.tempoBpm')}
             <input type="number" min={20} max={400} step="any" value={bpm} disabled={locked}
               onChange={(event) => changeDraft({ bpm: event.target.value })} />
           </label>
-          <button type="button" className="btn" disabled={locked} onClick={tapTempo}>點按速度</button>
+          <button type="button" className="btn" disabled={locked} onClick={tapTempo}>{t('editors.tempoTap')}</button>
         </div>}
         {(insertion || operation === 'set-meter') && <div className="review-range">
-          <label className="review-field">拍數
+          <label className="review-field">{t('editors.tempoBeats')}
             <input type="number" min={1} max={32} value={numerator} disabled={locked}
               onChange={(event) => changeDraft({ numerator: event.target.value })} />
           </label>
-          <label className="review-field">一拍的音符
+          <label className="review-field">{t('editors.tempoBeatUnit')}
             <select value={denominator} disabled={locked} onChange={(event) => changeDraft({ denominator: event.target.value })}>
               {meterDenominators.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
         </div>}
-        {insertion && <label className="review-field">插入小節數
+        {insertion && <label className="review-field">{t('editors.tempoInsertCount')}
           <input type="number" min={1} max={128} value={insertCount} disabled={locked}
             onChange={(event) => changeDraft({ insertCount: event.target.value })} />
         </label>}
-        {operation === 'split-bar' && <label className="review-field">在第幾拍後拆分
+        {operation === 'split-bar' && <label className="review-field">{t('editors.tempoSplitAfter')}
           <input type="number" min={1} max={Math.max(1, (bar?.numerator ?? 1) - 1)} value={splitBeat} disabled={locked}
             onChange={(event) => changeDraft({ splitBeat: event.target.value })} />
         </label>}
         {operation === 'set-section' && <>
-          <label className="review-field">段落名稱
-            <input type="text" value={section} disabled={locked} placeholder="前奏、主歌、副歌"
+          <label className="review-field">{t('editors.tempoSectionName')}
+            <input type="text" value={section} disabled={locked} placeholder={t('editors.tempoSectionPlaceholder')}
               onChange={(event) => changeDraft({ section: event.target.value })} />
           </label>
           <div className="review-actions">
             <button type="button" className="btn" disabled={locked} onClick={() => void loadSuggestions()}>
-              {busy === 'sections' ? '尋找段落中…' : '取得段落建議'}
+              {t(busy === 'sections' ? 'editors.tempoFindingSections' : 'editors.tempoSuggestSections')}
             </button>
           </div>
-          {sectionOptions?.length === 0 && <p className="al-state" role="status">目前沒有段落建議。</p>}
+          {sectionOptions?.length === 0 && <p className="al-state" role="status">{t('editors.tempoNoSuggestions')}</p>}
           {!!sectionOptions?.length && <ul className="tempo-map-suggestions">
             {sectionOptions.map((entry) => <li key={`${entry.bar}/${entry.name}`}>
               <button type="button" className="btn" disabled={locked || !inRange(entry.bar, 0, barCount - 1)}
                 onClick={() => {
                   changeRange({ first: String(entry.bar + 1), last: String(entry.bar + 1) });
                   changeDraft({ section: entry.name });
-                }}>第 {entry.bar + 1} 小節・{entry.name}（{Math.round(entry.confidence * 100)}%）</button>
+                }}>{t('editors.tempoSuggestion', { bar: entry.bar + 1, name: entry.name, pct: Math.round(entry.confidence * 100) })}</button>
             </li>)}
           </ul>}
         </>}
@@ -348,9 +350,9 @@ export default function TempoMapEditor({ projectId, version, bars, trackId, sele
           <label className="tempo-map-checkbox">
             <input type="checkbox" checked={repeatStart} disabled={locked}
               onChange={(event) => changeDraft({ repeatStart: event.target.checked })} />
-            選區開頭加上反覆起點
+            {t('editors.tempoRepeatStart')}
           </label>
-          <label className="review-field">選區結尾的反覆次數（0 為清除）
+          <label className="review-field">{t('editors.tempoRepeatCount')}
             <input type="number" min={0} value={repeatCount} disabled={locked}
               onChange={(event) => changeDraft({ repeatCount: event.target.value })} />
           </label>
@@ -360,45 +362,48 @@ export default function TempoMapEditor({ projectId, version, bars, trackId, sele
               return <label className="tempo-map-checkbox" key={ending}>
                 <input type="checkbox" checked={(endings & mask) !== 0} disabled={locked}
                   onChange={(event) => changeDraft({ endings: event.target.checked ? endings | mask : endings & ~mask })} />
-                第 {ending} 房
+                {t('editors.tempoEnding', { n: ending })}
               </label>;
             })}
           </div>
         </>}
         {pasting && source && <p className="al-state">
-          來源是第 {describeRange(source)} 小節。貼上會覆寫目的小節。
+          {t('editors.tempoPasteSource', { range: describeRange(source) })}
         </p>}
-        {operation === 'set-tuplet' && <label className="review-field">目前軌道的連音
+        {operation === 'set-tuplet' && <label className="review-field">{t('editors.tempoTuplet')}
           <select value={subdivisions} disabled={locked} onChange={(event) => changeDraft({ subdivisions: event.target.value })}>
-            <option value="3">三連音</option>
-            <option value="6">六連音</option>
-            <option value="0">恢復直拍</option>
+            <option value="3">{t('editors.tempoTriplet')}</option>
+            <option value="6">{t('editors.tempoSextuplet')}</option>
+            <option value="0">{t('editors.tempoStraight')}</option>
           </select>
         </label>}
-        {operationHint && <p className="al-state">{operationHint}</p>}
+        {operationHint && <p className="al-state">{t(operationHint)}</p>}
         <div className="review-actions">
           <button type="button" className="btn primary" disabled={locked || !edit} onClick={() => void run('preview')}>
-            {busy === 'preview' ? '計算中…' : '預覽小節變更'}
+            {t(busy === 'preview' ? 'editors.computing' : 'editors.tempoPreview')}
           </button>
           {(version.can_undo ?? version.revision > 0) && <button type="button" className="btn" disabled={locked} onClick={() => void run('undo')}>
-            撤銷上次修訂
+            {t('editors.tempoUndo')}
           </button>}
         </div>
-        {result && <div className="al" aria-label="小節變更預覽">
+        {result && <div className="al" aria-label={t('editors.tempoPreviewAria')}>
           <p className="al-state" role="status">{!hasChanges
-            ? '這次操作沒有變更。'
-            : `${operationLabels[operation]}會變更 ${affectedBars.length} 個小節${affectedTracks.length
-              ? `，涉及 ${affectedTracks.length} 條軌道` : ''}。`}</p>
+            ? t('editors.tempoNoChange')
+            : affectedTracks.length
+              ? t('editors.tempoChangesTracks', { op: t(operationLabels[operation]), count: affectedBars.length, tracks: affectedTracks.length })
+              : t('editors.tempoChanges', { op: t(operationLabels[operation]), count: affectedBars.length })}</p>
           {!!affectedBars.length && <p className="al-state tempo-map-affected">
-            小節 {affectedBars.slice(0, 24).map((index) => index + 1).join('、')}{affectedBars.length > 24 && '…'}
+            {t('editors.tempoAffected', {
+              list: affectedBars.slice(0, 24).map((index) => index + 1).join(t('editors.listSep')) + (affectedBars.length > 24 ? '…' : ''),
+            })}
           </p>}
-          {nextBarCount !== barCount && <p className="al-state">全曲由 {barCount} 小節改為 {nextBarCount} 小節。</p>}
+          {nextBarCount !== barCount && <p className="al-state">{t('editors.tempoBarCount', { from: barCount, to: nextBarCount })}</p>}
           {notesChanged !== 0 && <p className="al-state">
-            {notesChanged > 0 ? '增加' : '減少'} {Math.abs(notesChanged)} 個音符。
+            {t(notesChanged > 0 ? 'editors.tempoNotesAdded' : 'editors.tempoNotesRemoved', { count: Math.abs(notesChanged) })}
           </p>}
           <div className="review-actions">
             <button type="button" className="btn primary" disabled={locked || !hasChanges}
-              onClick={() => void run('apply')}>套用小節變更</button>
+              onClick={() => void run('apply')}>{t('editors.tempoApply')}</button>
           </div>
         </div>}
         {error && <p className="msg bad" role="alert">{error}</p>}

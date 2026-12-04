@@ -4,7 +4,6 @@ import (
 	"bandscribe/internal/gui"
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -69,6 +68,10 @@ type desktopApp struct {
 	checks        *systemChecks
 	checksLoading bool
 	checksError   string
+	// 設定's long lists start folded.
+	showChecks, showLicenses bool
+	// 匯出: the chosen format and where the last export went.
+	exportFormat, exported string
 
 	panel        *mygo.WebView
 	panelLoading bool
@@ -128,6 +131,7 @@ func (app *desktopApp) initialize() {
 			app.api, app.info = api, info
 			app.queueProfile, app.modelProfile = info.DefaultProfile, info.DefaultProfile
 			app.loadRecent()
+			app.askContributionConsent()
 		})
 		if !adopted && api != nil {
 			api.close()
@@ -186,8 +190,8 @@ func (app *desktopApp) chooseAudio(batch bool) {
 	}
 	app.picking = true
 	app.background(func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: app.window, Title: "選取音檔", Multiple: batch,
-			Filters: []mygo.FileFilter{{Name: "音訊", Extensions: []string{"mp3", "wav", "flac"}}}})
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: app.window, Title: tr("desktop.chooseAudio"), Multiple: batch,
+			Filters: []mygo.FileFilter{{Name: tr("desktop.audioFilter"), Extensions: []string{"mp3", "wav", "flac"}}}})
 		app.update(func() {
 			app.picking = false
 			if err != nil {
@@ -241,7 +245,7 @@ func (app *desktopApp) acceptAudio(paths []string, batch bool) {
 		}
 		if len(scores) > 0 {
 			if err := app.api.uploadReference(app.ctx, meta.ID, scores[0]); err != nil {
-				return nil, fmt.Errorf("音檔已匯入，但參考譜無法附加：%w", err)
+				return nil, trWrap(err, "desktop.referenceAttachFailed")
 			}
 		}
 		return app.api.project(app.ctx, meta.ID)
@@ -257,7 +261,7 @@ func (app *desktopApp) acceptAudio(paths []string, batch bool) {
 	})
 }
 
-var scoreExtensions = append([]string{"pdf", "atex", "alphatex"}, referenceExtensions...)
+var scoreExtensions = append([]string{"pdf", "atex", "alphatex", "mid", "midi"}, referenceExtensions...)
 
 // openScore picks a Guitar Pro, MusicXML, alphaTex or PDF file and opens it
 // for review without a recording, like opening a file in Guitar Pro.
@@ -267,8 +271,8 @@ func (app *desktopApp) openScore() {
 	}
 	app.picking = true
 	app.background(func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: app.window, Title: "開啟樂譜",
-			Filters: []mygo.FileFilter{{Name: "樂譜", Extensions: scoreExtensions}}})
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: app.window, Title: tr("desktop.openScore"),
+			Filters: []mygo.FileFilter{{Name: tr("desktop.scoreFilter"), Extensions: scoreExtensions}}})
 		app.update(func() {
 			app.picking = false
 			if err != nil {
@@ -297,8 +301,8 @@ func (app *desktopApp) chooseReference() {
 	}
 	app.picking = true
 	app.background(func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: app.window, Title: "選取參考譜",
-			Filters: []mygo.FileFilter{{Name: "Guitar Pro、MusicXML", Extensions: referenceExtensions}}})
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: app.window, Title: tr("desktop.chooseReference"),
+			Filters: []mygo.FileFilter{{Name: tr("desktop.referenceFilter"), Extensions: referenceExtensions}}})
 		app.update(func() {
 			app.picking = false
 			if err != nil {
@@ -424,7 +428,7 @@ func (app *desktopApp) launch(stemsOnly bool) {
 		panel = app.panel
 	}
 	desktopTask(app, func() (*desktopJob, error) {
-		if !stemsOnly && !app.confirmDraft(panel, "重新轉譜", id) {
+		if !stemsOnly && !app.confirmDraft(panel, "rerun", id) {
 			return nil, nil
 		}
 		project, err := app.api.project(app.ctx, id)
@@ -484,7 +488,7 @@ func (app *desktopApp) setJob(initial *desktopJob) {
 					return
 				}
 				if err != nil {
-					app.fail(fmt.Errorf("無法讀取轉譜進度：%w", err))
+					app.fail(trWrap(err, "desktop.jobProgressFailed"))
 					return
 				}
 				app.job = job
@@ -574,7 +578,7 @@ func (app *desktopApp) saveExport(source string) {
 	desktopTask(app, func() (string, error) {
 		name := gui.ExportFilename(title, filepath.Base(source))
 		extension := strings.TrimPrefix(filepath.Ext(name), ".")
-		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: app.window, Title: "儲存 " + name, DefaultPath: name,
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: app.window, Title: tr("desktop.saveFile", "name", name), DefaultPath: name,
 			Filters: []mygo.FileFilter{{Name: extension, Extensions: []string{extension}}}})
 		if err != nil || path == "" {
 			return "", err

@@ -7,7 +7,7 @@
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "bandscribe-contributions" }],
   // Shared corrections index. `npx wrangler d1 create bandscribe-shared` prints the id to put here,
   // then `npx wrangler d1 migrations apply bandscribe-shared --remote` creates the tables.
-  "d1_databases": [{ "binding": "DB", "database_name": "bandscribe-shared", "database_id": "00000000-0000-0000-0000-000000000000",
+  "d1_databases": [{ "binding": "DB", "database_name": "bandscribe-shared", "database_id": "cbeae18c-7985-4ba4-b52a-b5f2f33eecee",
     "migrations_dir": "migrations" }],
   // Per-IP: 20 requests a minute (periods can only be 10 or 60 seconds).
   "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }],

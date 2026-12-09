@@ -150,7 +150,15 @@ Escape 或關閉視窗什麼都不存，下次再問。
 
 原生殼沒有測 Escape（自動化送 Escape 時視窗關閉、不作答，與之前相同）；原生對話框沒有「按 Esc 下次再問」那一行說明。
 
-## 部署步驟（尚未執行，等 Kidney 決定）
+## 部署（2026-12-10 已執行）
+
+- D1 `bandscribe-shared`（APAC，id `cbeae18c-7985-4ba4-b52a-b5f2f33eecee`）已建立，`0001_shared.sql` 已套用到遠端。
+- Worker `bandscribe-contrib` 已部署，版本 `cfb9cb5c-65a9-4040-9b86-0f99b0a0413a`，綁定 DB、BUCKET、LIMITER、KEY_IDS。
+- 在正式網址跑 `server-check`（原檔 + MP3 128k，`SHARED_CHECK_PAUSE=3100ms`）：輸出與本機替身、`wrangler dev` 逐行相同
+  （BER 0.011、時間差 −0.0001 s、2 人計數、3 人檢舉後隱藏、刪除、400／401）。
+- 清掉測試資料：D1 刪除測試歌曲的 `songs`、`song_keys`，以及 `reports`；R2 刪除 `s/<測試歌曲>/fingerprint`（兩個測試 owner 的片段由 server-check 自己透過 DELETE API 刪除）。清完後五張表都是 0 筆。
+
+## 部署步驟（之後重新部署用）
 
 ```
 cd tools/contrib/worker
@@ -164,8 +172,7 @@ npx wrangler deploy
 （設 `SHARED_CHECK_PAUSE=3100ms`），再用 `wrangler d1 execute bandscribe-shared --remote --command "DELETE FROM …"` 清掉測試資料、
 `wrangler r2 object delete` 刪掉 `s/<song>/…`。封鎖某人：`INSERT INTO blocked (owner, reason, created) VALUES ('<owner>', '…', date('now'))`。
 
-在部署之前，App 預設的 `shared.BaseURL` 指向尚不存在的 `/v1/shared` 路由：同意共享後查詢會得到 404（審譜顯示錯誤訊息，不影響其他功能），
-上傳失敗會退避重試。
+
 
 ## 沒有驗證到的
 
@@ -175,7 +182,7 @@ npx wrangler deploy
   以自動化按 Escape 關掉原生共享對話框時，視窗關閉但沒有記錄答案（下次啟動再問，不會變成同意）；資料貢獻的原生對話框是同一套程式。
 - 原生殼實跑時視窗出現在實際桌面上。前兩次啟動在沒有任何自動化指令時，兩個問題在 3 秒內都被答成「同意」；之後完全不操作、觀察 15 秒則一直維持未回答。判斷是桌面上的實際點擊，不是程式自己同意，但沒有辦法完全排除。
 - 「轉譜完成時查詢」靠背景 worker（每 5 分鐘），不是轉譜流程本身觸發；這次轉完剛好被 worker 立刻掃到。
-- Worker 只在 `wrangler dev`（本機 D1／R2 模擬）跑過，沒有部署。D1 的 `reports` 查詢結果只看到「3 人後隱藏」生效，沒有逐列印出。
+- Worker 已部署，正式網址只跑過 `server-check`，還沒有用真的 App 對正式網址跑一次兩台安裝的流程。D1 的 `reports` 查詢結果只看到「3 人後隱藏」生效，沒有逐列印出。
 - 英文介面只通過 `node tools/i18n/check.mjs`（鍵與佔位符一致、英文無 CJK），沒有截圖。
 - 只測了一首歌（Neo-Aspect）與兩種失真（MP3、開頭延遲）；更大的時間伸縮、不同母帶版本、現場版沒有測。
 

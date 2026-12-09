@@ -2,7 +2,8 @@
 //
 //	contrib keygen <private-key-file>          new X25519 pair; prints the public key, writes the private one
 //	contrib open <private-key-file> <bundle>   decrypt a .bsc envelope and print its JSON
-//	contrib serve <private-key-file> <addr> <dir>  local stand-in for the R2 worker (tools/contrib/worker)
+//	contrib serve <private-key-file> <addr> <dir>  local stand-in for the R2 worker (tools/contrib/worker),
+//	                                               shared corrections (/v1/shared) included
 //	contrib open-dir <private-key-file> <dir> <out>  decrypt a folder pulled from R2 (<dir>/c/<owner>/<id>.bsc)
 package main
 
@@ -150,7 +151,8 @@ func serve(key, addr, dir string) {
 	}
 	http.HandleFunc("DELETE /v1/contributions/{id}", remove)
 	http.HandleFunc("DELETE /v1/contributions", remove)
-	log.Printf("contribution stub on http://%s/v1/contributions, storing in %s", addr, dir)
+	registerShared(dir)
+	log.Printf("contribution stub on http://%s/v1/contributions and /v1/shared, storing in %s", addr, dir)
 	check(http.ListenAndServe(addr, nil))
 }
 

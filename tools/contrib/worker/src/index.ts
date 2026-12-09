@@ -4,11 +4,16 @@
 //
 // Object key: c/<owner>/<contribution_id>.bsc, owner = sha256(install secret).
 // The same song from the same install overwrites its previous revision.
+//
+// /v1/shared/* (src/shared.ts) is the other path: plain-JSON shared
+// corrections under s/ in the same bucket, indexed in D1.
 import { Hono, type Context } from 'hono';
+import { shared } from './shared';
 
 type Env = {
   Bindings: {
     BUCKET: R2Bucket;
+    DB: D1Database; // shared corrections index (migrations/)
     LIMITER: RateLimit;
     KEY_IDS: string; // comma-separated key ids this server accepts
   };
@@ -63,6 +68,8 @@ app.delete('/v1/contributions', async (c) => {
   } while (cursor);
   return c.body(null, 204);
 });
+
+app.route('/v1/shared', shared);
 
 app.notFound((c) => c.json({ detail: 'not found' }, 404));
 

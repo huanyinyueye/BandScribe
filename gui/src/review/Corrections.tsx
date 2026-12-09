@@ -7,6 +7,7 @@ import type { ChordNote, ChordSuggestion } from './chordSuggestions';
 import { DotGlyph, I, NoteGlyph, TripletGlyph } from '../shared/icons';
 import { t } from '../shared/i18n';
 import type { Key } from '../shared/i18n';
+import { SharedOptions, type SharedFixes } from './SharedFixes';
 import './Corrections.css';
 
 // All positions and durations are integer ticks, 960 per quarter note, relative to the bar start.
@@ -107,7 +108,7 @@ const VW = 340, GUT = 26, PADR = 8, TOP = 20, SP = 20;
 const innerW = VW - GUT - PADR;
 
 export function CorrectionPanel({ projectId, active, guitars: tracks, trackId, setTrackId, bar, setBar, bars,
-  playheadBar, focus, onListen, onDirty, onSaved, cacheEpoch, history, flush }: {
+  playheadBar, focus, onListen, onDirty, onSaved, cacheEpoch, history, flush, shared, onSharedApplied }: {
   projectId: string; active: boolean; guitars: ScoreSummary['tracks'];
   trackId: string | null; setTrackId: (id: string) => void; bar: number; setBar: (b: number) => void;
   bars: BarInfo[]; playheadBar: number | null; focus: EditorFocus | null;
@@ -117,6 +118,9 @@ export function CorrectionPanel({ projectId, active, guitars: tracks, trackId, s
   flush?: MutableRefObject<(() => Promise<boolean>) | null>;
   // Ctrl+Z / Ctrl+Y walk the unsaved draft first; they report false when there is nothing left to walk here.
   history?: MutableRefObject<{ undo: () => boolean; redo: () => boolean } | null>;
+  // Other people's corrections of the same recording (internal/shared); absent for imported scores.
+  shared?: SharedFixes;
+  onSharedApplied?: (bars: number) => void;
 }) {
   const [cache, setCache] = useState<Record<string, CorrectionBar>>({});
   const [edits, setEdits] = useState<Record<string, BarEdit>>({});
@@ -796,6 +800,12 @@ export function CorrectionPanel({ projectId, active, guitars: tracks, trackId, s
             {firstProblem && <button className="btn" disabled={saving || loading} onClick={revertBar}><I.undo />{t('corrections.revertBar')}</button>}
           </div>
         </>
+      )}
+
+      {shared && (
+        <SharedOptions shared={shared} track={trackId} bar={bar} barLength={len / TPQ}
+          version={data ? { score_hash: data.score_hash, revision: data.revision } : null}
+          blocked={saving || loading || dirtyKeys.length > 0} onApplied={(count) => onSharedApplied?.(count)} />
       )}
 
       {others.length > 0 && (

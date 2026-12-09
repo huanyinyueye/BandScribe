@@ -14,6 +14,7 @@ import zhCorrections from '../../../internal/i18n/locales/zh-TW/corrections.json
 import zhPlayalong from '../../../internal/i18n/locales/zh-TW/playalong.json';
 import zhArrange from '../../../internal/i18n/locales/zh-TW/arrange.json';
 import zhChords from '../../../internal/i18n/locales/zh-TW/chords.json';
+import zhCommunity from '../../../internal/i18n/locales/zh-TW/community.json';
 import enCommon from '../../../internal/i18n/locales/en/common.json';
 import enApp from '../../../internal/i18n/locales/en/app.json';
 import enReview from '../../../internal/i18n/locales/en/review.json';
@@ -26,18 +27,19 @@ import enCorrections from '../../../internal/i18n/locales/en/corrections.json';
 import enPlayalong from '../../../internal/i18n/locales/en/playalong.json';
 import enArrange from '../../../internal/i18n/locales/en/arrange.json';
 import enChords from '../../../internal/i18n/locales/en/chords.json';
+import enCommunity from '../../../internal/i18n/locales/en/community.json';
 
 const zh = {
   common: zhCommon, app: zhApp, review: zhReview, editors: zhEditors,
   scoreio: zhScoreio, export: zhExport, shared: zhShared, timeline: zhTimeline, corrections: zhCorrections, playalong: zhPlayalong,
-  arrange: zhArrange, chords: zhChords,
+  arrange: zhArrange, chords: zhChords, community: zhCommunity,
 };
 type Dict = typeof zh;
 // English must have the same namespaces; a key missing there falls back to 繁中 (the CJK scan catches it).
 const en: { [N in keyof Dict]: Partial<Record<keyof Dict[N], string>> } = {
   common: enCommon, app: enApp, review: enReview, editors: enEditors,
   scoreio: enScoreio, export: enExport, shared: enShared, timeline: enTimeline, corrections: enCorrections, playalong: enPlayalong,
-  arrange: enArrange, chords: enChords,
+  arrange: enArrange, chords: enChords, community: enCommunity,
 };
 
 export type Key = { [N in keyof Dict]: `${N & string}.${keyof Dict[N] & string}` }[keyof Dict];

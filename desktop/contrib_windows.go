@@ -40,10 +40,11 @@ var contribUI struct {
 }
 
 // askContributionConsent asks once on launch while the answer is unset (or
-// the consent text changed). 不同意 is the Escape choice.
+// the consent text changed), then asks about shared corrections. 不同意 is the Escape choice.
 func (app *desktopApp) askContributionConsent() {
 	api := app.api
 	app.background(func() {
+		defer app.askSharedConsent() // the sharing question comes after this one
 		status, err := apiJSON[contribStatus](app.ctx, api, http.MethodGet, "/api/contribution", nil)
 		if err != nil || !status.Ask {
 			return

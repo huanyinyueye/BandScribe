@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../shared/i18n';
 import { I } from '../shared/icons';
+import { CONSENT_ANSWERED } from '../review/sharedApi';
 import { contribApi, type ContributionStatus } from './contributionApi';
 import './contribution.css';
 
@@ -33,6 +34,7 @@ export function ConsentDialog() {
     setError('');
     try {
       setStatus(await contribApi.consent(granted));
+      window.dispatchEvent(new Event(CONSENT_ANSWERED)); // the sharing question comes next
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t('export.contribSaveFailed'));
     } finally {

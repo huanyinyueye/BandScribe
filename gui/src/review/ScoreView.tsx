@@ -3,6 +3,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { Alignment, AlignmentAnchor, api, BarInfo, Envelope, Project, Waveform } from '../shared/api';
 import { familyLabel, fmtTime } from '../shared/display';
 import { CorrectionPanel, EditorFocus } from './Corrections';
+import { SharedBarMarks, useSharedFixes } from './SharedFixes';
 import { PageLoading } from '../app/Loading';
 import { ShapeLoader } from '../shared/Loader';
 import { SongContribution } from '../export/SongContribution';
@@ -444,6 +445,7 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
   const editorTrack = reviewTracks.some((track) => track.id === corrTrack) ? corrTrack
     : shownTrack?.id ?? reviewTracks[0]?.id ?? null;
   const editTrack = review?.tracks.find((track) => track.id === editorTrack);
+  const shared = useSharedFixes(pid, `${project.score_version ?? ''}|${review?.revision ?? 0}`, !scoreOnly);
 
   const map = useMemo(() => (base && view !== 'ref' ? buildMap(base, offset, anchors) : null), [base, offset, anchors, view]);
   const mapRef = useRef(map);
@@ -1889,6 +1891,8 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
             onKeyDown={(e) => { if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown'].includes(e.key)) onManualScroll(); }}
             onPointerDown={(e) => { if (e.clientX - e.currentTarget.getBoundingClientRect().left > e.currentTarget.clientWidth) onManualScroll(); }}>
             <div className="page" ref={host} />
+            {!scoreOnly && view !== 'ref' && <SharedBarMarks api={atRef.current} ready={ready} host={host.current} view={shared.view}
+              onOpen={(bar, track) => { setCorrTrack(track); setCorrBar(bar); setPanel('edit'); }} />}
           </div>
           {followPaused && playing && (
             <button className="follow-resume" onClick={resumeFollow} title={t('review.resumeFollowTip')}>
@@ -1915,7 +1919,9 @@ export function ScorePage({ project, active, onUnsavedChange, onAttachReference,
               trackId={editorTrack} setTrackId={setCorrTrack} bar={corrBar} setBar={setCorrBar}
               bars={bars} playheadBar={scoreReady ? barIdx : null} focus={focus}
               onListen={listenBar} onDirty={setCorrDirty} onSaved={() => void refreshEditedScore()}
-              history={correctionHistory} flush={correctionFlush} />
+              history={correctionHistory} flush={correctionFlush}
+              shared={scoreOnly ? undefined : shared}
+              onSharedApplied={(count) => { notify(t('community.appliedBars', { count })); void refreshEditedScore(undefined, true); }} />
           </div>
           <div className="insp-body" hidden={panel !== 'region'}>
             <div className="al">

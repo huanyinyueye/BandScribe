@@ -398,5 +398,10 @@
   "profileNameLightweight": "Lightweight",
   "profileNameBalanced": "Standard",
   "profileNameQuality": "High accuracy",
-  "referenceFilter": "Guitar Pro, MusicXML"
+  "referenceFilter": "Guitar Pro, MusicXML",
+  "sharedConsentBody": "When on, the bars you corrected (notes and techniques only) are shared in plain form with people who transcribe the same recording, and you can see their corrections in the review and decide whether to apply them.\n\nTo recognise the same song, the app sends an audio fingerprint (Chromaprint) of the mix, from which the server could look up the title. The recording, stems, title, file names, folders and lyrics are never sent. This switch is separate from model contributions; turn it off or ask the server to delete everything any time in Settings → Shared corrections.",
+  "sharedLoadFailed": "Could not load shared corrections: {error}",
+  "sharedRow": "{title} · {segments} bars · {state}",
+  "sharedDeleteAllBody": "The server is asked to delete every correction you shared, and these songs are no longer shared.",
+  "sharedPanelHint": "Other people's corrections are listed while editing a bar in the review, where you can preview, apply or report them."
 }

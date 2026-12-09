@@ -18,6 +18,7 @@ import { LanguagePicker } from '../shared/LanguagePicker';
 import { Key, t, tn, useLang } from '../shared/i18n';
 import { ConsentDialog } from '../export/ContributionConsent';
 import { ContributionSettings } from '../export/ContributionSettings';
+import { ShareConsentDialog, SharedSettings } from '../review/SharedConsent';
 
 const ScorePage = lazy(() => import('../review/ScoreView').then(({ ScorePage }) => ({ default: ScorePage })));
 
@@ -176,6 +177,7 @@ export function App() {
   return (
     <div className="app">
       <ConsentDialog />
+      <ShareConsentDialog />
       <header className="topbar">
         <button className="brand" onClick={() => setPage('import')} title={t('app.homeTip', { version: info?.version ?? '' })}>
           <img src="/logo.png" alt="" width={28} height={28} />BandScribe
@@ -775,6 +777,7 @@ function AboutPage({ info }: { info: Info }) {
         <p className="note"><I.lock size={14} />{t('app.nonCommercialNote')}</p>
       </section>
       <ContributionSettings />
+      <SharedSettings />
       {advanced && <section className="sec">
         <div className="sec-h"><I.cpu /><span className="sec-t">{t('app.modelsLicenses')}</span></div>
         <table className="tbl">

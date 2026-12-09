@@ -392,5 +392,10 @@
   "profileNameLightweight": "輕量",
   "profileNameBalanced": "標準",
   "profileNameQuality": "高精度",
-  "referenceFilter": "Guitar Pro、MusicXML"
+  "referenceFilter": "Guitar Pro、MusicXML",
+  "sharedConsentBody": "開啟後，你改過的小節（只有音符和技巧）會以明文分享給轉同一份錄音的人，你也能在審譜看到他們的改法並自己決定要不要套用。\n\n為了認出同一首歌，App 會送出混音的音訊指紋（Chromaprint），伺服器可以用它查出歌名。不會送出錄音、分軌、歌名、檔名、資料夾或歌詞。和「資料貢獻」是兩個開關，隨時可在「設定 → 共享修正」關閉或請伺服器刪除。",
+  "sharedLoadFailed": "無法讀取共享修正設定：{error}",
+  "sharedRow": "{title} · {segments} 小節 · {state}",
+  "sharedDeleteAllBody": "會請伺服器刪除你分享過的所有修正，這些歌之後也不再共享。",
+  "sharedPanelHint": "其他人的改法在審譜編輯小節時列出，可以預覽、套用或檢舉。"
 }

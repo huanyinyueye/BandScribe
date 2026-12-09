@@ -801,7 +801,6 @@ html.theming, html.theming * { transition: background-color .36s ease, color .36
 }
 .engine-progress { display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
 
-
 /* Review page save state in the status bar (review-ux). */
 .statusbar .save-state { display: inline-flex; align-items: center; gap: 5px; }
 .statusbar .save-state .dot { margin: 0; align-self: center; }

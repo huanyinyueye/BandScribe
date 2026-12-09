@@ -26,22 +26,22 @@ export function ReviewTrackForm({ review, disabled, submit }: {
         setTuning('');
       }).catch(() => undefined);
     }}>
-      <label className="review-field">樂器
+      <label className="review-field">{t('review.instrument')}
         <select value={instrument} disabled={disabled} onChange={(event) => { setInstrument(event.target.value); setTuning(''); }}>
-          <option value="">選擇樂器</option>
+          <option value="">{t('review.chooseInstrument')}</option>
           {review.instruments.map((entry) => <option key={entry.id} value={entry.id}>{instrumentName(entry)}</option>)}
         </select>
       </label>
-      <label className="review-field">軌道名稱
+      <label className="review-field">{t('review.trackName')}
         <input value={name} maxLength={60} placeholder={selected && instrumentName(selected)} disabled={disabled} onChange={(event) => setName(event.target.value)} />
       </label>
-      {!!tunings.length && <label className="review-field">調弦
+      {!!tunings.length && <label className="review-field">{t('review.tuning')}
         <select value={tuning} disabled={disabled} onChange={(event) => setTuning(event.target.value)}>
-          <option value="">使用預設調弦</option>
+          <option value="">{t('review.defaultTuning')}</option>
           {tunings.map((entry) => <option key={entry.key} value={entry.key}>{entry.name}</option>)}
         </select>
       </label>}
-      <button className="btn" disabled={!selected || disabled}>新增樂器軌</button>
+      <button className="btn" disabled={!selected || disabled}>{t('review.addInstrumentTrack')}</button>
     </form>
   );
 }

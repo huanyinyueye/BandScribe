@@ -34,7 +34,9 @@
 
 ## projects
 
-專案資料夾的位置與桌面版相同：`--dir`，否則 `BANDSCRIBE_PROJECTS`，否則 `%USERPROFILE%\.cache\bandscribe\projects`。
+專案資料夾的位置與桌面版相同：`--dir`，否則 `BANDSCRIBE_PROJECTS`，否則 `%LOCALAPPDATA%\BandScribe\projects`。
+
+`bandscribe-cli uninstall [--yes]` 列出並刪除 BandScribe 在這台電腦上的資料（`%LOCALAPPDATA%\BandScribe`、舊版留在 `%APPDATA%` 和 `.cache` 的資料、暫存檔），程式資料夾裡的 `Uninstall.cmd` 就是呼叫它。匯出的樂譜和在設定自選的模型資料夾不會刪。
 
 ### `projects list [--dir <資料夾>]`
 

@@ -17,7 +17,7 @@ jobs finish.
 
 Settings and available model IDs come from `bandscribe/models/defaults.yaml`
 and `bandscribe/models/registry.yaml`. Models run through audio.cpp or
-ONNX Runtime. The model cache defaults to `~/.cache/bandscribe/models`.
+ONNX Runtime. The model cache defaults to `%LOCALAPPDATA%\BandScribe\models`.
 `BANDSCRIBE_MODEL_CACHE` overrides it.
 
 The output directory contains:
@@ -58,7 +58,9 @@ exports/<title>.gp  .gp5  .mid  .musicxml
 inside the MyGo/WebView2 process. Closing the window stops the server and
 cancels queued and running jobs. `POST /api/shutdown` returns HTTP 403.
 
-Projects default to `~/.cache/bandscribe/projects`. `BANDSCRIBE_PROJECTS`
+Projects default to `%LOCALAPPDATA%\BandScribe\projects`. Everything the
+app writes for a user lives in `%LOCALAPPDATA%\BandScribe` (`internal/appdata`); data
+older releases left in `%APPDATA%` and `~/.cache/bandscribe` moves there on start. `BANDSCRIBE_PROJECTS`
 overrides that directory. Endpoint shapes are defined in `gui/src/shared/api.ts`.
 
 `POST /api/projects/{project}/run` queues a job on a single worker and saves the

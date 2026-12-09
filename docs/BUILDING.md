@@ -62,9 +62,20 @@ To package existing GUI and native binaries, run:
 powershell -ExecutionPolicy Bypass -File .\scripts\package_app.ps1
 ```
 
-The script requires 7-Zip. It stages the desktop, CLI, GUI, FFmpeg, native
-libraries, model structures and conversion plans under `.cache/pkg/BandScribe/`.
-It creates `BandScribe.7z` and reports byte counts in `size.json`.
+The script requires 7-Zip and Inno Setup 6.5+ (`winget install JRSoftware.InnoSetup`).
+It stages the desktop, CLI, GUI, FFmpeg, native libraries, model structures and
+conversion plans under `.cache/pkg/<flavor>/BandScribe/`, then
+`scripts/package_archive.ps1` writes, next to it:
+
+- `BandScribe-<version>-windows-x64-<flavor>-setup.exe`, the per-user installer
+  (`scripts/installer/BandScribe.iss`: no administrator prompt, Start menu entry,
+  privacy page, optional opt-out of data contribution, an uninstaller that asks
+  whether to remove `%LOCALAPPDATA%\BandScribe` too);
+- `BandScribe-<version>-windows-x64-<flavor>.7z`, the portable folder with `Uninstall.cmd`;
+- `SHA256SUMS.txt` (`scripts/release_checksums.ps1`; rerun it after signing) and `size.json`.
+
+The version comes from `internal/pipeline/runtime_windows.go`. Everything the app
+writes for a user is under `%LOCALAPPDATA%\BandScribe` (`internal/appdata`).
 Pass `-Runtime` when packaging a runtime built into a custom directory,
 including `.cache/audiocpp-release-runtime/` for a release rebuild.
 
@@ -78,33 +89,57 @@ go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico desktop/BandScribe.ico -o
 
 ## GitHub Releases
 
-Build the Windows x64 CUDA archive locally with warm native build caches. Run
-the build from a clean commit, push that commit, and verify the archive from a
-fresh extraction before publishing. The build prints the elapsed time for each
-component and for the full package.
+Run **Build Windows CUDA** manually from the repository's default branch. It
+builds the GPU installer and 7z, attests their build provenance (`gh attestation
+verify <file> --repo OWNER/BandScribe`), writes `SHA256SUMS.txt` and uploads the
+three as a workflow artifact. When the pinned CUDA toolkit, audio.cpp build
+script and patches are unchanged, Actions reuses the staged audio.cpp runtime.
+On a cache miss with inputs matching the v0.2.0 runtime, Actions verifies the
+published archive's SHA-256 and extracts the runtime. Other cache misses
+download the pinned CUDA archives and rebuild audio.cpp. Select `rebuild_cuda`
+to compile audio.cpp from source for any inputs. Model weights download on
+first use.
+
+Publish the files from that artifact, so the release carries the attested
+build. Use a new tag that matches the app version:
 
 ```powershell
-pwsh -File .\scripts\build_windows.ps1 -InstallGui
-$asset = '.cache/pkg/BandScribe-windows-x64-cuda.7z'
-Move-Item -LiteralPath .cache/pkg/BandScribe.7z -Destination $asset -Force
+$tag = 'v0.5.0'
+gh release create $tag BandScribe-*-setup.exe BandScribe-*.7z SHA256SUMS.txt --repo OWNER/BandScribe --target (git rev-parse HEAD) --generate-notes
 ```
 
-Use a new tag that matches the app version and upload the verified 7z directly
-to GitHub Releases. Set `OWNER` to the repository owner.
+A CPU package built locally (`package_app.ps1 -Flavor cpu`) can be added to the
+same release; append its lines to `SHA256SUMS.txt` (it has no provenance attestation).
 
-```powershell
-$tag = 'v0.1.0'
-gh release create $tag $asset --repo OWNER/BandScribe --target (git rev-parse HEAD) --generate-notes
-```
+### Code signing (SignPath Foundation)
 
-Run **Build Windows CUDA** manually from the repository's default branch to
-build and upload the 7z as a workflow artifact. When the pinned CUDA toolkit,
-audio.cpp build script and patches are unchanged, Actions reuses the staged
-audio.cpp runtime. On a cache miss with inputs matching the v0.2.0 runtime,
-Actions verifies the published archive's SHA-256 and extracts the runtime.
-Other cache misses download the pinned CUDA archives and rebuild audio.cpp.
-Select `rebuild_cuda` to compile audio.cpp from source for any inputs. Model
-weights download on first use.
+The workflow signs the installer once the repository has the variable
+`SIGNPATH_ORGANIZATION_ID` and the secret `SIGNPATH_API_TOKEN`; until then it
+publishes it unsigned. To set it up:
+
+1. Apply at <https://signpath.org/apply> with this repository. The README's
+   "Code signing policy" section and `docs/PRIVACY.md` are what SignPath checks;
+   once approved, change that section to "Free code signing provided by
+   SignPath.io, certificate by SignPath Foundation".
+2. In SignPath, link the predefined trusted build system *GitHub.com* to a project
+   with the slug `BandScribe`, a signing policy `release-signing` (manual approval)
+   and an artifact configuration `installer`:
+
+   ```xml
+   <?xml version="1.0" encoding="utf-8"?>
+   <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+     <pe-file product-name="BandScribe" product-version="${version}">
+       <authenticode-sign/>
+     </pe-file>
+   </artifact-configuration>
+   ```
+
+   The installer's version resource carries `ProductName=BandScribe` and the app
+   version (`VersionInfo*` in `BandScribe.iss`). The program files inside are not
+   signed yet: SignPath requires the same metadata on every signed binary, and the
+   Go executables have no version resource.
+3. Add the variable and the secret under the repository's Settings → Secrets and
+   variables → Actions, and install the SignPath GitHub App on the repository.
 
 ## macOS port
 

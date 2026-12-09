@@ -2,8 +2,8 @@
 
 這份文件描述目前開發版。從 GitHub 下載既有發行版時，請以該版的功能說明為準。
 
-1. 從 [GitHub Releases](https://github.com/huanyinyueye/BandScribe/releases) 下載 `BandScribe-windows-x64-cuda.7z`，將整包解壓縮到同一個資料夾。
-2. 在 Windows 11 x64 上，從解壓後的資料夾雙擊 `BandScribe.exe`。可以直接匯入音檔或打開模型頁。樂譜匯入、預覽與審譜則需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)，缺少時頁面會提供下載入口。有相容的 NVIDIA 驅動程式時可使用 CUDA 加速，否則可用 CPU。
+1. 從 [GitHub Releases](https://github.com/huanyinyueye/BandScribe/releases) 下載安裝程式 `BandScribe-<版本>-windows-x64-gpu-setup.exe`（有 NVIDIA 顯示卡）或 `…-cpu-setup.exe`，執行後照畫面安裝，不需要管理員權限。想免安裝可以下載同名的 `.7z` 可攜版，解壓縮後是一個 `BandScribe` 資料夾。
+2. 在 Windows 11 x64 上，從開始功能表開啟 BandScribe（可攜版就雙擊資料夾裡的 `BandScribe.exe`）。可以直接匯入音檔或打開模型頁。樂譜匯入、預覽與審譜則需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)，缺少時頁面會提供下載入口。有相容的 NVIDIA 驅動程式時可使用 CUDA 加速，否則可用 CPU。
 3. 在「音檔轉譜」匯入 MP3、WAV 或 FLAC，按「開始轉譜」。第一次請保持網路連線，BandScribe 會自動下載及放好模型。想先準備，可到「音訊模型」按「下載並安裝基本模型」。
 4. 只有 CPU 時預設用「輕量」，有可用的 CUDA 顯示卡時預設用「標準」。多首錄音可選「批次轉譜」一起加入，切到其他頁面仍會繼續處理。再次加入同一音檔會沿用既有結果和校對進度。
 5. 完成後按「開始審譜」，或到「匯出」下載 Guitar Pro `.gp`／`.gp5`、MIDI、MusicXML。
@@ -28,9 +28,15 @@ PDF 可直接預覽。若要從 PDF 取得可編輯樂譜，請另行安裝 Audi
 
 ## 模型放在哪裡
 
-「音訊模型」會顯示實際路徑，也可以直接開啟資料夾。預設在 `%USERPROFILE%\.cache\bandscribe\models`。模型由程式放到正確位置，基本模型免註冊。若下載中斷，回到模型頁可再試，已下載完成的模型會保留。模型頁會顯示剩餘下載量，請另外為分軌和輸出預留空間。
+「音訊模型」會顯示實際路徑，也可以直接開啟資料夾。預設在 `%LOCALAPPDATA%\BandScribe\models`。不用的模型可以在「音訊模型」逐一刪除，之後要用再下載。模型由程式放到正確位置，基本模型免註冊。若下載中斷，回到模型頁可再試，已下載完成的模型會保留。模型頁會顯示剩餘下載量，請另外為分軌和輸出預留空間。
 
 MuScriptor 是選用模型。想用時請先在 [Hugging Face](https://huggingface.co/MuScriptor/muscriptor-medium) 申請存取，設定讀取權杖後回「音訊模型」下載。程式讀取 `HF_TOKEN` 環境變數或 Hugging Face 權杖檔，預設為 `%USERPROFILE%\.cache\huggingface\token`。沒有授權也可用基本模型完成轉譜。
+
+## 資料放在哪裡、怎麼移除
+
+BandScribe 的模型、專案、設定和記錄都放在 `%LOCALAPPDATA%\BandScribe`。「設定」的儲存位置會顯示各自佔用的空間；「清除暫存」會刪掉轉譜中斷時留下的暫存檔，不影響模型和專案，「管理模型」可以逐一刪除模型。
+
+要移除 BandScribe，到 Windows「設定 → 應用程式 → 已安裝的應用程式」解除安裝，它會問你要不要一起刪掉模型、專案和設定。可攜版則執行資料夾裡的 `Uninstall.cmd`：它會先列出要刪除的資料，確認後關閉 BandScribe，刪掉 `%LOCALAPPDATA%\BandScribe` 和程式資料夾。匯出的樂譜（預設在「文件」的 `BandScribe` 資料夾）和你在設定自選的模型資料夾會保留。安裝程式只建立開始功能表捷徑（桌面捷徑可選）和「已安裝的應用程式」裡的一筆；可攜版不寫登錄檔，也不建立捷徑。
 
 ## 使用須知
 

@@ -10,6 +10,9 @@ on:
 
 permissions:
   contents: read
+  actions: read # SignPath reads the unsigned artifact
+  id-token: write # build provenance
+  attestations: write
 
 concurrency:
   group: windows-cuda-${{ github.ref }}-${{ inputs.rebuild_cuda && 'source' || 'package' }}
@@ -17,7 +20,7 @@ concurrency:
 
 jobs:
   windows:
-    name: Build Windows x64 CUDA 7z
+    name: Build Windows x64 CUDA installer and 7z
     runs-on: windows-2022
     timeout-minutes: 120
     env:
@@ -61,6 +64,9 @@ jobs:
         timeout-minutes: 30
         shell: pwsh
         run: .\.github\scripts\setup_cuda.ps1 -Out "$env:RUNNER_TEMP\cuda-13.1.1"
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco upgrade innosetup -y --no-progress
       - name: Build and package Windows app
         shell: pwsh
         env:
@@ -77,11 +83,51 @@ jobs:
             $options.PrebuiltRuntime = "$env:GITHUB_WORKSPACE\.cache\audiocpp-release-runtime"
           }
           .\scripts\build_windows.ps1 @options
-      - uses: actions/upload-artifact@v7.0.2
+      # Signing waits for the SignPath setup in docs/BUILDING.md (variables
+      # SIGNPATH_ORGANIZATION_ID, secret SIGNPATH_API_TOKEN); without it the
+      # installer ships unsigned and SmartScreen warns on first run.
+      - name: Upload the unsigned installer for signing
+        id: unsigned-installer
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: actions/upload-artifact@v7.0.2
         with:
-          path: release/BandScribe.7z
+          path: release/gpu/BandScribe-*-setup.exe
           if-no-files-found: error
           archive: false
+      - name: Sign the installer
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: BandScribe
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          skip-decompress: true
+          output-artifact-directory: release/signed
+      - name: Use the signed installer
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem release/signed -Filter 'BandScribe-*-setup.exe'
+          if (!$signed) { throw 'SignPath returned no installer' }
+          Move-Item -LiteralPath $signed.FullName -Destination release/gpu -Force
+          ./scripts/release_checksums.ps1 -Dir release/gpu
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release/gpu/BandScribe-*-setup.exe
+            release/gpu/BandScribe-*.7z
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: BandScribe-windows-x64-gpu
+          path: |
+            release/gpu/BandScribe-*-setup.exe
+            release/gpu/BandScribe-*.7z
+            release/gpu/SHA256SUMS.txt
+          if-no-files-found: error
           overwrite: true
       - uses: actions/cache/save@v6.1.0
         if: >-

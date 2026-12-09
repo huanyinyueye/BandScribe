@@ -1,0 +1,12 @@
+﻿BandScribe privacy
+
+BandScribe transcribes on your computer. Recordings, stems, scores and settings stay on this computer, and no account is needed.
+
+When it goes online:
+- Downloading models and components: on the first transcription, or from the Audio models page, models download from where they are published (Hugging Face, GitHub and the like); with an NVIDIA graphics card, the cuBLAS component downloads from NVIDIA. These are plain download requests.
+- Links and searches you start, such as searching Mutopia for scores or opening a help page.
+- Data contribution (optional): BandScribe asks on first launch and sends nothing before you agree. If you agree, it sends only the bars you corrected: the notes the model wrote, your corrected notes, a coarse spectrogram of that bar's stem (it cannot be turned back into audio), the instrument and tuning, and the app and model versions. They are encrypted on this computer and only the BandScribe maintainers can open them. Recordings, stems, song titles, file names, folders, lyrics, accounts and computer names are never sent. You can turn it off, exclude songs, see what was shared or ask for deletion in Settings > Data contribution at any time.
+
+To stay out, tick "Do not take part in data contribution" on the next page and BandScribe will not ask on first launch.
+
+Full text: https://github.com/huanyinyueye/BandScribe/blob/master/docs/PRIVACY.md

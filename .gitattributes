@@ -1,2 +1,3 @@
 bandscribe/models/**/*.copy.json text eol=lf
 bandscribe/models/onnx/*.onnx binary
+desktop/Uninstall.cmd text eol=crlf

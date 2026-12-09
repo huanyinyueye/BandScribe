@@ -1,4 +1,5 @@
-# Stages and compresses a Windows release.
+# Stages a Windows release in <Out>\<flavor>\BandScribe, then package_archive.ps1 makes
+# the portable 7z, the installer and SHA256SUMS.txt from it.
 #   gpu: CUDA audio.cpp (native/audiocpp/build.ps1 -Flavor gpu); cuBLAS downloads on first GPU use.
 #   cpu: CPU-only audio.cpp (native/audiocpp/build.ps1 -Flavor cpu).
 # Both need gui/dist (npm run build) and the small FFmpeg (native/ffmpeg/build.ps1).
@@ -16,7 +17,6 @@ $Root = (Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
 if (!$Runtime) {
     $Runtime = "$Root\.cache\audiocpp-runtime" + $(if ($Flavor -eq "cpu") { "-cpu" } else { "" })
 }
-$limit = if ($Flavor -eq "cpu") { 100000000 } else { 300000000 }
 $Out = [IO.Path]::GetFullPath((Join-Path $Out $Flavor))
 $Stage = Join-Path $Out "BandScribe"
 $Runtime = [IO.Path]::GetFullPath($Runtime)
@@ -78,6 +78,7 @@ foreach ($name in "msvcp140.dll", "vcomp140.dll", "vcruntime140.dll", "vcruntime
 }
 Copy-Item -LiteralPath "$Root\LICENSE" -Destination "$Stage\LICENSE"
 Copy-Item -LiteralPath "$Root\docs\QUICKSTART.md" -Destination "$Stage\QUICKSTART.txt"
+Copy-Item -LiteralPath "$Root\desktop\Uninstall.cmd" -Destination "$Stage\Uninstall.cmd"
 $AlphaTabVersion = (Get-Content -Raw -LiteralPath "$AlphaTab\package.json" | ConvertFrom-Json).version
 Copy-Item -LiteralPath "$AlphaTab\LICENSE" -Destination "$Stage\licenses\alphaTab-LICENSE.txt"
 Copy-Item -LiteralPath "$AlphaTab\LICENSE.header" -Destination "$Stage\licenses\alphaTab-LICENSE.header.txt"
@@ -126,19 +127,4 @@ try {
 }
 Write-Host ("Built Go executables in {0:F1}s" -f $timer.Elapsed.TotalSeconds)
 
-$archive = Join-Path $Out "BandScribe-windows-x64-$Flavor.7z"
-$partial = Join-Path $Out "BandScribe.partial.7z"
-if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial }
-$timer.Restart()
-& $SevenZip a -t7z -mx=9 -mmt=on $partial "$Stage\*" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "7-Zip failed ($LASTEXITCODE)" }
-Write-Host ("Compressed release archive in {0:F1}s" -f $timer.Elapsed.TotalSeconds)
-$archiveBytes = (Get-Item -LiteralPath $partial).Length
-if ($archiveBytes -ge $limit) { throw "Archive is $archiveBytes bytes (limit for ${Flavor}: $limit)" }
-Move-Item -LiteralPath $partial -Destination $archive -Force
-[ordered]@{
-    flavor = $Flavor
-    staged_bytes = (Get-ChildItem -LiteralPath $Stage -Recurse -File | Measure-Object Length -Sum).Sum
-    archive_7z_bytes = $archiveBytes
-    archive_7z_mb = [math]::Round($archiveBytes / 1000000, 1)
-} | ConvertTo-Json | Tee-Object (Join-Path $Out "size.json")
+& "$PSScriptRoot\package_archive.ps1" -Flavor $Flavor -Out (Split-Path -Parent $Out) -SevenZip $SevenZip

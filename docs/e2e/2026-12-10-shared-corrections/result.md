@@ -21,7 +21,7 @@
 | 安裝密鑰 | 共享修正有自己的 install secret（`%LOCALAPPDATA%\BandScribe\shared\state.json`），與資料貢獻的不同 | 兩條路的 owner 無法互相串連 |
 | 查詢頻率 | 開審譜時最多一天一次；未認出的歌一天查一次；「重新查詢」立刻再認一次 | 計畫「每天最多一次，除非手動」 |
 | 「轉譜完成時查詢」 | 背景 worker 每 5 分鐘掃一次，還沒有 `community/segments.json` 的專案就查一次 | 不必改轉譜工作流程；轉完最多 5 分鐘內就有結果，打開審譜則立即查 |
-| 首次啟動 | 資料貢獻的問題先問，答完才問共享修正（WebView 用事件串接，原生殼在同一個背景工作裡依序問） | 兩個對話框不會疊在一起 |
+| 首次啟動 | 一個對話框、兩個預設打勾的項目（見下方「同意流程改版」）；共享修正另外保留一個只在審譜按「開啟共享修正」時出現的單項對話框 | 2026-12-10 使用者修改 Q7 |
 | 環境變數 | `BANDSCRIBE_SHARED_DIR`（狀態資料夾）、`BANDSCRIBE_SHARED_URL`（只允許 https 或本機 http） | 與資料貢獻相同的做法，E2E 用兩組獨立資料夾 |
 
 ## 階段 1：指紋與對齊（Neo-Aspect 整首 307.9 s）
@@ -100,7 +100,7 @@ bad bearer: server answered 401: {"detail":"missing or malformed bearer"}
 
 | 步驟 | 結果 | 證據 |
 |---|---|---|
-| A 全新設定檔開啟 | 先問資料貢獻；按「不同意」後才出現共享修正的問題 | `01-share-consent-after-contrib.jpg` |
+| A 全新設定檔開啟（改版前的兩段式流程） | 先問資料貢獻；按「不同意」後才出現共享修正的問題 | `01-share-consent-after-contrib.jpg` |
 | A 同意共享修正 | `consent=granted`、`share_consent_version=1`，與資料貢獻（declined）分開 | API |
 | B 全新設定檔：資料貢獻「不同意」、共享修正按 Escape | 兩者都是 `declined`（預設不分享） | API |
 | A 轉譜完成 | 背景 worker 在轉完後立刻查了一次（替身 `POST /v1/shared/lookup`），還沒有這首歌 | stub log 01:22:35 |
@@ -118,7 +118,7 @@ bad bearer: server answered 401: {"detail":"missing or malformed bearer"}
 | 整批套用不算票 | B 再次自動上傳：只上傳第 9 小節；第三方看第 13 小節仍是 ×1 | 指令輸出 |
 | A 在「設定 → 共享修正」刪除全部 | 替身 `DELETE /v1/shared` 204；A 的片段檔刪除；這首歌設為不共享 | stub log 01:26:09 |
 | A 刪除後 B 重新查詢 | A 的 3 段都不見了，只剩 C 的一段；C 也刪除後 B 看到 0 段 | API |
-| 原生殼首次啟動（scratchpad 的 `LOCALAPPDATA`） | 資料貢獻按「不同意」後出現共享修正對話框（人形圖示、繁中說明） | `07-native-share-consent.png` |
+| 原生殼首次啟動（改版前，scratchpad 的 `LOCALAPPDATA`） | 資料貢獻按「不同意」後出現共享修正對話框（人形圖示、繁中說明） | `07-native-share-consent.png` |
 | 原生「設定 → 共享修正」 | 開關、說明；打開後寫入 `granted` | `08-native-settings.png` |
 
 截圖用的狀態：A 刪除後又取消排除、重新上傳一次，讓 B 的畫面上有圖示。
@@ -126,6 +126,29 @@ bad bearer: server answered 401: {"detail":"missing or malformed bearer"}
 實跑中發現並修掉：
 - 「重新查詢」沒有重新認歌：還沒認出的歌一天只查一次，連手動也被擋住。改成手動重新查詢時立即再認一次。
 - 改法預覽的音符條被等比縮放置中，沒有填滿寬度（`preserveAspectRatio="none"`）。
+
+## 同意流程改版（2026-12-10，取代原本的 Q7）
+
+使用者決定：不要跳兩次同意。啟動時只出現一個對話框，兩個勾選項目「資料貢獻（給模型訓練）」和「共享修正」預設都打勾，一個「確認」送出；
+兩項各自存自己的同意狀態與版本號，設定頁仍是兩個開關。已回答過資料貢獻的人，因為多了共享這一項，下次啟動會再出現一次，資料貢獻照原本的選擇帶入。
+Escape 或關閉視窗什麼都不存，下次再問。
+
+- WebView：`gui/src/export/ContributionConsent.tsx` 的 `ConsentDialog` 改成合併版（每項一行說明，「詳細說明」展開完整同意文字）；
+  `ShareConsentDialog` 只在審譜按「開啟共享修正」時出現，Escape 改成關閉不作答。
+- 原生殼：`desktop/dialog_windows.go` 的對話框可以帶勾選項；只有一個按鈕時 Escape 不再對應那個按鈕（只關閉）。`desktop/contrib_windows.go` 問合併版，拿掉原本依序問的共享問題。
+- 文案：`community.start*`（en、zh-TW）。
+
+實跑（全新 guidev 設定檔 + 無頭 Edge；原生殼用 scratchpad 的 `LOCALAPPDATA` + mygo-automation）：
+
+| 情境 | 結果 | 證據 |
+|---|---|---|
+| WebView 全新設定檔 | 一個對話框，兩項都打勾，只有「確認」 | `09-combined-consent.png` |
+| 按 Escape | 對話框關閉，兩項仍是 `unset`；重新整理又出現 | CDP 輸出 |
+| 取消「資料貢獻」→ 確認 | `contribution=declined`、`shared=granted`；重新整理不再出現 | CDP 輸出 |
+| 已回答資料貢獻（declined）、共享修正未回答，重新啟動 | 同一個對話框再出現一次：資料貢獻未勾（帶入原本的選擇）、共享修正打勾 | `10-combined-consent-reopen.png` |
+| 原生殼全新設定檔 | 一個對話框兩個勾選項都打勾；取消「共享修正」→ 確認 → `contribution=granted`、`shared=declined` | `11-native-combined-consent.png` |
+
+原生殼沒有測 Escape（自動化送 Escape 時視窗關閉、不作答，與之前相同）；原生對話框沒有「按 Esc 下次再問」那一行說明。
 
 ## 部署步驟（尚未執行，等 Kidney 決定）
 

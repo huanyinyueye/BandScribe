@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"bandscribe/internal/appdata"
 	"bandscribe/internal/contrib"
 	"bandscribe/internal/i18n"
 	"bandscribe/internal/layout"
@@ -39,11 +40,10 @@ type Server struct {
 
 func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	if projects == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
+		var err error
+		if projects, err = appdata.Path("projects"); err != nil {
 			return nil, err
 		}
-		projects = filepath.Join(home, ".cache", "bandscribe", "projects")
 	}
 	projects, err := filepath.Abs(projects)
 	if err != nil {
@@ -65,6 +65,9 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	router.HandleFunc("GET /api/models/setup", jsonHandler(server.modelSetup))
 	router.HandleFunc("POST /api/models/setup/{model}", jsonHandler(server.prepareModel))
 	router.HandleFunc("POST /api/models/open-folder", jsonHandler(server.openModelFolder))
+	router.HandleFunc("DELETE /api/models/setup/{model}", jsonHandler(server.removeModel))
+	router.HandleFunc("GET /api/storage", jsonHandler(server.storage))
+	router.HandleFunc("POST /api/storage/clear-scratch", jsonHandler(server.clearScratch))
 	router.HandleFunc("GET /api/scores/pdf-support", jsonHandler(server.pdfSupport))
 	router.HandleFunc("POST /api/scores/recognize-pdf", server.recognizePDF)
 	router.HandleFunc("POST /api/scores/pdf-engine", jsonHandler(server.installPDFEngine))

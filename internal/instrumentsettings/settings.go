@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 
+	"bandscribe/internal/appdata"
 	"bandscribe/internal/tab"
 )
 
@@ -84,11 +85,7 @@ func DefaultPath() (string, error) {
 	if path := os.Getenv(PathEnv); path != "" {
 		return filepath.Abs(path)
 	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "BandScribe", "instrument-settings.json"), nil
+	return appdata.Path("instrument-settings.json")
 }
 
 // Load requires a complete document and rejects unknown fields and trailing JSON.

@@ -113,6 +113,7 @@
   "doctorDiskHint": "模型權重與分軌快取約需 20 GB",
   "unknownProfile": "找不到這個轉譜模式",
   "unknownModel": "找不到這個模型",
+  "storageBusy": "正在轉譜、下載或處理中，請等它完成再試",
   "invalidAccent": "無效的重音記號。",
   "voiceOneOrTwo": "聲部須為第 1 或第 2 聲部。",
   "exportLoadFirst": "匯出前請先載入樂譜。",

@@ -10,12 +10,24 @@ import (
 	"path/filepath"
 	"strings"
 
+	"bandscribe/internal/appdata"
 	"bandscribe/internal/pipeline"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	if len(os.Args) > 1 && os.Args[1] == "uninstall" {
+		if err := runUninstall(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			if err == errDeclined {
+				os.Exit(2)
+			}
+			os.Exit(1)
+		}
+		return
+	}
+	appdata.Migrate()
 	if err := command(ctx, os.Args[1:]); err != nil && err != flag.ErrHelp {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -26,6 +38,7 @@ func command(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 		fmt.Println("Usage: bandscribe-cli transcribe <audio> [options]")
 		fmt.Println("       bandscribe-cli score <query|sections|edit|undo|history|export> <project-dir> [options]")
+		fmt.Println("       bandscribe-cli uninstall [--yes]")
 		return nil
 	}
 	if args[0] == "score" {

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"bandscribe/internal/appdata"
 )
 
 type Runtime struct {
@@ -120,12 +122,12 @@ type deviceCache struct {
 func deviceCacheKey(dir string) (string, string) {
 	cli := filepath.Join(dir, "audiocpp_cli.exe")
 	info, err := os.Stat(cli)
-	cacheDir, cacheErr := os.UserCacheDir()
-	if err != nil || cacheErr != nil {
+	path, pathErr := appdata.Path("audiocpp-devices.json")
+	if err != nil || pathErr != nil {
 		return "", ""
 	}
 	key := fmt.Sprintf("%s|%d|%d", cli, info.Size(), info.ModTime().UnixNano())
-	return key, filepath.Join(cacheDir, "BandScribe", "audiocpp-devices.json")
+	return key, path
 }
 
 func readDeviceCache(path, key string) ([]Device, bool) {

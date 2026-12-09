@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"bandscribe/internal/appdata"
 	"bandscribe/internal/pipeline"
 	"bandscribe/internal/scoreops"
 )
@@ -26,7 +27,7 @@ const projectsUsage = "usage: bandscribe-cli projects list [--dir <projects>]\n"
 var projectName = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
 
 // projectsCommand lists and creates projects in the same folder the desktop
-// app uses (BANDSCRIBE_PROJECTS, else ~/.cache/bandscribe/projects), so a
+// app uses (BANDSCRIBE_PROJECTS, else %LOCALAPPDATA%\BandScribe\projects), so a
 // project an agent creates and edits opens in the GUI with its revisions.
 func projectsCommand(ctx context.Context, args []string) error {
 	if err := runProjects(ctx, args, os.Stdout); err != nil {
@@ -92,11 +93,10 @@ func projectsFolder(dir string) (string, error) {
 		dir = os.Getenv("BANDSCRIBE_PROJECTS")
 	}
 	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
+		var err error
+		if dir, err = appdata.Path("projects"); err != nil {
 			return "", err
 		}
-		dir = filepath.Join(home, ".cache", "bandscribe", "projects")
 	}
 	return filepath.Abs(dir)
 }

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"bandscribe/internal/appdata"
 )
 
 // GeneralUser GS v2.0.3 (S. Christian Collins, free for use in software). It has distinct
@@ -45,11 +47,7 @@ type soundFontState struct {
 var soundFont soundFontState
 
 func soundFontPath() (string, error) {
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(cache, "BandScribe", "soundfont", soundFontName), nil
+	return appdata.Path("soundfont", soundFontName)
 }
 
 // SoundFontFile returns the verified SoundFont path, or "" when it has not been downloaded.

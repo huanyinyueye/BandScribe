@@ -293,6 +293,9 @@ func (app *desktopApp) modelRow(c *ui.Context, model pipeline.SetupModel, option
 		})
 		ui.Text(c, model.Name).Grow(1).MinWidth(0).TruncateMiddle()
 		muted(c, modelSize(model.Bytes))
+		if model.Cached && model.ID != app.preparing {
+			iconButton(c, "trash", tr("desktop.removeModel", "name", model.Name), disabled, func() { app.removeModel(model) })
+		}
 		if optional {
 			name, label := "check", tr("desktop.verifyModel", "name", model.Name)
 			if !model.Cached {
@@ -300,6 +303,27 @@ func (app *desktopApp) modelRow(c *ui.Context, model pipeline.SetupModel, option
 			}
 			iconButton(c, name, label, disabled, func() { app.prepareModels([]pipeline.SetupModel{model}, nil) })
 		}
+	})
+}
+
+// removeModel asks, then deletes a downloaded model so it can be fetched again.
+func (app *desktopApp) removeModel(model pipeline.SetupModel) {
+	path := "/api/models/setup/" + url.PathEscape(model.ID) + "?profile=" + url.QueryEscape(app.modelProfile)
+	app.background(func() {
+		if app.ask(dialogSpec{icon: "trash", danger: true, title: tr("desktop.removeModelTitle", "name", model.Name),
+			body:    tr("desktop.removeModelBody", "size", modelSize(model.Bytes)),
+			actions: []dialogAction{{label: tr("common.cancel"), kind: buttonText}, {icon: "trash", label: tr("common.delete"), kind: buttonFilled, danger: true}}}) != 1 {
+			return
+		}
+		app.update(func() {
+			desktopTask(app, func() (setupInfo, error) {
+				return apiJSON[setupInfo](app.ctx, app.api, http.MethodDelete, path, nil)
+			}, func(result setupInfo) {
+				app.models, app.storage = &result, nil
+				delete(app.verified, model.ID)
+				app.modelError, app.modelNotice = "", tr("desktop.modelRemoved", "name", model.Name)
+			})
+		})
 	})
 }
 

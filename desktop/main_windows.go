@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"bandscribe/internal/appdata"
 	"bandscribe/internal/gui"
 	"bandscribe/internal/pipeline"
 	"github.com/egoist/mygo"
@@ -37,8 +38,7 @@ var launched = time.Now()
 
 func main() {
 	var logPath string
-	if cache, err := os.UserCacheDir(); err == nil {
-		dir := filepath.Join(cache, "BandScribe")
+	if dir, err := appdata.Root(); err == nil {
 		if err := os.MkdirAll(dir, 0o755); err == nil {
 			if file, err := os.Create(filepath.Join(dir, "backend.log")); err == nil {
 				defer file.Close()
@@ -47,6 +47,7 @@ func main() {
 			}
 		}
 	}
+	go appdata.SweepTemp()
 	if err := run(); err != nil {
 		log.Print(err)
 		message := err.Error()

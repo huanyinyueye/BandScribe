@@ -16,12 +16,15 @@ import (
 	"sync/atomic"
 
 	"gopkg.in/yaml.v3"
+
+	"bandscribe/internal/appdata"
 )
 
 type Registry struct {
 	Schema int              `yaml:"schema_version"`
-	Cache  string           `yaml:"cache_dir"`
 	Models map[string]Entry `yaml:"models"`
+	// Cache is where models download: the caller's folder, else %LOCALAPPDATA%\BandScribe\models.
+	Cache string `yaml:"-"`
 }
 
 type Entry struct {
@@ -70,17 +73,9 @@ func ReadRegistry(path, cache string) (*Registry, error) {
 		return nil, fmt.Errorf("unsupported model registry in %s", path)
 	}
 	if cache == "" {
-		cache = registry.Cache
-	}
-	if relative, homePath := strings.CutPrefix(cache, "~/"); homePath {
-		home, err := os.UserHomeDir()
-		if err != nil {
+		if cache, err = appdata.Path("models"); err != nil {
 			return nil, err
 		}
-		cache = filepath.Join(home, filepath.FromSlash(relative))
-	}
-	if cache == "" {
-		return nil, errors.New("missing model cache directory")
 	}
 	registry.Cache, err = filepath.Abs(cache)
 	return &registry, err

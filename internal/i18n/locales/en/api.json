@@ -113,6 +113,7 @@
   "doctorDiskHint": "Model weights and the stem cache need about 20 GB",
   "unknownProfile": "Unknown transcription mode",
   "unknownModel": "Model not found",
+  "storageBusy": "BandScribe is transcribing, downloading or processing. Try again when it finishes.",
   "invalidAccent": "Invalid accent mark.",
   "voiceOneOrTwo": "The voice must be voice 1 or voice 2.",
   "exportLoadFirst": "Load the score before exporting.",

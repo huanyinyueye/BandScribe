@@ -217,6 +217,30 @@ func (rt *Runtime) PrepareSetupModel(ctx context.Context, id string) error {
 	return err
 }
 
+// TryIdle holds the runtime while nothing else runs on it, or returns ErrBusy.
+func (rt *Runtime) TryIdle() (release func(), err error) {
+	select {
+	case rt.busy <- struct{}{}:
+		return func() { <-rt.busy }, nil
+	default:
+		return nil, ErrBusy
+	}
+}
+
+// RemoveSetupModel deletes a downloaded model, prepared files included; the
+// models page can download it again.
+func (rt *Runtime) RemoveSetupModel(id string) error {
+	if _, known := rt.registry.Models[id]; !known && id != cublasID {
+		return fmt.Errorf("unknown model %q", id)
+	}
+	release, err := rt.TryIdle()
+	if err != nil {
+		return err
+	}
+	defer release()
+	return os.RemoveAll(filepath.Join(rt.registry.Cache, id))
+}
+
 func (rt *Runtime) RawDefaults() (map[string]any, error) {
 	data, err := os.ReadFile(filepath.Join(rt.assets, "defaults.yaml"))
 	if err != nil {

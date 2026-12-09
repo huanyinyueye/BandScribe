@@ -56,19 +56,23 @@ type desktopApp struct {
 	queueActive  *workItem
 	queueProfile string
 
-	models        *setupInfo
-	prepareTotal  int64    // bytes the current preparation downloads
-	prepareIDs    []string // models the current preparation covers
-	modelProfile  string
-	modelLoading  bool
-	modelError    string
-	preparing     string
-	modelNotice   string
-	verified      map[string]bool
-	cancelPrepare context.CancelFunc
-	checks        *systemChecks
-	checksLoading bool
-	checksError   string
+	models         *setupInfo
+	prepareTotal   int64    // bytes the current preparation downloads
+	prepareIDs     []string // models the current preparation covers
+	modelProfile   string
+	modelLoading   bool
+	modelError     string
+	preparing      string
+	modelNotice    string
+	storage        *storageInfo
+	storageAt      time.Time
+	storageNotice  string
+	storageLoading bool
+	verified       map[string]bool
+	cancelPrepare  context.CancelFunc
+	checks         *systemChecks
+	checksLoading  bool
+	checksError    string
 	// 設定's long lists start folded.
 	showChecks, showLicenses bool
 	// 匯出: the chosen format and where the last export went.

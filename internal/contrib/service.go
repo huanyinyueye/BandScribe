@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"bandscribe/internal/appdata"
 )
 
 const (
@@ -102,16 +104,12 @@ type Service struct {
 	kick     chan struct{}
 }
 
-// DefaultDir is %APPDATA%\BandScribe\contribution unless DirEnv overrides it.
+// DefaultDir is %LOCALAPPDATA%\BandScribe\contribution unless DirEnv overrides it.
 func DefaultDir() (string, error) {
 	if dir := os.Getenv(DirEnv); dir != "" {
 		return filepath.Abs(dir)
 	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "BandScribe", "contribution"), nil
+	return appdata.Path("contribution")
 }
 
 // ResolveURL returns the upload endpoint: the override must be HTTPS, or

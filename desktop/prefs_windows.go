@@ -3,11 +3,15 @@ package main
 import (
 	"encoding/json"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"bandscribe/internal/appdata"
 )
 
 // userPrefs are the choices on 設定 beyond appearance: 進階模式 and where
@@ -28,14 +32,20 @@ var (
 )
 
 func prefsFile() string {
-	dir, err := os.UserConfigDir()
+	file, err := appdata.Path("settings.json")
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "BandScribe", "settings.json")
+	return file
 }
 
 func init() {
+	// Runs before anything else reads the app's folders: older releases kept
+	// them in %APPDATA% and ~/.cache, and MyGo's own user data goes there too.
+	appdata.Migrate()
+	if root, err := appdata.Root(); err == nil {
+		mygo.App.SetPath(mygo.PathUserData, root)
+	}
 	if file := prefsFile(); file != "" {
 		if data, err := os.ReadFile(file); err == nil {
 			if err := json.Unmarshal(data, &prefs); err != nil {
@@ -171,6 +181,60 @@ func (app *desktopApp) prefsView(c *ui.Context) {
 				})
 			},
 			func() { prefs.Exports = ""; savePrefs() })
+		app.storageView(c)
+	})
+}
+
+type storageInfo struct {
+	Models   int64 `json:"models"`
+	Projects int64 `json:"projects"`
+	Scratch  int64 `json:"scratch"`
+}
+
+// storageView shows what BandScribe takes on disk, with 清除暫存 and a way to
+// the models page, where each model can be deleted.
+func (app *desktopApp) storageView(c *ui.Context) {
+	theme := c.Theme()
+	// Sizes change as songs run and models download: refresh while 設定 is open.
+	if app.api != nil && !app.storageLoading && (app.storage == nil || time.Since(app.storageAt) > 15*time.Second) {
+		app.loadStorage()
+	}
+	working := app.busy || app.job.active() || app.queueActive != nil || app.preparing != ""
+	root, _ := appdata.Root()
+	ui.Row(c.Key("storage-used")).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, tr("desktop.storageUsed")).Width(110).TextColor(theme.TextMuted)
+		hint(c, tr("desktop.storageUsageTip", "path", root)+"\n\n"+tr("desktop.clearScratchTip"))
+		usage := "…"
+		if info := app.storage; info != nil {
+			usage = tr("desktop.storageUsage", "models", modelSize(info.Models), "projects", modelSize(info.Projects), "scratch", modelSize(info.Scratch))
+		}
+		ui.Text(c, usage).Grow(1).MinWidth(0).FontSize(13)
+		iconButton(c, "models", tr("desktop.manageModels"), app.api == nil, func() { app.navigate("models") })
+		iconButton(c, "trash", tr("desktop.clearScratch"), working || app.storage == nil || app.storage.Scratch == 0, app.clearScratch)
+	})
+	if app.storageNotice != "" {
+		muted(c, app.storageNotice)
+	}
+}
+
+func (app *desktopApp) loadStorage() {
+	app.storageLoading = true
+	app.background(func() {
+		result, err := apiJSON[storageInfo](app.ctx, app.api, http.MethodGet, "/api/storage", nil)
+		app.update(func() {
+			app.storageLoading, app.storageAt = false, time.Now()
+			if err == nil {
+				app.storage = &result
+			}
+		})
+	})
+}
+
+func (app *desktopApp) clearScratch() {
+	desktopTask(app, func() (storageInfo, error) {
+		return apiJSON[storageInfo](app.ctx, app.api, http.MethodPost, "/api/storage/clear-scratch", nil)
+	}, func(result storageInfo) {
+		app.storage, app.storageAt, app.storageNotice = &result, time.Now(), tr("desktop.scratchCleared")
 	})
 }
 

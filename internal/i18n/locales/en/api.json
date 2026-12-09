@@ -203,5 +203,10 @@
   "instrumentHorn": "French Horn (F)",
   "instrumentTrombone": "Trombone",
   "instrumentTuba": "Tuba",
-  "cublasName": "{name} (GPU acceleration)"
+  "cublasName": "{name} (GPU acceleration)",
+  "sharedUnavailable": "Shared corrections are unavailable.",
+  "sharedNoConsent": "Shared corrections are not turned on.",
+  "sharedOptedOut": "This song is not shared.",
+  "sharedBadReport": "No correction to report.",
+  "sharedNothingToApply": "There is no correction to apply."
 }

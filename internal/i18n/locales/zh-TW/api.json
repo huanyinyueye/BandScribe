@@ -203,5 +203,10 @@
   "instrumentHorn": "法國號（F）",
   "instrumentTrombone": "長號",
   "instrumentTuba": "低音號",
-  "cublasName": "{name}（GPU 加速）"
+  "cublasName": "{name}（GPU 加速）",
+  "sharedUnavailable": "共享修正無法使用。",
+  "sharedNoConsent": "還沒有同意共享修正。",
+  "sharedOptedOut": "這首歌設為不共享。",
+  "sharedBadReport": "缺少要檢舉的改法。",
+  "sharedNothingToApply": "沒有可以套用的改法。"
 }

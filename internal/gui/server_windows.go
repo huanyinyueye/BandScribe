@@ -20,6 +20,7 @@ import (
 	"bandscribe/internal/i18n"
 	"bandscribe/internal/layout"
 	"bandscribe/internal/pipeline"
+	"bandscribe/internal/shared"
 	"bandscribe/internal/tab"
 	"golang.org/x/sys/windows"
 )
@@ -36,6 +37,7 @@ type Server struct {
 	handler     http.Handler
 	signals     *signalCache
 	contrib     *contrib.Service
+	shared      *shared.Service
 }
 
 func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
@@ -106,6 +108,7 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	router.HandleFunc("POST /api/projects/{project}/review/region/apply", jsonHandler(server.saveRegion))
 	router.HandleFunc("POST /api/projects/{project}/review/region/undo", jsonHandler(server.undoRegion))
 	server.openContribution(router)
+	server.openShared(router)
 	router.HandleFunc("POST /api/projects/{project}/run", jsonHandler(server.submit))
 	router.HandleFunc("POST /api/projects/{project}/stems/{stem}/override", jsonHandler(server.override))
 	router.HandleFunc("GET /api/projects/{project}/files/{path...}", server.serveProjectFile)

@@ -88,6 +88,9 @@ func firstPath(env string, paths ...string) string {
 	return ""
 }
 
+// FFmpeg is the bundled ffmpeg.exe (or BANDSCRIBE_FFMPEG), "" when missing.
+func (rt *Runtime) FFmpeg() string { return rt.ffmpeg }
+
 func (rt *Runtime) Close() {
 	rt.onnx.Close()
 	rt.dsp.Close()

@@ -39,22 +39,34 @@ var contribUI struct {
 	err           string
 }
 
-// askContributionConsent asks once on launch while the answer is unset (or
-// the consent text changed), then asks about shared corrections. 不同意 is the Escape choice.
+// askContributionConsent is the one launch question for model contributions
+// and shared corrections: two checkboxes, both ticked unless already answered
+// otherwise, each saved to its own consent. It shows while either answer is
+// missing (or its text changed); closing it answers nothing and asks again next launch.
 func (app *desktopApp) askContributionConsent() {
 	api := app.api
 	app.background(func() {
-		defer app.askSharedConsent() // the sharing question comes after this one
-		status, err := apiJSON[contribStatus](app.ctx, api, http.MethodGet, "/api/contribution", nil)
-		if err != nil || !status.Ask {
+		contrib, err := apiJSON[contribStatus](app.ctx, api, http.MethodGet, "/api/contribution", nil)
+		if err != nil {
 			return
 		}
-		choice := app.ask(dialogSpec{icon: "lock", title: tr("export.contribConsentTitle"), body: tr("desktop.contribConsentBody"), height: 400,
-			actions: []dialogAction{{label: tr("export.contribDecline"), kind: buttonText}, {label: tr("export.contribAccept"), kind: buttonFilled}}})
+		shared, err := apiJSON[sharedStatus](app.ctx, api, http.MethodGet, "/api/shared", nil)
+		if err != nil || (!contrib.Ask && !shared.Ask) {
+			return
+		}
+		contribOn := contrib.Ask || contrib.Consent == "granted"
+		shareOn := shared.Ask || shared.Consent == "granted"
+		choice := app.ask(dialogSpec{icon: "lock", title: tr("community.startTitle"), body: tr("community.startLead"), height: 470,
+			checks: []dialogCheck{
+				{label: tr("community.startContrib"), hint: tr("community.startContribHint"), value: &contribOn},
+				{label: tr("community.startShare"), hint: tr("community.startShareHint"), value: &shareOn},
+			},
+			actions: []dialogAction{{label: tr("community.startConfirm"), kind: buttonFilled}}})
 		if choice < 0 {
 			return // closed without an answer: ask again next launch
 		}
-		app.setContributionConsent(choice == 1)
+		app.setContributionConsent(contribOn)
+		app.setSharedConsent(shareOn)
 	})
 }
 

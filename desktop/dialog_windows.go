@@ -22,7 +22,14 @@ type dialogSpec struct {
 	icon, title, body string
 	danger            bool
 	height            int            // 0 = 250
-	actions           []dialogAction // the last is the main one; Escape picks the first
+	actions           []dialogAction // the last is the main one; Escape picks the first when there are several
+	checks            []dialogCheck  // checkboxes under the body, read after ask returns
+}
+
+// dialogCheck is one checkbox of a dialog with its explanation.
+type dialogCheck struct {
+	label, hint string
+	value       *bool
 }
 
 // ask shows the dialog and waits for a choice: the index of the action
@@ -83,6 +90,14 @@ func dialogView(c *ui.Context, spec dialogSpec, choose func(int)) {
 		if spec.body != "" {
 			ui.Text(c, spec.body).FontSize(13.5).TextColor(pal.textVar)
 		}
+		for _, check := range spec.checks {
+			ui.Column(c.Key("check-"+check.label)).Gap(2).Margin(6, 0, 0, 0).Children(func() {
+				ui.Checkbox(c, check.value, check.label)
+				if check.hint != "" {
+					ui.Text(c, check.hint).FontSize(12.5).TextColor(pal.textVar).Margin(0, 0, 0, 28)
+				}
+			})
+		}
 		ui.Box(c).Grow(1)
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 			for index, action := range spec.actions {
@@ -91,7 +106,7 @@ func dialogView(c *ui.Context, spec dialogSpec, choose func(int)) {
 					kind = buttonDanger
 				}
 				b := button(c, kind, action.icon, action.label, false, false, false, func() { choose(index) })
-				if index == 0 {
+				if index == 0 && len(spec.actions) > 1 { // a lone action is a confirmation: Escape just closes
 					b.KeyShortcuts(0, ui.KeyEscape)
 				}
 			}

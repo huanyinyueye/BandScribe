@@ -54,5 +54,14 @@
   "unaligned": "{count} corrections did not fit your bars and are hidden.",
   "unaligned_one": "1 correction did not fit your bars and is hidden.",
   "previewLabel": "Correction preview: {notes}",
-  "optOut": "Don't share this song"
+  "optOut": "Don't share this song",
+  "startTitle": "Share the bars you correct?",
+  "startLead": "Your corrected bars can be used in two ways, each on its own; turn either off or ask for deletion any time in Settings.",
+  "startContrib": "Model contributions (training)",
+  "startContribHint": "Corrected bars are encrypted and sent only to the BandScribe maintainer, to improve the transcription models.",
+  "startShare": "Shared corrections",
+  "startShareHint": "Shared in plain form with people who transcribe the same song, and you can see and apply theirs in the review. An audio fingerprint of the mix is sent, from which the server could look up the title.",
+  "startDetails": "Details",
+  "startConfirm": "Confirm",
+  "startLater": "Escape or closing this window shares nothing; you will be asked again next launch."
 }

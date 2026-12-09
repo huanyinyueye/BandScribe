@@ -49,5 +49,14 @@
   "draftFirst": "這一小節有還沒套用的草稿，先套用或還原。",
   "unaligned": "{count} 個改法對不上你的小節，已隱藏。",
   "previewLabel": "改法預覽：{notes}",
-  "optOut": "這首歌不共享"
+  "optOut": "這首歌不共享",
+  "startTitle": "要分享你改好的小節嗎？",
+  "startLead": "你改過的小節可以用在兩個地方，兩項各自獨立；之後隨時可以在「設定」分別關閉或要求刪除。",
+  "startContrib": "資料貢獻（給模型訓練）",
+  "startContribHint": "改過的小節加密後只送給 BandScribe 維護者，用來改善轉譜模型。",
+  "startShare": "共享修正",
+  "startShareHint": "以明文分享給轉同一首歌的人，也能在審譜看到並套用他們的改法。會送出混音的音訊指紋，伺服器可以用它查出歌名。",
+  "startDetails": "詳細說明",
+  "startConfirm": "確認",
+  "startLater": "按 Esc 或關閉這個視窗不會分享，下次啟動會再問。"
 }

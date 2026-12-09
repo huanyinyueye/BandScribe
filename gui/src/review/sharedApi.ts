@@ -32,6 +32,3 @@ export const sharedApi = {
     request<{ view: SharedView; applied: number }>(project(id) + '/apply', post({ ...version, choices, majority })),
   report: (id: string, ids: string[]) => request<{ reported: number }>(project(id) + '/report', post({ ids })),
 };
-
-/** The consent dialogs announce an answer so the next one (if any) can ask. */
-export const CONSENT_ANSWERED = 'bs-consent-answered';

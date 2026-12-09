@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 設定 → 共享修正 and its first-launch question, asked after the contribution
-// one. The backend (internal/shared) does the fingerprinting and talking;
+// 設定 → 共享修正 (the launch question is askContributionConsent's, shared
+// with contributions). The backend (internal/shared) does the fingerprinting and talking;
 // other people's corrections are listed in the review's bar editor.
 
 func init() {
@@ -34,20 +34,6 @@ var sharedUI struct {
 	loaded        time.Time
 	loading, busy bool
 	err           string
-}
-
-// askSharedConsent asks once while the answer is unset (or the text changed);
-// 不同意 is the Escape choice. It blocks, so call it from a background task.
-func (app *desktopApp) askSharedConsent() {
-	status, err := apiJSON[sharedStatus](app.ctx, app.api, http.MethodGet, "/api/shared", nil)
-	if err != nil || !status.Ask {
-		return
-	}
-	choice := app.ask(dialogSpec{icon: "people", title: tr("community.consentTitle"), body: tr("desktop.sharedConsentBody"), height: 430,
-		actions: []dialogAction{{label: tr("community.decline"), kind: buttonText}, {label: tr("community.accept"), kind: buttonFilled}}})
-	if choice >= 0 { // closed without an answer: ask again next launch
-		app.setSharedConsent(choice == 1)
-	}
 }
 
 func (app *desktopApp) setSharedConsent(granted bool) {

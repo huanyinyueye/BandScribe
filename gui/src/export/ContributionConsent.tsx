@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../shared/i18n';
 import { I } from '../shared/icons';
-import { CONSENT_ANSWERED } from '../review/sharedApi';
+import { SHARE_CONSENT_CHANGED, ShareConsentText } from '../review/SharedConsent';
+import { sharedApi, type SharedStatus } from '../review/sharedApi';
 import { contribApi, type ContributionStatus } from './contributionApi';
 import './contribution.css';
 
@@ -18,23 +19,42 @@ export function ConsentText() {
   );
 }
 
-/** Asks once (and again when the consent text changes). 不同意 has the focus, so Enter or Escape declines. */
+/**
+ * The one launch question for both ways of sharing corrections: model contributions and shared
+ * corrections, each a checkbox (both ticked by default) with its own stored answer and version.
+ * It shows while either answer is missing or its text changed; an answered one keeps its choice.
+ * Escape or closing it answers nothing, so it asks again next launch.
+ */
 export function ConsentDialog() {
-  const [status, setStatus] = useState<ContributionStatus | null>(null);
+  const [contrib, setContrib] = useState<ContributionStatus | null>(null);
+  const [shared, setShared] = useState<SharedStatus | null>(null);
+  const [open, setOpen] = useState(false);
+  const [contribOn, setContribOn] = useState(true);
+  const [shareOn, setShareOn] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const decline = useRef<HTMLButtonElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => { contribApi.status().then(setStatus).catch(() => setStatus(null)); }, []);
-  useEffect(() => { if (status?.ask) decline.current?.focus(); }, [status?.ask]);
+  useEffect(() => {
+    Promise.all([contribApi.status(), sharedApi.status()]).then(([c, s]) => {
+      setContrib(c);
+      setShared(s);
+      setContribOn(c.ask || c.consent === 'granted');
+      setShareOn(s.ask || s.consent === 'granted');
+      setOpen(c.ask || s.ask);
+    }).catch(() => setOpen(false));
+  }, []);
+  useEffect(() => { if (open) confirm.current?.focus(); }, [open]);
 
-  if (!status?.ask) return null;
-  const answer = async (granted: boolean) => {
+  if (!open || !contrib || !shared) return null;
+  const submit = async () => {
     setBusy(true);
     setError('');
     try {
-      setStatus(await contribApi.consent(granted));
-      window.dispatchEvent(new Event(CONSENT_ANSWERED)); // the sharing question comes next
+      await contribApi.consent(contribOn);
+      await sharedApi.consent(shareOn);
+      setOpen(false);
+      window.dispatchEvent(new Event(SHARE_CONSENT_CHANGED));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t('export.contribSaveFailed'));
     } finally {
@@ -44,14 +64,26 @@ export function ConsentDialog() {
   return createPortal(
     <div className="dlg-scrim">
       <div className="dlg ct-dlg" role="dialog" aria-modal="true" aria-labelledby="ct-title"
-        onKeyDown={(event) => { if (event.key === 'Escape') void answer(false); }}>
+        onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}>
         <span className="dlg-ic"><I.lock size={24} /></span>
-        <h2 id="ct-title">{t('export.contribConsentTitle')}</h2>
-        <ConsentText />
+        <h2 id="ct-title">{t('community.startTitle')}</h2>
+        <p className="ct-lead">{t('community.startLead')}</p>
+        <div className="ct-choice">
+          <label className="check"><input type="checkbox" checked={contribOn} disabled={busy}
+            onChange={(event) => setContribOn(event.target.checked)} /><b>{t('community.startContrib')}</b></label>
+          <p>{t('community.startContribHint')}</p>
+          <details className="ct-what"><summary>{t('community.startDetails')}</summary><ConsentText /></details>
+        </div>
+        <div className="ct-choice">
+          <label className="check"><input type="checkbox" checked={shareOn} disabled={busy}
+            onChange={(event) => setShareOn(event.target.checked)} /><b>{t('community.startShare')}</b></label>
+          <p>{t('community.startShareHint')}</p>
+          <details className="ct-what"><summary>{t('community.startDetails')}</summary><ShareConsentText /></details>
+        </div>
+        <p className="ct-later">{t('community.startLater')}</p>
         {error && <p className="msg bad" role="alert"><I.error />{error}</p>}
         <div className="dlg-acts">
-          <button type="button" ref={decline} className="btn text" disabled={busy} onClick={() => void answer(false)}>{t('export.contribDecline')}</button>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void answer(true)}>{t('export.contribAccept')}</button>
+          <button type="button" ref={confirm} className="btn primary" disabled={busy} onClick={() => void submit()}>{t('community.startConfirm')}</button>
         </div>
       </div>
     </div>,

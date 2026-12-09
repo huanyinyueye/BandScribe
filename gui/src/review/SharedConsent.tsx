@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { contribApi } from '../export/contributionApi';
 import { askConfirm } from '../shared/Dialog';
 import { currentLang, t, type Key } from '../shared/i18n';
 import { I } from '../shared/icons';
-import { CONSENT_ANSWERED, sharedApi, type SharedRecord, type SharedStatus } from './sharedApi';
+import { sharedApi, type SharedRecord, type SharedStatus } from './sharedApi';
 import '../export/contribution.css';
 import './shared.css';
 
@@ -26,27 +25,19 @@ export function ShareConsentText() {
   );
 }
 
-/** Asks once on launch (after the contribution question) and again when the text changes; 不同意 has the focus. */
+/** The sharing question on its own, for the review's "turn on" button; the launch question is ConsentDialog. 不同意 has the focus. */
 export function ShareConsentDialog() {
-  const [status, setStatus] = useState<SharedStatus | null>(null);
-  const [contribPending, setContribPending] = useState(true);
   const [forced, setForced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const decline = useRef<HTMLButtonElement>(null);
 
-  const check = useCallback(() => {
-    sharedApi.status().then(setStatus).catch(() => setStatus(null));
-    contribApi.status().then((contrib) => setContribPending(contrib.ask)).catch(() => setContribPending(false));
-  }, []);
   useEffect(() => {
-    check();
-    const open = () => { setForced(true); check(); };
-    window.addEventListener(CONSENT_ANSWERED, check);
+    const open = () => setForced(true);
     window.addEventListener(OPEN, open);
-    return () => { window.removeEventListener(CONSENT_ANSWERED, check); window.removeEventListener(OPEN, open); };
-  }, [check]);
-  const show = !!status && (forced || (status.ask && !contribPending));
+    return () => window.removeEventListener(OPEN, open);
+  }, []);
+  const show = forced;
   useEffect(() => { if (show) decline.current?.focus(); }, [show]);
 
   if (!show) return null;
@@ -54,7 +45,7 @@ export function ShareConsentDialog() {
     setBusy(true);
     setError('');
     try {
-      setStatus(await sharedApi.consent(granted));
+      await sharedApi.consent(granted);
       setForced(false);
       window.dispatchEvent(new Event(SHARE_CONSENT_CHANGED));
     } catch (failure) {
@@ -66,7 +57,7 @@ export function ShareConsentDialog() {
   return createPortal(
     <div className="dlg-scrim">
       <div className="dlg ct-dlg" role="dialog" aria-modal="true" aria-labelledby="sh-title"
-        onKeyDown={(event) => { if (event.key === 'Escape') void answer(false); }}>
+        onKeyDown={(event) => { if (event.key === 'Escape') setForced(false); }}>
         <span className="dlg-ic"><I.people size={24} /></span>
         <h2 id="sh-title">{t('community.consentTitle')}</h2>
         <ShareConsentText />

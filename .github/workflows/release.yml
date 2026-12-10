@@ -36,7 +36,7 @@ jobs:
         if: ${{ steps.ffmpeg.outputs.cache-hit != 'true' }}
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q mingw-w64 make nasm
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64-win32 binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev make nasm
           bash native/ffmpeg/build.sh "$RUNNER_TEMP/ffmpeg-work" ffmpeg-min
       - uses: actions/upload-artifact@v7.0.2
         with:

@@ -13,6 +13,7 @@ lame_sha256=ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
 jobs=$(nproc)
 mkdir -p "$work" "$out"
 work=$(cd "$work" && pwd)
+out=$(cd "$out" && pwd)
 prefix=$work/prefix
 cross=x86_64-w64-mingw32
 

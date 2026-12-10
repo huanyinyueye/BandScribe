@@ -40,3 +40,10 @@
 - CI workflow 只改了檔案，還沒在 GitHub Actions 跑過（Inno Setup 升級、attestation、SignPath 步驟都是）。
 - 沒有跑完整轉譜，只動到模型快取路徑，模型下載和驗證走的是新路徑。
 - 這台機器的 `%LOCALAPPDATA%\BandScribe\a.sock` 是之前 e2e 把 `MYGO_AUTOMATION` 指到那裡留下的 AF_UNIX socket，Windows 拒絕存取，要重開機後才能刪。
+
+## 2026-12-10：安裝選項也關閉共享修正
+
+- 隱私頁（`privacy-zh/en.txt`）和 `docs/PRIVACY.md` 加上共享修正：會送出的音訊指紋和明文小節、不會送出的東西、在哪裡關閉或請伺服器刪除。
+- 安裝選項改名為「不分享任何資料」（`/TASKS=noshare`），同時寫入 `contribution\state.json` 和 `shared\state.json` 的 `declined`。已經有的選擇不會被覆蓋。
+- 重新打包 CPU 版，靜默安裝 `/TASKS=noshare`：兩個 state.json 都是 `declined`；啟動後 `/api/contribution` 和 `/api/shared` 都回 `consent: declined`、`ask: false`，所以合併的同意視窗不會出現。之後 `bandscribe-cli uninstall --yes` 加 `unins000.exe /VERYSILENT` 清乾淨，只剩舊的 `a.sock`。
+- 沒有驗證：精靈畫面上的新選項文字，同樣只跑了靜默模式。

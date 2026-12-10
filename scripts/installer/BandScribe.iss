@@ -53,15 +53,15 @@ Name: "en"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "privacy-en.tx
 
 [CustomMessages]
 zh.RemoveData=也要刪除 BandScribe 的模型、專案和設定嗎？%n%n它們在 %1。%n選「否」會保留，重新安裝後可以繼續用。匯出的樂譜不會被刪除。
-zh.NoContribution=不參與資料貢獻（第一次開啟時不再詢問，之後可在設定開啟）
-en.NoContribution=Do not take part in data contribution (no question on first launch; you can turn it on in Settings)
+zh.NoShare=不分享任何資料（資料貢獻和共享修正都關閉，第一次開啟時不再詢問，之後可在設定開啟）
+en.NoShare=Do not share any data (data contribution and shared corrections stay off and are not asked about on first launch; you can turn them on in Settings)
 zh.Privacy=隱私
 en.Privacy=Privacy
 en.RemoveData=Also remove BandScribe's models, projects and settings?%n%nThey are in %1.%nChoose No to keep them for a later install. Exported scores are never removed.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "nocontribution"; Description: "{cm:NoContribution}"; GroupDescription: "{cm:Privacy}"; Flags: unchecked
+Name: "noshare"; Description: "{cm:NoShare}"; GroupDescription: "{cm:Privacy}"; Flags: unchecked
 
 [InstallDelete]
 ; An upgrade replaces the app's own folders, so files a newer version dropped do not linger.
@@ -81,19 +81,26 @@ Name: "{autodesktop}\BandScribe"; Filename: "{app}\BandScribe.exe"; Tasks: deskt
 Filename: "{app}\BandScribe.exe"; Description: "{cm:LaunchProgram,BandScribe}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// The contribution service reads this file (internal/contrib, state.json): a
-// recorded "declined" means the app never asks. An existing choice is kept.
-procedure CurStepChanged(CurStep: TSetupStep);
+// The contribution and shared-corrections services read these files
+// (internal/contrib and internal/shared, state.json): a recorded "declined"
+// means the app never asks and never goes online for them. An existing choice is kept.
+procedure DeclineIn(const Name, Json: String);
 var
   StateFile: String;
 begin
-  if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('nocontribution') then
-    Exit;
-  StateFile := ExpandConstant('{localappdata}\BandScribe\contribution\state.json');
+  StateFile := ExpandConstant('{localappdata}\BandScribe\') + Name + '\state.json';
   if FileExists(StateFile) then
     Exit;
   ForceDirectories(ExtractFileDir(StateFile));
-  SaveStringToFile(StateFile, '{"consent":"declined","consent_version":1,"records":[]}', False);
+  SaveStringToFile(StateFile, Json, False);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('noshare') then
+    Exit;
+  DeclineIn('contribution', '{"consent":"declined","consent_version":1,"records":[]}');
+  DeclineIn('shared', '{"consent":"declined","share_consent_version":1,"records":[]}');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

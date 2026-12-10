@@ -27,7 +27,10 @@ $PDFJS = Join-Path $Root "gui\node_modules\pdfjs-dist"
 $AudioCPPCommit = "04a37f2e80ff2dbcdd84cc67848a970bd02a73e0"
 
 $required = @($SevenZip, "$Runtime\audiocpp_cli.exe", "$Root\gui\dist\index.html", "$FFmpeg\ffmpeg.exe")
-if ($Flavor -eq "gpu") { $required += "$Cuda\LICENSE" }
+# The staged runtime carries the CUDA license (build_windows.ps1), so a cached runtime needs no toolkit.
+$CudaLicense = "$Runtime\NVIDIA-CUDA-LICENSE.txt"
+if (-not (Test-Path -LiteralPath $CudaLicense)) { $CudaLicense = "$Cuda\LICENSE" }
+if ($Flavor -eq "gpu") { $required += $CudaLicense }
 foreach ($path in $required) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path" }
 }
@@ -95,7 +98,7 @@ foreach ($name in "pocketfft_LICENSE.md", "librosa_LICENSE.md") {
     Copy-Item -LiteralPath "$Root\native\bsdsp\third_party\$name" -Destination "$Stage\licenses"
 }
 if ($Flavor -eq "gpu") {
-    Copy-Item -LiteralPath "$Cuda\LICENSE" -Destination "$Stage\licenses\NVIDIA-CUDA-LICENSE.txt"
+    Copy-Item -LiteralPath $CudaLicense -Destination "$Stage\licenses\NVIDIA-CUDA-LICENSE.txt"
 }
 curl.exe --fail --silent --show-error --location --output "$Stage\licenses\audio.cpp-LICENSE.txt" `
     "https://raw.githubusercontent.com/0xShug0/audio.cpp/$AudioCPPCommit/LICENSE"

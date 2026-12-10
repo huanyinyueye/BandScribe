@@ -14,7 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const Version = "0.5.0"
+const Version = "0.5.1"
 
 var DesktopProfiles = [...]string{"lightweight", "balanced", "quality"}
 

@@ -28,13 +28,13 @@
 每個版本都附 `SHA256SUMS.txt`。在 PowerShell 比對下載的檔案：
 
 ```powershell
-Get-FileHash .\BandScribe-0.5.0-windows-x64-gpu-setup.exe -Algorithm SHA256
+Get-FileHash .\BandScribe-0.5.1-windows-x64-gpu-setup.exe -Algorithm SHA256
 ```
 
-算出的值要和 `SHA256SUMS.txt` 裡同名檔案的那一行相同。由 GitHub Actions 建置的版本另附建置來源證明，可以用 GitHub CLI 確認檔案是從這個 repo 的原始碼建出來的：
+算出的值要和 `SHA256SUMS.txt` 裡同名檔案的那一行相同。由 GitHub Actions 建置的檔案（目前是 GPU 版）另附建置來源證明，可以用 GitHub CLI 確認檔案是從這個 repo 的原始碼建出來的：
 
 ```powershell
-gh attestation verify .\BandScribe-0.5.0-windows-x64-gpu-setup.exe --repo huanyinyueye/BandScribe
+gh attestation verify .\BandScribe-0.5.1-windows-x64-gpu-setup.exe --repo huanyinyueye/BandScribe
 ```
 
 安裝程式還沒有程式碼簽章時，Windows SmartScreen 第一次執行會顯示「Windows 已保護您的電腦」：確認檔案的雜湊值相符後，按「其他資訊 → 仍要執行」。

@@ -1,0 +1,34 @@
+{
+  "description": "Clean-set reference alignment parameters without modifying out/reference/*.json.",
+  "songs": {
+    "neo": {
+      "reference": "out/reference/neo.json",
+      "audio_offset_seconds": 0.172125,
+      "max_time": null,
+      "in_clean_set": true,
+      "notes": "Standard Neo-Aspect offset."
+    },
+    "ringing": {
+      "reference": "out/reference/ringing.json",
+      "audio_offset_seconds": 0.0,
+      "max_time": null,
+      "in_clean_set": true,
+      "notes": "Aligned whole song; has both guitar and bass references."
+    },
+    "singalive": {
+      "reference": "out/reference/singalive.json",
+      "audio_offset_seconds": -0.18,
+      "max_time": 225.0,
+      "in_clean_set": true,
+      "notes": "GP syncPoint lags audio by ~180 ms (near 1/8 note at 195 BPM); after 245 s GP reference is 1 semitone lower than audio (missed modulation), so evaluation is capped at 0-225 s without altering reference pitches."
+    },
+    "songiam": {
+      "reference": "out/reference/songiam.json",
+      "audio_offset_seconds": 0.0,
+      "max_time": null,
+      "in_clean_set": false,
+      "recall_only": true,
+      "notes": "Reference has only 1 guitar track (1868 notes vs ~3890 estimated); excluded from training, acceptance checks recall only."
+    }
+  }
+}

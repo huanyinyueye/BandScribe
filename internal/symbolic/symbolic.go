@@ -19,6 +19,7 @@ type Config struct {
 	Instruments        []string           `json:"instruments"`
 	PitchedBackends    []string           `json:"pitched_transcribers"`
 	DrumBackends       []string           `json:"drum_transcribers"`
+	PowerChordFamilies []string           `json:"power_chord_families,omitempty"`
 	MonophonicFamilies []string           `json:"monophonic_families,omitempty"`
 	OnsetTolerance     float64            `json:"onset_tolerance"`
 	DrumOnsetTolerance float64            `json:"drum_onset_tolerance"`
@@ -47,6 +48,7 @@ type Config struct {
 type Input struct {
 	Config      Config                                         `json:"config"`
 	Raw         map[string]map[string][]transcription.Note     `json:"raw"`
+	PitchRejected map[string][]transcription.Note              `json:"pitch_rejected,omitempty"`
 	Pitched     []string                                       `json:"pitched"`
 	Drums       bool                                           `json:"drums"`
 	MixNotes    []transcription.Note                           `json:"mix_notes"`
@@ -147,9 +149,26 @@ func (result *Result) vote(input Input) error {
 				secondary, _ = transcription.KeepLowestSimultaneous(secondary, cfg.OnsetTolerance)
 			}
 		}
-		notes, stats := consensusByPart(primary, secondary, cfg.OnsetTolerance)
+		var options transcription.ConsensusOptions
+		if len(available) > 1 && available[0] == "muscriptor_medium" && available[1] == "dettato" {
+			options = transcription.ConsensusOptions{
+				Family:                  family,
+				Rejected:                input.PitchRejected[family],
+				PowerChordOctaveFilter:  slices.Contains(cfg.PowerChordFamilies, family),
+				SecondaryOnlyThreshold:  0.80,
+				SecondaryOnlyMinDur:     0.08,
+				SecondaryOnlyMonophonic: slices.Contains(cfg.MonophonicFamilies, family),
+			}
+		}
+		notes, stats := consensusByPart(primary, secondary, cfg.OnsetTolerance, options)
 		counts := map[string]any{"matched": stats.Matched, "primary_only": stats.PrimaryOnly,
 			"secondary_only": stats.SecondaryOnly, "agreement": pyfmt.Round(stats.Agreement(), 3)}
+		if stats.Rescued > 0 {
+			counts["rescued"] = stats.Rescued
+		}
+		if stats.SecondaryAdded > 0 {
+			counts["secondary_added"] = stats.SecondaryAdded
+		}
 		if monophonicDropped > 0 {
 			counts["monophonic_dropped"] = monophonicDropped
 		}

@@ -13,12 +13,13 @@ import (
 // consensusByPart votes the two backends part by part when the guitar was
 // transcribed as separate left and right parts, so a note of one part never
 // confirms a note of the other.
-func consensusByPart(primary, secondary []transcription.Note, tolerance float64) ([]transcription.Note, transcription.ConsensusStats) {
+func consensusByPart(primary, secondary []transcription.Note, tolerance float64,
+	options transcription.ConsensusOptions) ([]transcription.Note, transcription.ConsensusStats) {
 	hasPart := func(note transcription.Note) bool { return note.Part > 0 }
 	if !slices.ContainsFunc(primary, hasPart) && !slices.ContainsFunc(secondary, hasPart) {
-		return transcription.Consensus(primary, secondary, tolerance, false)
+		return transcription.ConsensusWithOptions(primary, secondary, tolerance, false, options)
 	}
-	primaryParts, secondaryParts := byPart(primary), byPart(secondary)
+	primaryParts, secondaryParts, rejectedParts := byPart(primary), byPart(secondary), byPart(options.Rejected)
 	var notes []transcription.Note
 	var total transcription.ConsensusStats
 	keys := slices.Sorted(maps.Keys(primaryParts))
@@ -29,7 +30,9 @@ func consensusByPart(primary, secondary []transcription.Note, tolerance float64)
 	}
 	slices.Sort(keys)
 	for _, part := range keys {
-		voted, stats := transcription.Consensus(primaryParts[part], secondaryParts[part], tolerance, false)
+		partOptions := options
+		partOptions.Rejected = rejectedParts[part]
+		voted, stats := transcription.ConsensusWithOptions(primaryParts[part], secondaryParts[part], tolerance, false, partOptions)
 		for _, note := range voted {
 			note.Part = part
 			notes = append(notes, note)
@@ -37,6 +40,8 @@ func consensusByPart(primary, secondary []transcription.Note, tolerance float64)
 		total.Matched += stats.Matched
 		total.PrimaryOnly += stats.PrimaryOnly
 		total.SecondaryOnly += stats.SecondaryOnly
+		total.Rescued += stats.Rescued
+		total.SecondaryAdded += stats.SecondaryAdded
 	}
 	sortNotes(notes)
 	return notes, total

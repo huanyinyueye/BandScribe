@@ -109,7 +109,7 @@ func (rt *Runtime) TranscribeRegion(ctx context.Context, stemPath string, config
 			continue
 		}
 		attempted[id] = true
-		batch, _, err := task.transcribeBackend(id, jobs, func(float64, string) {})
+		batch, _, _, err := task.transcribeBackend(id, jobs, func(float64, string) {})
 		if cancelled := ctx.Err(); cancelled != nil {
 			return nil, cancelled
 		}

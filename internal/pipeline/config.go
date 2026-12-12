@@ -21,7 +21,6 @@ type Config struct {
 	BlendWeights       map[string]float64           `json:"blend_weights"`
 	MixVote            *string                      `json:"mix_vote"`
 	PitchEnsemble      PitchEnsemble                `json:"pitch_ensemble"`
-	PowerChordFamilies []string                     `json:"power_chord_families"`
 	BeatModel          string                       `json:"beat_model"`
 	Exports            []string                     `json:"exports"`
 	ReuseCache         bool                         `json:"reuse_cache"`
@@ -94,7 +93,8 @@ func LoadConfig(path, profile string) (Config, error) {
 	config := Config{
 		Config: symbolic.Config{
 			Instruments: base.Instruments, PitchedBackends: base.Transcription.Pitched,
-			DrumBackends: base.Transcription.Drums, MonophonicFamilies: base.Transcription.MonophonicFamilies,
+			DrumBackends: base.Transcription.Drums, PowerChordFamilies: base.Transcription.PowerChordFamilies,
+			MonophonicFamilies: base.Transcription.MonophonicFamilies,
 			LowConfidence: base.Thresholds.LowConfidence,
 			OnsetTolerance: base.Thresholds.OnsetTolerance, DrumOnsetTolerance: base.Thresholds.DrumOnsetTolerance,
 			GuitarTuning: base.Tab.GuitarTuning, BassTuning: base.Tab.BassTuning,
@@ -102,7 +102,7 @@ func LoadConfig(path, profile string) (Config, error) {
 		},
 		Profile: profile, Primary: base.Separation.Primary, Secondary: base.Separation.Secondary,
 		BlendWeights: base.Separation.BlendWeights, MixVote: base.Transcription.MixVote,
-		PitchEnsemble: base.Transcription.PitchEnsemble, PowerChordFamilies: base.Transcription.PowerChordFamilies,
+		PitchEnsemble: base.Transcription.PitchEnsemble,
 		BeatModel: base.BeatModel, Exports: []string{"gp", "gp5", "midi", "musicxml"},
 		ReuseCache: true, StemOverrides: map[string]string{},
 	}

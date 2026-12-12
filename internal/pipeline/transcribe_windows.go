@@ -24,7 +24,11 @@ import (
 func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, activity map[string]transcription.Activity,
 	guitarParts []audio.Samples) (symbolic.Input, error) {
 	cfg := run.config
-	input := symbolic.Input{Raw: map[string]map[string][]transcription.Note{}, Pitched: []string{}}
+	input := symbolic.Input{
+		Raw:           map[string]map[string][]transcription.Note{},
+		PitchRejected: map[string][]transcription.Note{},
+		Pitched:       []string{},
+	}
 	for _, family := range cfg.Instruments {
 		if !activity[family].Present || cfg.StemOverrides[family] == "absent" {
 			continue
@@ -101,6 +105,7 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 		progress(0, "transcribing with "+id)
 		started := time.Now()
 		var results [][]transcription.Note
+		var rejected [][]transcription.Note
 		var last map[string]any
 		var err error
 		if result, ok := ahead[id]; ok {
@@ -110,7 +115,7 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 				run.model(id, outcome.sha, nil)
 			}
 		} else {
-			results, last, err = run.transcribeBackend(id, jobs, progress)
+			results, rejected, last, err = run.transcribeBackend(id, jobs, progress)
 		}
 		if err != nil {
 			if run.ctx.Err() != nil {
@@ -133,6 +138,11 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 				for index := range notes {
 					notes[index].Part = part
 				}
+				if job < len(rejected) {
+					for index := range rejected[job] {
+						rejected[job][index].Part = part
+					}
+				}
 			}
 			if family == "mix" {
 				prefix = "mix_" + id
@@ -140,6 +150,9 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 			} else {
 				raw[family] = append(raw[family], notes...)
 				counts[family] += len(notes)
+				if job < len(rejected) && len(rejected[job]) > 0 {
+					input.PitchRejected[family] = append(input.PitchRejected[family], rejected[job]...)
+				}
 			}
 			if err := run.writeNotes(prefix, notes); err != nil {
 				return input, err
@@ -151,26 +164,26 @@ func (run *run) transcribe(mix audio.Samples, stems map[string]audio.Samples, ac
 	return input, nil
 }
 
-func (run *run) transcribeBackend(id string, jobs []audiocpp.TranscriptionJob, progress func(float64, string)) ([][]transcription.Note, map[string]any, error) {
+func (run *run) transcribeBackend(id string, jobs []audiocpp.TranscriptionJob, progress func(float64, string)) ([][]transcription.Note, [][]transcription.Note, map[string]any, error) {
 	weights, err := run.ensureReporting(id, progress)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if id == audiocpp.MuScriptor {
 		weight := weights["model.safetensors"]
-		notes, last, err := run.transcribeMuScriptor(filepath.Dir(weight.Path), jobs, progress)
+		notes, rejected, last, err := run.transcribeMuScriptor(filepath.Dir(weight.Path), jobs, progress)
 		if err == nil {
 			run.model(id, weight.SHA256, hashes(weights))
 		}
-		return notes, last, err
+		return notes, rejected, last, err
 	}
 
 	results, last, sha, err := run.inferONNX(id, weights, jobs, progress)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	run.model(id, sha, nil)
-	return results, last, nil
+	return results, nil, last, nil
 }
 
 type onnxOutcome struct {
@@ -263,7 +276,7 @@ func (run *run) inferONNX(id string, weights map[string]models.Weight, jobs []au
 	return results, map[string]any{"device": device, "peak_vram_gb": 0, "oom_retries": 0, "seconds": elapsed(started)}, weight.SHA256, nil
 }
 
-func (run *run) transcribeMuScriptor(dir string, jobs []audiocpp.TranscriptionJob, progress func(float64, string)) ([][]transcription.Note, map[string]any, error) {
+func (run *run) transcribeMuScriptor(dir string, jobs []audiocpp.TranscriptionJob, progress func(float64, string)) ([][]transcription.Note, [][]transcription.Note, map[string]any, error) {
 	ensemble := run.config.PitchEnsemble
 	type shiftedJob struct{ original, shift int }
 	shifted := []shiftedJob{}
@@ -285,7 +298,7 @@ func (run *run) transcribeMuScriptor(dir string, jobs []audiocpp.TranscriptionJo
 	}
 	group.Wait()
 	if err := errors.Join(errs...); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for index, job := range shifted {
 		all = append(all, audiocpp.TranscriptionJob{Audio: signals[index], Family: jobs[job.original].Family})
@@ -296,33 +309,34 @@ func (run *run) transcribeMuScriptor(dir string, jobs []audiocpp.TranscriptionJo
 			progress(float64(done)/float64(len(all)), "transcribing with MuScriptor")
 		})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	runs := make([][]transcription.PitchRun, len(jobs))
 	for index, job := range shifted {
 		family := jobs[job.original].Family
 		unshifted := transcription.Unshift(notes[len(jobs)+index], job.shift)
 		if err := run.writeNotes(fmt.Sprintf("raw_%s_%s_shift%+d", audiocpp.MuScriptor, family, job.shift), unshifted); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		runs[job.original] = append(runs[job.original], transcription.PitchRun{Shift: job.shift, Notes: unshifted})
 	}
+	rejected := make([][]transcription.Note, len(jobs))
 	for index, job := range jobs {
 		if len(runs[index]) != 0 {
 			inputs := append([]transcription.PitchRun{{Notes: notes[index]}}, runs[index]...)
-			notes[index] = transcription.VotePitchRuns(inputs, ensemble.MinVotes, 0.04)
+			notes[index], rejected[index] = transcription.VotePitchRunsWithRejected(inputs, ensemble.MinVotes, 0.04)
 		}
 		if slices.Contains(run.config.PowerChordFamilies, job.Family) {
 			var removed []transcription.Note
 			notes[index], removed = transcription.DropRootOctaves(notes[index], 0.035)
 			if err := run.writeNotes("dropped_power_chord_octave_"+job.Family, removed); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 	}
 	last := map[string]any{"device": metrics["backend"] + " (audio.cpp)", "seconds": elapsed(started),
 		"peak_vram_gb": 0, "oom_retries": 0, "jobs": len(all), "includes_model_load": true}
-	return notes[:len(jobs)], last, nil
+	return notes[:len(jobs)], rejected, last, nil
 }
 
 func (run *run) shift(samples audio.Samples, semitones int) (audio.Samples, error) {

@@ -23,6 +23,11 @@ func Unshift(notes []Note, semitones int) []Note {
 }
 
 func VotePitchRuns(runs []PitchRun, minVotes int, tolerance float64) []Note {
+	kept, _ := VotePitchRunsWithRejected(runs, minVotes, tolerance)
+	return kept
+}
+
+func VotePitchRunsWithRejected(runs []PitchRun, minVotes int, tolerance float64) (kept, rejected []Note) {
 	type shiftedNote struct {
 		Note
 		shift int
@@ -38,6 +43,7 @@ func VotePitchRuns(runs []PitchRun, minVotes int, tolerance float64) []Note {
 	})
 	used := make([]bool, len(pool))
 	out := make([]Note, 0)
+	rejected = make([]Note, 0)
 	for index, anchor := range pool {
 		if used[index] {
 			continue
@@ -57,6 +63,12 @@ func VotePitchRuns(runs []PitchRun, minVotes int, tolerance float64) []Note {
 			}
 		}
 		if len(members) < minVotes {
+			if len(members) == 1 {
+				single := anchor.Note
+				single.Flags = append(slices.Clone(single.Flags), "pitch-votes:1")
+				single.Confidence *= 1.0 / float64(len(runs))
+				rejected = append(rejected, single)
+			}
 			continue
 		}
 		base := anchor.Note
@@ -84,7 +96,8 @@ func VotePitchRuns(runs []PitchRun, minVotes int, tolerance float64) []Note {
 		out = append(out, base)
 	}
 	Sort(out)
-	return out
+	Sort(rejected)
+	return out, rejected
 }
 
 func median(values []float64) float64 {

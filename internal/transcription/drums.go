@@ -54,7 +54,7 @@ func VoteDrums(detailed, coarse []Note, tolerance float64, dropUnconfirmed bool)
 	pairs := match(primary, secondary, tolerance, func(first, second Note) bool {
 		return drumKeys[first.Pitch].class == drumKeys[second.Pitch].class
 	}, true)
-	out, stats := combine(primary, secondary, pairs, dropUnconfirmed, true)
+	out, stats := combine(primary, secondary, pairs, tolerance, dropUnconfirmed, true, ConsensusOptions{})
 	return out, stats, discarded
 }
 

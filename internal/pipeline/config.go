@@ -95,15 +95,15 @@ func LoadConfig(path, profile string) (Config, error) {
 			Instruments: base.Instruments, PitchedBackends: base.Transcription.Pitched,
 			DrumBackends: base.Transcription.Drums, PowerChordFamilies: base.Transcription.PowerChordFamilies,
 			MonophonicFamilies: base.Transcription.MonophonicFamilies,
-			LowConfidence: base.Thresholds.LowConfidence,
-			OnsetTolerance: base.Thresholds.OnsetTolerance, DrumOnsetTolerance: base.Thresholds.DrumOnsetTolerance,
+			LowConfidence:      base.Thresholds.LowConfidence,
+			OnsetTolerance:     base.Thresholds.OnsetTolerance, DrumOnsetTolerance: base.Thresholds.DrumOnsetTolerance,
 			GuitarTuning: base.Tab.GuitarTuning, BassTuning: base.Tab.BassTuning,
 			MaxSpan: base.Tab.MaxSpan, GuitarDP: base.Tab.GuitarDP,
 		},
 		Profile: profile, Primary: base.Separation.Primary, Secondary: base.Separation.Secondary,
 		BlendWeights: base.Separation.BlendWeights, MixVote: base.Transcription.MixVote,
 		PitchEnsemble: base.Transcription.PitchEnsemble,
-		BeatModel: base.BeatModel, Exports: []string{"gp", "gp5", "midi", "musicxml"},
+		BeatModel:     base.BeatModel, Exports: []string{"gp", "gp5", "midi", "musicxml"},
 		ReuseCache: true, StemOverrides: map[string]string{},
 	}
 	return config, config.Validate()

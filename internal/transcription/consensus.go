@@ -22,7 +22,7 @@ const (
 	// probability: on a synthetic Sonivox render of a 1816-hit song, ADTOF-only hits with
 	// activation >= 0.5 were 92% correct, yet 0.35x pushed every one of them under the 0.5
 	// low-confidence line (docs/e2e/2026-12-02-drums/result.md). Keep the activation as is.
-	drumSecondaryOnly = 1.0
+	drumSecondaryOnly  = 1.0
 	secondaryOnlyScale = 0.48
 	secondaryOnlyCap   = 0.49
 )

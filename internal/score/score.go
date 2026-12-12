@@ -14,6 +14,7 @@ import (
 
 const SchemaVersion = 1
 const EditedTiming = "edited_timing"
+const TabUnplaced = "tab-unplaced"
 
 type Bar struct {
 	Index        int

@@ -453,7 +453,7 @@ func trackVoice(track *score.Track, bars []score.Bar, voice int) [][]Beat {
 			text := ""
 			if len(seg.notes) > 0 && first {
 				for _, n := range seg.notes {
-					if n.LowConf {
+					if n.LowConf || slices.Contains(n.Flags, score.TabUnplaced) {
 						text = LowConfText
 						break
 					}

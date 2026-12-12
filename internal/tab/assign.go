@@ -32,6 +32,8 @@ type Result struct {
 	Unplaced []transcription.Note
 }
 
+const ChordOverflow = "chord-overflow"
+
 type position struct {
 	stringIndex int
 	fret        int
@@ -118,10 +120,10 @@ func reduceChord(notes []transcription.Note, tuning Tuning, options Options) ([]
 		if options.ExactOnsets || len(kept) == 0 || kept[len(kept)-1].Pitch != note.Pitch {
 			kept = append(kept, note)
 		} else if previous := &kept[len(kept)-1]; note.Confidence > previous.Confidence {
-			dropped = append(dropped, *previous)
+			dropped = append(dropped, previous.Flagged("duplicate-pitch"))
 			*previous = note
 		} else {
-			dropped = append(dropped, note)
+			dropped = append(dropped, note.Flagged("duplicate-pitch"))
 		}
 	}
 	for len(kept) > 0 {
@@ -129,16 +131,18 @@ func reduceChord(notes []transcription.Note, tuning Tuning, options Options) ([]
 			return kept, choices, dropped
 		}
 		victim := 0
+		reason := ChordOverflow
 		for index, note := range kept {
 			if len(positions(note.Pitch, tuning, options.MaxFret)) == 0 {
 				victim = index
+				reason = "outside-tuning-range"
 				break
 			}
 			if other := kept[victim]; note.Confidence <= other.Confidence {
 				victim = index
 			}
 		}
-		dropped = append(dropped, kept[victim])
+		dropped = append(dropped, kept[victim].Flagged(reason))
 		kept = slices.Delete(kept, victim, victim+1)
 	}
 	return nil, nil, dropped

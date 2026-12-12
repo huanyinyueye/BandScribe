@@ -46,21 +46,21 @@ type Config struct {
 }
 
 type Input struct {
-	Config      Config                                         `json:"config"`
-	Raw         map[string]map[string][]transcription.Note     `json:"raw"`
-	PitchRejected map[string][]transcription.Note              `json:"pitch_rejected,omitempty"`
-	Pitched     []string                                       `json:"pitched"`
-	Drums       bool                                           `json:"drums"`
-	MixNotes    []transcription.Note                           `json:"mix_notes"`
-	Activity    map[string]transcription.Activity              `json:"activity"`
-	Confidence  map[string]transcription.Confidence            `json:"confidence"`
-	LocalPower  func(string, float64) float64                  `json:"-"`
-	SourceAudio string                                         `json:"source_audio"`
-	AudioTitle  string                                         `json:"audio_title"`
-	Beats       []float64                                      `json:"beats"`
-	Downbeats   []float64                                      `json:"downbeats"`
-	BarFeatures func([]analysis.MeterBar) ([][]float64, error) `json:"-"`
-	Stage       func(string, string) error                     `json:"-"`
+	Config        Config                                         `json:"config"`
+	Raw           map[string]map[string][]transcription.Note     `json:"raw"`
+	PitchRejected map[string][]transcription.Note                `json:"pitch_rejected,omitempty"`
+	Pitched       []string                                       `json:"pitched"`
+	Drums         bool                                           `json:"drums"`
+	MixNotes      []transcription.Note                           `json:"mix_notes"`
+	Activity      map[string]transcription.Activity              `json:"activity"`
+	Confidence    map[string]transcription.Confidence            `json:"confidence"`
+	LocalPower    func(string, float64) float64                  `json:"-"`
+	SourceAudio   string                                         `json:"source_audio"`
+	AudioTitle    string                                         `json:"audio_title"`
+	Beats         []float64                                      `json:"beats"`
+	Downbeats     []float64                                      `json:"downbeats"`
+	BarFeatures   func([]analysis.MeterBar) ([][]float64, error) `json:"-"`
+	Stage         func(string, string) error                     `json:"-"`
 	// GuitarLayout is the stereo layout of the guitar stem (stereo.Centered,
 	// Doubled or Split); "" when it was not read.
 	GuitarLayout string `json:"guitar_layout,omitempty"`
@@ -74,13 +74,14 @@ const (
 )
 
 type Result struct {
-	Score       *score.Score                    `json:"score"`
-	Analysis    map[string]any                  `json:"analysis"`
-	Consensus   map[string][]transcription.Note `json:"consensus"`
-	Notes       map[string][]transcription.Note `json:"notes"`
-	Stats       map[string]any                  `json:"stats"`
-	Attribution transcription.Attribution       `json:"attribution"`
-	Warnings    []string                        `json:"warnings"`
+	Score          *score.Score                    `json:"score"`
+	Analysis       map[string]any                  `json:"analysis"`
+	Consensus      map[string][]transcription.Note `json:"consensus"`
+	Notes          map[string][]transcription.Note `json:"notes"`
+	GuitarOverflow []transcription.Note            `json:"-"`
+	Stats          map[string]any                  `json:"stats"`
+	Attribution    transcription.Attribution       `json:"attribution"`
+	Warnings       []string                        `json:"warnings"`
 }
 
 func Build(input Input) (*Result, error) {
@@ -174,6 +175,14 @@ func (result *Result) vote(input Input) error {
 		}
 		result.Consensus[family] = append([]transcription.Note{}, notes...)
 		result.Stats[family] = counts
+		if family == "guitar" && len(available) == 1 && available[0] != "muscriptor_medium" &&
+			slices.Contains(cfg.PowerChordFamilies, family) {
+			var err error
+			notes, err = FilterSingleBackendOctaves(notes, cfg, log)
+			if err != nil {
+				return err
+			}
+		}
 		notes = transcription.FilterStem(notes, family, input.Activity[family], input.Confidence[family], true, log)
 		transcription.VoteWithMix(notes, family, input.MixNotes, cfg.OnsetTolerance)
 		result.Notes[family] = notes
@@ -238,6 +247,17 @@ type tabDetails struct {
 	Capo          int       `json:"capo,omitempty"`
 }
 
+func configuredTuning(cfg Config, family, key string) (tab.Tuning, error) {
+	if key == "custom" {
+		strings := cfg.CustomStrings[family]
+		if len(strings) == 0 {
+			return tab.Tuning{}, fmt.Errorf("%s: custom tuning has no strings", family)
+		}
+		return tab.Tuning{Key: "custom", Name: "Custom", Instrument: family, Strings: slices.Clone(strings)}, nil
+	}
+	return tab.Lookup(key, family)
+}
+
 func (result *Result) assignTab(cfg Config) (map[string]tabDetails, error) {
 	info := map[string]tabDetails{}
 	for _, setting := range []struct{ family, key string }{{"guitar", cfg.GuitarTuning}, {"bass", cfg.BassTuning}} {
@@ -255,14 +275,9 @@ func (result *Result) assignTab(cfg Config) (map[string]tabDetails, error) {
 			tuning = suggestion.Tuning
 			details.Reason = &suggestion.Reason
 			details.AmbiguousWith = &suggestion.AmbiguousWith
-		} else if setting.key == "custom" {
-			tuning = tab.Tuning{Key: "custom", Name: "Custom", Instrument: setting.family, Strings: slices.Clone(cfg.CustomStrings[setting.family])}
-			if len(tuning.Strings) == 0 {
-				return nil, fmt.Errorf("%s: custom tuning has no strings", setting.family)
-			}
 		} else {
 			var err error
-			tuning, err = tab.Lookup(setting.key, setting.family)
+			tuning, err = configuredTuning(cfg, setting.family, setting.key)
 			if err != nil {
 				return nil, err
 			}
@@ -301,6 +316,12 @@ func (result *Result) assignTab(cfg Config) (map[string]tabDetails, error) {
 		for part, partNotes := range parts {
 			assigned := tab.Assign(partNotes, tuning, options)
 			for _, note := range assigned.Unplaced {
+				if setting.family == "guitar" && !cfg.SplitGuitars && len(parts) == 1 && part == 0 &&
+					note.Confidence >= cfg.LowConfidence && slices.Contains(note.Flags, tab.ChordOverflow) {
+					note.String, note.Fret = nil, nil
+					result.GuitarOverflow = append(result.GuitarOverflow, note.Flagged(score.TabUnplaced))
+					continue
+				}
 				result.Attribution.Remove(note, fmt.Sprintf("unplayable in %s (no string/fret position)", tuning.Name))
 			}
 			for _, note := range assigned.Notes {
@@ -357,6 +378,9 @@ func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) err
 				pitched = append(pitched, note)
 			}
 		}
+	}
+	for _, note := range result.GuitarOverflow {
+		first, last = min(first, note.Onset), max(last, note.Offset)
 	}
 	tempo, gridShift := analysis.AlignToOnsets(tempo, gridOnsets(result.Notes))
 	for index := range meter.Bars {
@@ -427,6 +451,18 @@ func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) err
 		}
 		built.Tracks = append(built.Tracks, track)
 		quantization[definition.family] = stats
+		if definition.family == "guitar" && len(result.GuitarOverflow) > 0 {
+			staff, _ := newTrack(result.GuitarOverflow)
+			staff.ID, staff.Name, staff.Kind = "guitar-unplaced", "Guitar (unplaced)", "staff"
+			staff.TuningKey, staff.Tuning, staff.Capo = nil, nil, 0
+			delete(staff.Info, "tuning_name")
+			staff.Info["staff_clef"] = "G2"
+			// Every overflow note needs a look, so count it with the low-confidence notes.
+			for index := range staff.Notes {
+				staff.Notes[index].LowConf = true
+			}
+			built.Tracks = append(built.Tracks, staff)
+		}
 	}
 	built.Meta = map[string]any{"source_audio": input.SourceAudio, "low_confidence_threshold": input.Config.LowConfidence,
 		"quantize": quantization, "tab": tabInfo}

@@ -172,10 +172,22 @@ func (run *run) transcribeBackend(id string, jobs []audiocpp.TranscriptionJob, p
 	if id == audiocpp.MuScriptor {
 		weight := weights["model.safetensors"]
 		notes, rejected, last, err := run.transcribeMuScriptor(filepath.Dir(weight.Path), jobs, progress)
-		if err == nil {
-			run.model(id, weight.SHA256, hashes(weights))
+		if err != nil {
+			return nil, nil, nil, err
 		}
-		return notes, rejected, last, err
+		// Keep the voted, octave-filtered raw files used by existing projects
+		// and apply the same preprocessing when retranscribing a region.
+		for index, job := range jobs {
+			if slices.Contains(run.config.PowerChordFamilies, job.Family) {
+				var dropped []transcription.Note
+				notes[index], dropped = symbolic.DropPowerChordOctaves(notes[index])
+				if err := run.writeNotes("dropped_power_chord_octave_"+job.Family, dropped); err != nil {
+					return nil, nil, nil, err
+				}
+			}
+		}
+		run.model(id, weight.SHA256, hashes(weights))
+		return notes, rejected, last, nil
 	}
 
 	results, last, sha, err := run.inferONNX(id, weights, jobs, progress)
@@ -321,17 +333,10 @@ func (run *run) transcribeMuScriptor(dir string, jobs []audiocpp.TranscriptionJo
 		runs[job.original] = append(runs[job.original], transcription.PitchRun{Shift: job.shift, Notes: unshifted})
 	}
 	rejected := make([][]transcription.Note, len(jobs))
-	for index, job := range jobs {
+	for index := range jobs {
 		if len(runs[index]) != 0 {
 			inputs := append([]transcription.PitchRun{{Notes: notes[index]}}, runs[index]...)
 			notes[index], rejected[index] = transcription.VotePitchRunsWithRejected(inputs, ensemble.MinVotes, 0.04)
-		}
-		if slices.Contains(run.config.PowerChordFamilies, job.Family) {
-			var removed []transcription.Note
-			notes[index], removed = transcription.DropRootOctaves(notes[index], 0.035)
-			if err := run.writeNotes("dropped_power_chord_octave_"+job.Family, removed); err != nil {
-				return nil, nil, nil, err
-			}
 		}
 	}
 	last := map[string]any{"device": metrics["backend"] + " (audio.cpp)", "seconds": elapsed(started),

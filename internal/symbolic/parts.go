@@ -85,6 +85,46 @@ func sortNotes(notes []transcription.Note) {
 	})
 }
 
+// DropPowerChordOctaves uses the same onset window for voted and single-backend notes.
+func DropPowerChordOctaves(notes []transcription.Note) (kept, dropped []transcription.Note) {
+	return transcription.DropRootOctaves(notes, 0.035)
+}
+
+// FilterSingleBackendOctaves applies the power-chord octave and tuning-floor rules to guitar notes
+// from a single non-MuScriptor backend (MuScriptor notes get the octave rule before the vote).
+func FilterSingleBackendOctaves(notes []transcription.Note, cfg Config, log *transcription.Attribution) ([]transcription.Note, error) {
+	// TAB resolves auto tuning from the surviving notes. Only an explicit
+	// tuning provides a lower bound before we decide what can be a root.
+	if cfg.GuitarTuning != "auto" {
+		tuning, err := configuredTuning(cfg, "guitar", cfg.GuitarTuning)
+		if err != nil {
+			return nil, err
+		}
+		minimum := tuning.Lowest() + max(0, cfg.Capo["guitar"])
+		notes = slices.DeleteFunc(notes, func(note transcription.Note) bool {
+			if note.Pitch >= minimum {
+				return false
+			}
+			log.Remove(note, "below the lowest sounding guitar string")
+			return true
+		})
+	}
+	filtered := make([]transcription.Note, 0, len(notes))
+	for _, part := range byPart(notes) {
+		kept, octaves := DropPowerChordOctaves(part)
+		filtered = append(filtered, kept...)
+		for _, note := range octaves {
+			if note.Confidence >= cfg.LowConfidence {
+				filtered = append(filtered, note)
+			} else {
+				log.Remove(note, "power chord: low-confidence root octave")
+			}
+		}
+	}
+	transcription.Sort(filtered)
+	return filtered, nil
+}
+
 func meanPitch(notes []transcription.Note) float64 {
 	if len(notes) == 0 {
 		return 0

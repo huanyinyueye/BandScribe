@@ -12,6 +12,7 @@ import (
 	"bandscribe/internal/audio"
 	"bandscribe/internal/audiocpp"
 	"bandscribe/internal/dsp"
+	"bandscribe/internal/symbolic"
 	"bandscribe/internal/transcription"
 )
 
@@ -139,6 +140,13 @@ func (rt *Runtime) TranscribeRegion(ctx context.Context, stemPath string, config
 			}
 		}
 		notes, _ = transcription.Consensus(primary, secondary, config.OnsetTolerance, false)
+		if family == "guitar" && secondary == nil && order[0] != audiocpp.MuScriptor &&
+			slices.Contains(config.PowerChordFamilies, family) {
+			var err error
+			if notes, err = symbolic.FilterSingleBackendOctaves(notes, config.Config, &transcription.Attribution{}); err != nil {
+				return nil, err
+			}
+		}
 	}
 	low, high := transcription.FamilyRange(family)
 	candidates := make([]transcription.Note, 0, len(notes))

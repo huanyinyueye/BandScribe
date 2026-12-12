@@ -3,6 +3,7 @@ package pipeline
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,7 +52,12 @@ func (run *run) finishScore(result *symbolic.Result, input symbolic.Input) error
 		models = append(models, run.manifest.Models[id].Model)
 	}
 	sheet := result.Score
-	checks := qa.Check(sheet, qa.Context{Notes: result.Notes, Activity: input.Activity,
+	notes := result.Notes
+	if len(result.GuitarOverflow) > 0 {
+		notes = maps.Clone(notes)
+		notes["guitar"] = slices.Concat(notes["guitar"], result.GuitarOverflow)
+	}
+	checks := qa.Check(sheet, qa.Context{Notes: notes, Activity: input.Activity,
 		Confidence: input.Confidence, Attribution: result.Attribution, Models: models,
 		Strict: input.Config.Strict, LowConfidence: input.Config.LowConfidence, MaxSpan: input.Config.MaxSpan})
 	checks.Report = filepath.Join(run.out, "report.html")
@@ -80,12 +86,14 @@ func (run *run) finishScore(result *symbolic.Result, input symbolic.Input) error
 	}
 	tracks, low := map[string]int{}, map[string]int{}
 	for _, track := range sheet.Tracks {
-		tracks[track.Family], low[track.Family] = len(track.Notes), 0
+		tracks[track.Family] += len(track.Notes)
+		count := 0
 		for _, note := range track.Notes {
 			if note.LowConf {
-				low[track.Family]++
+				count++
 			}
 		}
+		low[track.Family] += count
 	}
 	run.manifest.Summary = map[string]any{"bars": len(sheet.Bars), "tracks": tracks, "low_confidence": low}
 	return nil

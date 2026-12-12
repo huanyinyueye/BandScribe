@@ -156,9 +156,9 @@ func (app *desktopApp) advancedSettings(c *ui.Context, cfg *pipeline.Config, dis
 	}).MaxWidth(520)
 	ui.Text(c, tr("desktop.pitchedEngine"))
 	engines := []selectOption{
-		{"muscriptor_medium,basic_pitch", tr("desktop.engineBoth")},
+		{"muscriptor_medium,dettato", tr("desktop.engineBoth")},
 		{"muscriptor_medium", tr("desktop.engineMuScriptor")},
-		{"basic_pitch", tr("desktop.engineBasicPitch")},
+		{"dettato", tr("desktop.engineDettato")},
 	}
 	choice(c, tr("desktop.pitchedEngine"), strings.Join(cfg.PitchedBackends, ","), engines, disabled, func(value string) {
 		cfg.PitchedBackends = strings.Split(value, ",")

@@ -16,7 +16,7 @@
   "regionNoteVoice": "{name}（第 {beat} 拍，時值 {dur}，第 {voice} 聲部）",
   "regionNoteTabVoice": "{name}（第 {beat} 拍，時值 {dur}，{string} 弦 {fret} 格，第 {voice} 聲部）",
   "regionEngineMuscriptor": "MuScriptor（細節多）",
-  "regionEngineBasicPitch": "Basic Pitch（快、少漏音）",
+  "regionEngineDettato": "Dettato（快、有信心度）",
   "regionEngineCrossCheck": "兩者交叉驗證（少誤判）",
   "regionEngineMerge": "兩者合併",
   "regionReloaded": "已載入最新修訂，請重新預覽選區。",

@@ -25,7 +25,7 @@ func RegionTranscribers(family string) []string {
 	case family == "drums":
 		return []string{audiocpp.MuScriptor, "adtof"}
 	case slices.Contains(families, family):
-		return []string{audiocpp.MuScriptor, "basic_pitch"}
+		return []string{audiocpp.MuScriptor, "dettato"}
 	default:
 		return nil
 	}
@@ -127,11 +127,18 @@ func (rt *Runtime) TranscribeRegion(ctx context.Context, stemPath string, config
 	if family == "drums" {
 		notes, _, _ = transcription.VoteDrums(results[audiocpp.MuScriptor], results["adtof"], config.DrumOnsetTolerance, false)
 	} else {
+		primary := results[order[0]]
 		var secondary []transcription.Note
 		if len(order) > 1 {
 			secondary = results[order[1]]
 		}
-		notes, _ = transcription.Consensus(results[order[0]], secondary, config.OnsetTolerance, false)
+		if slices.Contains(config.MonophonicFamilies, family) {
+			primary, _ = transcription.KeepLowestSimultaneous(primary, config.OnsetTolerance)
+			if secondary != nil {
+				secondary, _ = transcription.KeepLowestSimultaneous(secondary, config.OnsetTolerance)
+			}
+		}
+		notes, _ = transcription.Consensus(primary, secondary, config.OnsetTolerance, false)
 	}
 	low, high := transcription.FamilyRange(family)
 	candidates := make([]transcription.Note, 0, len(notes))

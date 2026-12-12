@@ -7,16 +7,16 @@ import (
 )
 
 const (
-	matchedBase = 0.6
-	// MuScriptor (the primary pitched model) reports every note at 1.0, so
-	// this scale is the note's confidence when Basic Pitch did not find it.
-	// On four songs with Guitar Pro references (docs/e2e/2026-12-04-beat-snap)
-	// MuScriptor-only guitar notes were right as often as agreed ones
-	// (0.69 vs 0.70): 0.45 marked three quarters of all notes for review and
-	// the mark told nothing (AUC 0.50 on Neo-Aspect).
-	primaryOnly     = 0.7
+	pitchedMatchedBase = 0.55
+	drumMatchedBase    = 0.6
+	// Dettato-confirmed MuScriptor notes are much more reliable than
+	// unconfirmed ones (guitar 0.64 vs 0.32, Ringing Bloom bass 0.91 vs 0.28).
+	// Scaling unconfirmed pitched notes by 0.42 puts them below the 0.5
+	// low-confidence threshold while keeping confirmed notes at or above 0.55.
+	// Both branches multiply by note.Confidence so a future MuScriptor-native
+	// probability feeds into the same score without changing the API.
+	primaryOnly     = 0.42
 	drumPrimaryOnly = 0.45
-	secondaryOnly   = 0.35
 	singleBackend   = 0.8
 	// ADTOF is the second drum opinion and its peak activation is already a calibrated
 	// probability: on a synthetic Sonivox render of a 1816-hit song, ADTOF-only hits with
@@ -145,7 +145,11 @@ func combine(primary, secondary []Note, pairs []Pair, dropUnconfirmed, drums boo
 	usedSecondary := make([]bool, len(secondary))
 	for _, pair := range pairs {
 		note, other := primary[pair.Primary], secondary[pair.Secondary]
-		note = note.WithConfidence(matchedBase + (1-float64(matchedBase))*(note.Confidence+other.Confidence)/2)
+		if drums {
+			note = note.WithConfidence(drumMatchedBase + (1-drumMatchedBase)*(note.Confidence+other.Confidence)/2)
+		} else {
+			note = note.WithConfidence(pitchedMatchedBase + (1-pitchedMatchedBase)*note.Confidence*(0.5+0.5*other.Confidence))
+		}
 		note.Sources = appendUnique(note.Sources, other.Sources)
 		if drums {
 			note.Velocity = other.Velocity
@@ -162,11 +166,9 @@ func combine(primary, secondary []Note, pairs []Pair, dropUnconfirmed, drums boo
 			first = drumPrimaryOnly
 		}
 		out = appendUnmatched(out, primary, usedPrimary, first)
-		scale := secondaryOnly
 		if drums {
-			scale = drumSecondaryOnly
+			out = appendUnmatched(out, secondary, usedSecondary, drumSecondaryOnly)
 		}
-		out = appendUnmatched(out, secondary, usedSecondary, scale)
 	}
 	Sort(out)
 	return out, ConsensusStats{

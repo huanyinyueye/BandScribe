@@ -16,7 +16,7 @@
   "regionNoteVoice": "{name} (beat {beat}, length {dur}, voice {voice})",
   "regionNoteTabVoice": "{name} (beat {beat}, length {dur}, string {string}, fret {fret}, voice {voice})",
   "regionEngineMuscriptor": "MuScriptor (more detail)",
-  "regionEngineBasicPitch": "Basic Pitch (fast, fewer missed notes)",
+  "regionEngineDettato": "Dettato (fast, calibrated)",
   "regionEngineCrossCheck": "Cross-check both (fewer false notes)",
   "regionEngineMerge": "Merge both",
   "regionReloaded": "Loaded the latest revision. Preview the selection again.",

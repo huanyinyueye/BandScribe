@@ -122,3 +122,33 @@ func DropRootOctaves(notes []Note, tolerance float64) (kept, dropped []Note) {
 	Sort(dropped)
 	return kept, dropped
 }
+
+func KeepLowestSimultaneous(notes []Note, tolerance float64) (kept, dropped []Note) {
+	notes = slices.Clone(notes)
+	slices.SortStableFunc(notes, compareOnset)
+	kept, dropped = make([]Note, 0, len(notes)), make([]Note, 0)
+	for start, end := 0, 0; start < len(notes); start = end {
+		end = start + 1
+		for end < len(notes) && notes[end].Onset-notes[start].Onset <= tolerance {
+			end++
+		}
+		cluster := notes[start:end]
+		best := 0
+		for index := 1; index < len(cluster); index++ {
+			if cluster[index].Pitch < cluster[best].Pitch ||
+				(cluster[index].Pitch == cluster[best].Pitch && cluster[index].Confidence > cluster[best].Confidence) {
+				best = index
+			}
+		}
+		for index, note := range cluster {
+			if index == best {
+				kept = append(kept, note)
+			} else {
+				dropped = append(dropped, note)
+			}
+		}
+	}
+	Sort(kept)
+	Sort(dropped)
+	return kept, dropped
+}

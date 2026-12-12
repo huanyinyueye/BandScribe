@@ -35,8 +35,8 @@ function describeNotes(notes?: RegionNote[], showVoice = false) {
 // accepts the ones pipeline.RegionTranscribers lists for the stem.
 const REGION_PITCHED_ENGINES = [
   { id: 'muscriptor_medium', label: () => t('editors.regionEngineMuscriptor') },
-  { id: 'basic_pitch', label: () => t('editors.regionEngineBasicPitch') },
-  { id: 'muscriptor_medium,basic_pitch', label: () => t('editors.regionEngineCrossCheck') },
+  { id: 'dettato', label: () => t('editors.regionEngineDettato') },
+  { id: 'muscriptor_medium,dettato', label: () => t('editors.regionEngineCrossCheck') },
 ];
 const REGION_DRUM_ENGINES = [
   { id: 'adtof', label: () => 'ADTOF' },

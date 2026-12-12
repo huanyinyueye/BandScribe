@@ -17,7 +17,7 @@ separation:
 
 transcription:
   # Tried in order; unavailable backends are skipped and recorded in the manifest.
-  pitched: [muscriptor_medium, basic_pitch]
+  pitched: [muscriptor_medium, dettato]
   drums: [muscriptor_medium, adtof]
   mix_vote: muscriptor_medium    # unconditioned transcription of the mix (null = off)
   # Also transcribe the stem shifted +-1 semitone and keep notes found by 2 of 3 runs.
@@ -29,6 +29,9 @@ transcription:
   # Whole-song raw note F1: Neo-Aspect 0.625 -> 0.681, Ringing Bloom 0.768 -> 0.812
   # (docs/e2e/2026-11-12-roselia/result.md). [] = keep the octaves.
   power_chord_families: [guitar]
+  # Keep only the lowest pitch among simultaneous onsets (50 ms) to remove octave harmonics.
+  # Ringing Bloom bass raw note F1: 0.600 -> 0.810 (docs/e2e/2026-12-12-replace-basic-pitch/result.md).
+  monophonic_families: [bass]
 
 beats: beat_this
 
@@ -63,7 +66,7 @@ profiles:
   lightweight:
     separation: {primary: htdemucs_6s, secondary: null}
     transcription:
-      pitched: [basic_pitch]
+      pitched: [dettato]
       drums: [adtof]
       mix_vote: null
       pitch_ensemble: {shifts: [], min_votes: 0, families: []}

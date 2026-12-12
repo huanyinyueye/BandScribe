@@ -19,6 +19,7 @@ type Config struct {
 	Instruments        []string           `json:"instruments"`
 	PitchedBackends    []string           `json:"pitched_transcribers"`
 	DrumBackends       []string           `json:"drum_transcribers"`
+	MonophonicFamilies []string           `json:"monophonic_families,omitempty"`
 	OnsetTolerance     float64            `json:"onset_tolerance"`
 	DrumOnsetTolerance float64            `json:"drum_onset_tolerance"`
 	Strict             bool               `json:"strict"`
@@ -134,21 +135,25 @@ func (result *Result) vote(input Input) error {
 		if len(available) > 1 {
 			secondary = append([]transcription.Note{}, input.Raw[available[1]][family]...)
 		}
+		monophonicDropped := 0
+		if slices.Contains(cfg.MonophonicFamilies, family) {
+			var dropped []transcription.Note
+			primary, dropped = transcription.KeepLowestSimultaneous(primary, cfg.OnsetTolerance)
+			for _, note := range dropped {
+				log.Remove(note, "monophonic harmonic filter: higher simultaneous note")
+			}
+			monophonicDropped = len(dropped)
+			if secondary != nil {
+				secondary, _ = transcription.KeepLowestSimultaneous(secondary, cfg.OnsetTolerance)
+			}
+		}
 		notes, stats := consensusByPart(primary, secondary, cfg.OnsetTolerance)
 		counts := map[string]any{"matched": stats.Matched, "primary_only": stats.PrimaryOnly,
 			"secondary_only": stats.SecondaryOnly, "agreement": pyfmt.Round(stats.Agreement(), 3)}
-		result.Consensus[family] = append([]transcription.Note{}, notes...)
-		if family == "guitar" && len(primary) > 0 && len(available) > 1 &&
-			available[0] == "muscriptor_medium" && available[1] == "basic_pitch" {
-			notes = slices.DeleteFunc(notes, func(note transcription.Note) bool {
-				if slices.Contains(note.Sources, "muscriptor_medium") {
-					return false
-				}
-				log.Remove(note, "Basic Pitch-only guitar note without MuScriptor agreement")
-				return true
-			})
-			counts["secondary_only_removed"] = len(result.Consensus[family]) - len(notes)
+		if monophonicDropped > 0 {
+			counts["monophonic_dropped"] = monophonicDropped
 		}
+		result.Consensus[family] = append([]transcription.Note{}, notes...)
 		result.Stats[family] = counts
 		notes = transcription.FilterStem(notes, family, input.Activity[family], input.Confidence[family], true, log)
 		transcription.VoteWithMix(notes, family, input.MixNotes, cfg.OnsetTolerance)

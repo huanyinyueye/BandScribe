@@ -78,7 +78,7 @@ func command(ctx context.Context, args []string) error {
 	bass := flags.String("bass-tuning", "", "bass tuning key or auto")
 	title := flags.String("title", "", "score title")
 	noCache := flags.Bool("no-cache", false, "ignore cached stems")
-	transcriber := flags.String("transcriber", "", "muscriptor_medium or basic_pitch")
+	transcriber := flags.String("transcriber", "", "muscriptor_medium or dettato")
 	instruments := flags.String("instruments", "", "comma-separated instrument families")
 	splitGuitars := flags.Bool("split-guitars", false, "write the guitar as rhythm and lead tracks split by register")
 	guitarParts := flags.String("guitar-parts", "auto", "stereo guitar parts: auto (split the left and right guitars when they play different parts), combined, or pan (always split by side)")
@@ -100,8 +100,8 @@ func command(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
-	if *transcriber != "" && *transcriber != "muscriptor_medium" && *transcriber != "basic_pitch" {
-		return fmt.Errorf("--transcriber must be muscriptor_medium or basic_pitch")
+	if *transcriber != "" && *transcriber != "muscriptor_medium" && *transcriber != "dettato" {
+		return fmt.Errorf("--transcriber must be muscriptor_medium or dettato")
 	}
 	rt, err := pipeline.Open(ctx, *root)
 	if err != nil {

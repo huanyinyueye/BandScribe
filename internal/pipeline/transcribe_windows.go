@@ -12,6 +12,7 @@ import (
 	"bandscribe/internal/audio"
 	"bandscribe/internal/audiocpp"
 	"bandscribe/internal/dsp"
+	"bandscribe/internal/infer"
 	"bandscribe/internal/models"
 	"bandscribe/internal/symbolic"
 	"bandscribe/internal/transcription"
@@ -190,7 +191,7 @@ func (run *run) inferONNXAhead(backends []string, jobsFor func(string) []audiocp
 	}
 	var order []string
 	for _, id := range backends {
-		if (id == "basic_pitch" || id == "adtof") && len(jobsFor(id)) > 0 {
+		if id == "adtof" && len(jobsFor(id)) > 0 {
 			ahead[id] = make(chan onnxOutcome, 1)
 			order = append(order, id)
 		}
@@ -215,15 +216,21 @@ func (run *run) inferONNXAhead(backends []string, jobsFor func(string) []audiocp
 func (run *run) inferONNX(id string, weights map[string]models.Weight, jobs []audiocpp.TranscriptionJob,
 	progress func(float64, string)) ([][]transcription.Note, map[string]any, string, error) {
 	var weight models.Weight
+	directML := false
 	switch id {
-	case "basic_pitch":
-		weight = weights["nmp.onnx"]
+	case "dettato":
+		weight = weights["transcriber.onnx"]
+		directML = true
 	case "adtof":
 		weight = weights["adtof_frame_rnn.onnx"]
 	default:
 		return nil, nil, "", fmt.Errorf("unsupported transcriber %q", id)
 	}
-	session, err := run.onnx.Session(weight.Path, false)
+	session, err := run.onnx.Session(weight.Path, directML)
+	if err != nil && directML {
+		directML = false
+		session, err = run.onnx.Session(weight.Path, false)
+	}
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -233,14 +240,12 @@ func (run *run) inferONNX(id string, weights map[string]models.Weight, jobs []au
 	for index, job := range jobs {
 		progress(float64(index)/float64(len(jobs)), id+": "+job.Family)
 		mono := job.Audio.Mono()
-		if id == "basic_pitch" {
-			const rate = 22050
-			samples, err := run.dsp.Resample(mono, 1, job.Audio.Rate, rate, dsp.ResampleHQ)
+		if id == "dettato" {
+			samples, err := run.dsp.Resample(mono, 1, job.Audio.Rate, infer.DettatoSampleRate, dsp.ResampleHQ)
 			if err != nil {
 				return nil, nil, "", err
 			}
-			length := int((int64(len(mono))*rate + int64(job.Audio.Rate) - 1) / int64(job.Audio.Rate))
-			results[index], err = session.BasicPitch(run.ctx, samples, length, job.Family)
+			results[index], err = session.Dettato(run.ctx, samples, job.Family, 0.5)
 			if err != nil {
 				return nil, nil, "", err
 			}
@@ -251,7 +256,11 @@ func (run *run) inferONNX(id string, weights map[string]models.Weight, jobs []au
 			}
 		}
 	}
-	return results, map[string]any{"device": "cpu (onnxruntime)", "peak_vram_gb": 0, "oom_retries": 0, "seconds": elapsed(started)}, weight.SHA256, nil
+	device := "cpu (onnxruntime)"
+	if directML {
+		device = "directml (onnxruntime)"
+	}
+	return results, map[string]any{"device": device, "peak_vram_gb": 0, "oom_retries": 0, "seconds": elapsed(started)}, weight.SHA256, nil
 }
 
 func (run *run) transcribeMuScriptor(dir string, jobs []audiocpp.TranscriptionJob, progress func(float64, string)) ([][]transcription.Note, map[string]any, error) {

@@ -9,7 +9,7 @@
 - Use ONNX Runtime when the pinned audio.cpp version cannot reproduce a model. Torch is available to developer conversion and comparison tools.
 - Accept a port only after comparing it with the torch version on a whole song (Neo-Aspect): per-stem SI-SDR for separation, note F1 against `out/reference/neo.json` for transcription (guitar 30–90 s must stay ≥ 0.655), beat and bar positions for beat tracking. Record the numbers in `docs/e2e/<date>-<slug>/result.md`.
 - Weights are never bundled: they download from Hugging Face (or the registry URL) on first launch and are converted locally without torch.
-- The MuScriptor + Basic Pitch cross-model consensus stays as is when backends change.
+- Pitched transcription uses MuScriptor medium as primary with Dettato (`transcriber.onnx`, ONNX Runtime DirectML/CPU) as second opinion (no pitched secondary-only notes added), guitar ±1 semitone pitch voting + power-chord octave filtering, and bass 50 ms monophonic harmonic filtering; drums remain MuScriptor + ADTOF; Basic Pitch (`nmp.onnx`) is retained in the registry only for `internal/techdetect` pitch-contour bend/vibrato detection.
 
 ## Where the engines plug in
 

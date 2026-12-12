@@ -56,7 +56,7 @@
  "transcribed": true, "seconds": 812, "score_hash": "…", "revision": 0, "bar_count": 219, "tracks": 6}
 ```
 
-### `transcribe <音檔> [--out <資料夾>] [--json] [--profile] [--strict] [--guitar-tuning] [--bass-tuning] [--title] [--no-cache] [--transcriber muscriptor_medium|basic_pitch] [--instruments]`
+### `transcribe <音檔> [--out <資料夾>] [--json] [--profile] [--strict] [--guitar-tuning] [--bass-tuning] [--title] [--no-cache] [--transcriber muscriptor_medium|dettato] [--instruments]`
 
 舊有的轉譜指令，輸出到任意資料夾（不建立專案）。要讓桌面版看到，用 `projects create --transcribe`。這個指令沿用結束碼 1 表示任何失敗。
 

@@ -128,7 +128,7 @@ func recalibrate(notes []transcription.Note) {
 				share = float64(votes) / 3
 			}
 		}
-		if slices.Contains(note.Sources, "basic_pitch") {
+		if slices.Contains(note.Sources, "dettato") || slices.Contains(note.Sources, "basic_pitch") {
 			notes[index] = note.WithConfidence(note.Confidence - 0.2*(1-share))
 		} else {
 			notes[index] = note.WithConfidence(note.Confidence * 0.7 / 0.45 * share)

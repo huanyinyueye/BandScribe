@@ -49,6 +49,7 @@ type defaults struct {
 		MixVote            *string       `yaml:"mix_vote"`
 		PitchEnsemble      PitchEnsemble `yaml:"pitch_ensemble"`
 		PowerChordFamilies []string      `yaml:"power_chord_families"`
+		MonophonicFamilies []string      `yaml:"monophonic_families"`
 	} `yaml:"transcription"`
 	BeatModel  string `yaml:"beats"`
 	Thresholds struct {
@@ -93,7 +94,8 @@ func LoadConfig(path, profile string) (Config, error) {
 	config := Config{
 		Config: symbolic.Config{
 			Instruments: base.Instruments, PitchedBackends: base.Transcription.Pitched,
-			DrumBackends: base.Transcription.Drums, LowConfidence: base.Thresholds.LowConfidence,
+			DrumBackends: base.Transcription.Drums, MonophonicFamilies: base.Transcription.MonophonicFamilies,
+			LowConfidence: base.Thresholds.LowConfidence,
 			OnsetTolerance: base.Thresholds.OnsetTolerance, DrumOnsetTolerance: base.Thresholds.DrumOnsetTolerance,
 			GuitarTuning: base.Tab.GuitarTuning, BassTuning: base.Tab.BassTuning,
 			MaxSpan: base.Tab.MaxSpan, GuitarDP: base.Tab.GuitarDP,
@@ -108,7 +110,7 @@ func LoadConfig(path, profile string) (Config, error) {
 }
 
 func (config Config) Validate() error {
-	for _, group := range [][]string{config.Instruments, config.PowerChordFamilies, config.PitchEnsemble.Families} {
+	for _, group := range [][]string{config.Instruments, config.PowerChordFamilies, config.MonophonicFamilies, config.PitchEnsemble.Families} {
 		for _, family := range group {
 			if !slices.Contains(families, family) {
 				return fmt.Errorf("unknown instrument %q", family)

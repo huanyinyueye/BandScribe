@@ -119,17 +119,32 @@ models:
     # User decision 2026-11-12: only the medium size is used; small and large are not
     # registered, offered or downloaded.
 
+  dettato:
+    task: transcription
+    name: "Dettato"
+    milestone: M4
+    status: default
+    version: "fpp-ableton/dettato-onnx (Apache-2.0)"
+    source_urls:
+      - "https://github.com/kobimusic/dettato"
+      - "https://huggingface.co/fpp-ableton/dettato-onnx"
+    files:
+      - {name: "transcriber.onnx", url: "https://huggingface.co/fpp-ableton/dettato-onnx/resolve/6a368357af3a07e0f61d138b89d774e025464f54/transcriber.onnx", sha256: "b1ddbe0e64eeec21c1e745b2ea8af40c5da11abacde10e356d76868b3b189e11", size_bytes: 81872338}
+    license: {code: "Apache-2.0", weights: "Apache-2.0", note: "verified from kobimusic/dettato and fpp-ableton/dettato-onnx"}
+    vram_gb: {measured: 1.6, note: "ONNX Runtime DirectML GPU (~21 s / 5 min stem at hop=0.5) with CPU fallback"}
+    verification: [V-SRC, V-2ND]
+
   basic_pitch:
     task: transcription
     name: "Basic Pitch (Spotify)"
     milestone: M4
-    status: default
+    status: baseline
     version: "Basic Pitch 0.4.0, ICASSP 2022 ONNX model"
     source_urls:
       - "https://github.com/spotify/basic-pitch"
     files:
       - {name: "nmp.onnx", url: "https://raw.githubusercontent.com/spotify/basic-pitch/v0.4.0/basic_pitch/saved_models/icassp_2022/nmp.onnx", sha256: "2c3c1d144bfa61ad236e92e169c13535c880469a12a047d4e73451f2c059a0ec", size_bytes: 230444}
-    license: {code: "Apache-2.0", weights: "Apache-2.0", note: "UNVERIFIED in spec; confirm"}
+    license: {code: "Apache-2.0", weights: "Apache-2.0", note: "retired from transcription; retained only for internal/techdetect pitch-contour bend/vibrato detection"}
     vram_gb: {measured: null, note: "lightweight; MUST-BENCH"}
     verification: [UNVERIFIED, MUST-BENCH]
 

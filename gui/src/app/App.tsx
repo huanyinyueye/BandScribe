@@ -489,10 +489,10 @@ function SettingsPage({ info, config, setConfig, running, onStart }: {
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   // Order matters: the first engine is the primary, the second the cross-check.
   const pitchedChoices: { key: string; list: string[]; text: string }[] = [
-    { key: 'both', list: ['muscriptor_medium', 'basic_pitch'],
-      text: t('app.pitchedBoth', { a: label('muscriptor_medium'), b: label('basic_pitch') }) },
+    { key: 'both', list: ['muscriptor_medium', 'dettato'],
+      text: t('app.pitchedBoth', { a: label('muscriptor_medium'), b: label('dettato') }) },
     { key: 'muscriptor', list: ['muscriptor_medium'], text: t('app.pitchedOnly', { name: label('muscriptor_medium') }) },
-    { key: 'basic_pitch', list: ['basic_pitch'], text: t('app.pitchedOnly', { name: label('basic_pitch') }) },
+    { key: 'dettato', list: ['dettato'], text: t('app.pitchedOnly', { name: label('dettato') }) },
   ];
   const pitchedKey = pitchedChoices.find((c) => c.list.join() === config.pitched_transcribers.join())?.key ?? 'custom';
   const drumChoices = ['muscriptor_medium', 'adtof'];

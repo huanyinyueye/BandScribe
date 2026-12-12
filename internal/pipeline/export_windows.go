@@ -89,7 +89,7 @@ func (run *run) finishScore(result *symbolic.Result, input symbolic.Input) error
 		tracks[track.Family] += len(track.Notes)
 		count := 0
 		for _, note := range track.Notes {
-			if note.LowConf {
+			if note.NeedsReview() {
 				count++
 			}
 		}

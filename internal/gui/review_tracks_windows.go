@@ -45,7 +45,7 @@ func reviewView(lang, dir string, record editedScore, hash string) object {
 		summary := trackSummary{ID: track.ID, Name: track.Name, Family: track.Family, Kind: track.Kind,
 			TuningKey: track.TuningKey, Info: track.Info, Notes: len(track.Notes)}
 		for _, note := range track.Notes {
-			if note.LowConf {
+			if note.NeedsReview() {
 				summary.Low++
 			}
 		}

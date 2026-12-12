@@ -457,10 +457,6 @@ func (result *Result) buildScore(input Input, tabInfo map[string]tabDetails) err
 			staff.TuningKey, staff.Tuning, staff.Capo = nil, nil, 0
 			delete(staff.Info, "tuning_name")
 			staff.Info["staff_clef"] = "G2"
-			// Every overflow note needs a look, so count it with the low-confidence notes.
-			for index := range staff.Notes {
-				staff.Notes[index].LowConf = true
-			}
 			built.Tracks = append(built.Tracks, staff)
 		}
 	}

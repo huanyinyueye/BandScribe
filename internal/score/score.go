@@ -80,6 +80,11 @@ type Note struct {
 	Marks               *NoteMarks
 }
 
+// NeedsReview reports the notes the score marks with "?": low confidence, or kept off the TAB.
+func (n Note) NeedsReview() bool {
+	return n.LowConf || slices.Contains(n.Flags, TabUnplaced)
+}
+
 func (n Note) VoiceNumber() int {
 	return max(1, n.Voice)
 }

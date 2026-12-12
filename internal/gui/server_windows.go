@@ -22,6 +22,7 @@ import (
 	"bandscribe/internal/pipeline"
 	"bandscribe/internal/shared"
 	"bandscribe/internal/tab"
+	"bandscribe/internal/update"
 	"golang.org/x/sys/windows"
 )
 
@@ -64,6 +65,9 @@ func Open(rt *pipeline.Runtime, projects, dist, host string) (*Server, error) {
 	router.HandleFunc("GET /api/info", jsonHandler(server.info))
 	server.registerInstrumentSettingsRoutes(router)
 	router.HandleFunc("GET /api/doctor", jsonHandler(server.doctor))
+	router.HandleFunc("GET /api/update", jsonHandler(func(r *http.Request) (any, error) {
+		return update.Check(r.Context(), pipeline.Version, r.URL.Query().Get("force") == "1"), nil
+	}))
 	router.HandleFunc("GET /api/models/setup", jsonHandler(server.modelSetup))
 	router.HandleFunc("POST /api/models/setup/{model}", jsonHandler(server.prepareModel))
 	router.HandleFunc("POST /api/models/open-folder", jsonHandler(server.openModelFolder))

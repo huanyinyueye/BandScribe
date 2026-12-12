@@ -108,6 +108,11 @@ $tag = 'v0.5.0'
 gh release create $tag BandScribe-*-setup.exe BandScribe-*.7z SHA256SUMS.txt --repo OWNER/BandScribe --target (git rev-parse HEAD) --generate-notes
 ```
 
+The app checks `releases/latest` of `huanyinyueye/BandScribe` (`internal/update`) and
+offers the release page when its tag is above `Version`, so the tag must match
+the constant exactly (`v` + `Version`) or every user keeps seeing an update.
+Drafts and prereleases are not offered.
+
 A CPU package built locally (`package_app.ps1 -Flavor cpu`) can be added to the
 same release; append its lines to `SHA256SUMS.txt` (it has no provenance attestation).
 

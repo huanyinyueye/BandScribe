@@ -24,7 +24,11 @@ type userPrefs struct {
 	Exports  string `json:"exports,omitempty"`
 	// Language is "zh-TW", "en", or empty to follow Windows.
 	Language string `json:"language,omitempty"`
+	// UpdateCheck turns off the launch check for a new release; unset means on.
+	UpdateCheck *bool `json:"update_check,omitempty"`
 }
+
+func (p userPrefs) autoUpdateCheck() bool { return p.UpdateCheck == nil || *p.UpdateCheck }
 
 var (
 	prefs         userPrefs
@@ -151,6 +155,8 @@ func (app *desktopApp) prefsView(c *ui.Context) {
 				app.syncPanel()
 			})
 		})
+		ui.Box(c).Height(1).Background(colorLine)
+		app.updatePrefRow(c)
 		ui.Box(c).Height(1).Background(colorLine)
 		subheading(c, tr("desktop.storage"))
 		if app.models == nil && !app.modelLoading && app.modelError == "" && app.api != nil {

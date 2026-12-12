@@ -292,6 +292,10 @@ func (app *desktopApp) railItem(c *ui.Context, page string, enabled bool) {
 		if count > 0 {
 			tip, busy = tip+tr("desktop.batchLeft", "count", count), true
 		}
+	case "about":
+		if app.updateAvailable() {
+			tip, busy = tip+tr("desktop.updateRailTip", "version", app.release.Latest), true
+		}
 	}
 	item := ui.ButtonBase(c.Key("rail-"+page)).Width(80).Radius(16).Padding(2, 0, 6, 0).Gap(4).Label(tip).Tooltip(tip).
 		Disabled(!enabled)

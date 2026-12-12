@@ -73,6 +73,9 @@ type desktopApp struct {
 	checks         *systemChecks
 	checksLoading  bool
 	checksError    string
+	// The latest GitHub release, once asked.
+	release         *releaseInfo
+	releaseChecking bool
 	// 設定's long lists start folded.
 	showChecks, showLicenses bool
 	// 匯出: the chosen format and where the last export went.
@@ -137,6 +140,9 @@ func (app *desktopApp) initialize() {
 			app.queueProfile, app.modelProfile = info.DefaultProfile, info.DefaultProfile
 			app.loadRecent()
 			app.askContributionConsent()
+			if prefs.autoUpdateCheck() {
+				app.checkRelease(false)
+			}
 		})
 		if !adopted && api != nil {
 			api.close()

@@ -418,10 +418,7 @@ func (app *desktopApp) aboutView(c *ui.Context) {
 	app.prefsView(c)
 	app.contributionView(c)
 	app.sharedView(c)
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		subheading(c, "BandScribe "+app.info.Version)
-		hint(c, tr("desktop.aboutHint"))
-	})
+	app.updateView(c)
 	if !prefs.Advanced {
 		return
 	}

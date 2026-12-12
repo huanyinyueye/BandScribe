@@ -143,6 +143,10 @@ func ResolveLeakage(byStem map[string][]Note, order []string, power func(string,
 	}
 	for left, first := range names {
 		for _, second := range names[left+1:] {
+			// Guitar and bass commonly double a riff at the same pitch.
+			if first == "guitar" && second == "bass" || first == "bass" && second == "guitar" {
+				continue
+			}
 			for _, pair := range MatchNotes(byStem[first], byStem[second], tolerance, true) {
 				firstPower := power(first, byStem[first][pair.Primary].Onset)
 				secondPower := power(second, byStem[second][pair.Secondary].Onset)
